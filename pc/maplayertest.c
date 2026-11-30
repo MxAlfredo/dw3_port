@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "shim/map_layers.h"
+#include "core/map_layers.h"
 
 static int failures;
 

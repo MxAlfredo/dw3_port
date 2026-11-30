@@ -138,6 +138,9 @@ typedef struct PartnerExportIo {
     int (*list)(void *ud, int i, char *path, size_t cap, long *lba, long *size);
     /* one raw 2352-byte frame of the disc image; 1 when read */
     int (*read)(void *ud, long lba, unsigned char *frame);
+    /* the id of the Digimon (DigimonData.id) partner p starts as: partner p is DIGIMON_DATA row p, and the row's id is what "dw3:digimon/<id>" names. NULL
+       leaves "firstForm" out of partner.json. */
+    int (*formId)(void *ud, int partner);
     void *ud;
 } PartnerExportIo;
 

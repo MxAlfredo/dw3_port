@@ -679,6 +679,19 @@ done:
     return rc;
 }
 
+int tdJsonIsOverlay(const char *json, size_t len)
+{
+    TcJson j;
+    char err[160];
+    int overlay;
+
+    memset(&j, 0, sizeof j);
+    if (!json || tcJsonParse(json, len, &j, err, sizeof err)) return 0;
+    overlay = j.format != NULL && strcmp(j.format, TC_FORMAT_OVERLAY) == 0;
+    tcJsonFree(&j);
+    return overlay;
+}
+
 /* ======================================================================================== */
 /* ---- runtime ---- */
 
@@ -1178,6 +1191,8 @@ static int tryBuild(Slot *s, int index, int lang, int k, TdSource src, const cha
         free(base);
         return -1;
     }
+    /* a mod's file in the overlay-v1 format (the es-419 overlay's) lists only the entries it changes; any other format is a whole file */
+    if (src == TD_SRC_MOD && tdJsonIsOverlay((const char *)js, jl)) full = 0;
     {
         char label[64];
         snprintf(label, sizeof label, "%s/%s", tdLangDir(lang), name);

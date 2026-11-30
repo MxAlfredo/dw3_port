@@ -566,11 +566,9 @@ static int parseRowFields(Cur *c, const Entry *e, const char *path, const char *
             double d;
             const TmField *fd = &e->t.fields[f];
             if (parseNumber(c, &d)) return -1;
-            if (d < (double)fd->min - 0.5 || d > (double)fd->max + 0.5) {
-                plogLine("tables", "%s row \"%s\" field \"%s\" rejected: %g is outside %lld to %lld\n", path, rowKey, name, d,
-                        fd->min, fd->max);
-            } else if (fd->idOk && (d != (double)(long long)d || !fd->idOk((long long)d))) {
-                plogLine("tables", "%s row \"%s\" field \"%s\" rejected: no installed mod defines the id %g\n", path, rowKey, name, d);
+            char whyNot[160];
+            if (tmCheckValue(fd, d, whyNot, sizeof whyNot)) {
+                plogLine("tables", "%s row \"%s\" field \"%s\" rejected: %s\n", path, rowKey, name, whyNot);
             } else if (addOp(p, row, f, OP_SET, d)) {
                 return fail(c, "out of memory");
             }
@@ -1120,6 +1118,70 @@ int tmRegisterFile(const TmTable *t, const void *orig, size_t len)
     }
     c.rows = n;
     return registerEntry(&c, orig, 1);
+}
+
+int tmCheckValue(const TmField *fd, double d, char *why, size_t cap)
+{
+    if (d < (double)fd->min - 0.5 || d > (double)fd->max + 0.5) {
+        snprintf(why, cap, "%g is outside %lld to %lld", d, fd->min, fd->max);
+        return -1;
+    }
+    if (fd->idOk && (d != (double)(long long)d || !fd->idOk((long long)d))) {
+        snprintf(why, cap, "no installed mod defines the id %g", d);
+        return -1;
+    }
+    return 0;
+}
+
+int tmParseOp(const char *s, char *kind, double *val, const char **why)
+{
+    int k;
+    if (parseOp(s, &k, val, why)) return -1;
+    *kind = k == OP_MUL ? '*' : '+';
+    return 0;
+}
+
+int tmSetPatch(const char *name, const char *modName, const char *text, size_t len, char *err, size_t errSize)
+{
+    Entry *e = findEntry(name);
+    Patch p, *np;
+    int mod = -1, i, at;
+
+    if (!e) {
+        snprintf(err, errSize, "the table is not registered");
+        return -1;
+    }
+    for (i = 0; i < modsCount(); i++) {
+        if (!strcmp(modsNameOf(i), modName)) mod = i;
+    }
+    if (mod < 0) mod = modsCount(); /* a mod that is not active: its patch goes last */
+    memset(&p, 0, sizeof p);
+    p.mod = mod;
+    if (text && parsePatch(e, modName, text, len, &p, err, errSize)) {
+        freeOps(p.ops, p.n);
+        return -1;
+    }
+    for (i = 0; i < e->npatches; i++) {
+        if (e->patches[i].mod != mod) continue;
+        freeOps(e->patches[i].ops, e->patches[i].n);
+        memmove(&e->patches[i], &e->patches[i + 1], (size_t)(e->npatches - i - 1) * sizeof(Patch));
+        e->npatches--;
+        break;
+    }
+    if (!text) return 0;
+    np = (Patch *)realloc(e->patches, (size_t)(e->npatches + 1) * sizeof(Patch));
+    if (!np) {
+        freeOps(p.ops, p.n);
+        snprintf(err, errSize, "out of memory");
+        return -1;
+    }
+    e->patches = np;
+    for (at = 0; at < e->npatches && e->patches[at].mod < mod; at++) {
+    }
+    memmove(&e->patches[at + 1], &e->patches[at], (size_t)(e->npatches - at) * sizeof(Patch));
+    e->patches[at] = p;
+    e->npatches++;
+    return 0;
 }
 
 int tmPatchCount(const char *name)

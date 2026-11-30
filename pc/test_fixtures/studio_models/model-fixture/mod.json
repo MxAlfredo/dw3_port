@@ -1,0 +1,8 @@
+{
+  "format": "mod-v1",
+  "name": "Model Fixture",
+  "version": "1.0.0",
+  "kind": "content",
+  "author": "DW3 port",
+  "description": "Test fixture of --studio-test-models (not an example: it is never installed). An enemy and a partner form, each with a glTF + PNG + model.json made by tools/test_model_import.py."
+}

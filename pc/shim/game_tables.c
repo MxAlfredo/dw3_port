@@ -1089,13 +1089,13 @@ void gameTablesApplyCardShop(void) {
 
 static const TmField kCardEffectFields[] = {
     {"condition", TM_U8, offsetof(GameCardEffect, condition), 0, 255,
-     "When the computer plays the card: a case of CARDGAME_checkComputerCondition (the disc uses 0x70-0x96 and a few small numbers); a value that is not "
+     "When the computer plays the card: a case of CARDGAME_checkComputerCondition (the disc uses 112 to 150 and a few small numbers); a value that is not "
      "one of its cases means the computer never plays the card. The player is never held back by it."},
     {"playCondition", TM_U8, offsetof(GameCardEffect, playCondition), 0, 255,
      "A condition that stops the card's effect when it holds and shows the message instead (CARDGAME_checkPlayCondition: 1-11 are its cases; 0 or any other "
      "value is no condition)."},
     {"message", TM_U8, offsetof(GameCardEffect, message), 0, 166,
-     "The card battle text (CARDGM) shown when the play condition holds (0 shows nothing). 0-166: the highest entry the game's own code opens (0xA6)."},
+     "The card battle text (CARDGM) shown when the play condition holds (0 shows nothing). 0-166: the highest entry the game's own code opens."},
     {"target", TM_U8, offsetof(GameCardEffect, target), 0, 9,
      "The kind of target the play marks (CARDGAME_flagTargetSlots): 0 the one slot the play names, 1 all the slots of side 1 (the opponent's), 2 those of side "
      "0 (the player's), 3 every slot, 4-8 the slots whose card color is not 1 / not 2 / 3 / not 4 / 6, 9 none."},
@@ -1598,7 +1598,7 @@ static void innLabel(int row, char *buf, size_t cap) {
 
 static const TmTable kInnTable = {
     "inns", INNS, sizeof(GameInn), GT_INNS, 0,
-    "The game mode of the inn (the field area it stands in), in decimal: 522 is 0x20A, the first one. The inn opens when the field enters that mode. "
+    "The game mode of the inn (the field area it stands in), in decimal: 522 is the first one. The inn opens when the field enters that mode. "
     "\"labels\" gives each inn's name.",
     "Set once when the port starts (the executable's data is never reset); the inn reads its row when it opens and when the night is paid.",
     kInnFields, 2, 1, offsetof(GameInn, mode), TM_S32, NULL, NULL, NULL, NULL, NULL, innLabel};
@@ -1843,7 +1843,7 @@ static const TmField kSpecialFields[] = {
 static TmTable sSpecialTable = {
     "special_conditions", SPECIAL_CONDITIONS, sizeof(SpecialCondition), 0, 0,
     "The row id the `special` code names (0-254, in decimal; 255 ends the array and is no row), or \"<mod>:<name>\" for a condition a mod adds: its first "
-    "patch row with that name creates it (ids 0x100 and up, up to 256) and it needs `primitive`, `op` and, where the op reads it, `arg`. \"labels\" says what each original row does.",
+    "patch row with that name creates it (ids 256 and up, up to 256 of them) and it needs `primitive`, `op` and, where the op reads it, `arg`. \"labels\" says what each original row does.",
     "Set once when the port starts (the executable's data is never reset); the events read a row when a talk's or an event's code names it.",
     kSpecialFields, 3, 1, offsetof(SpecialCondition, id), TM_U8, specialExtByName, specialExtRow, NULL, NULL, specialRowCheck, specialLabel, NULL, specialExtRejected};
 

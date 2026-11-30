@@ -411,10 +411,10 @@ static const char *textRow(int row) {
 static const char *textRestart(void) { return textRow(OPT_SYS_RESTART); }
 static const char *textQuit(void) { return textRow(OPT_SYS_QUIT); }
 
-/* ---- Prepare modding files (modding-ux U4) ----
-   The four heavy exporters (videos, audio, models, stages) sit behind one row. boot registers each one's hooks; the row runs them one
-   after the other (each on its own worker thread, so the game keeps its frame rate), skips what is already up to date, and shows the
-   step that is running ("Videos 3/14"). The command line's --export-all drives the same job without a window. */
+/* ---- the modding export job (modding-ux U4) ----
+   The four heavy exporters (videos, audio, models, stages) run as one job. boot registers each one's hooks; the job runs them one
+   after the other (each on its own worker thread), skips what is already up to date, and reports the step that is running ("Videos 3/14").
+   The System tab no longer has a row for it: the Studio's first-open panel (and `boot <disc> --export-all`, which it runs) owns it. */
 
 /* the steps are the exporter types that have an on-demand job (shim/exp_types.h), in table order; a type's name is the step's */
 static struct {
@@ -451,6 +451,7 @@ static void prepAdvance(void) {
             return;
         }
         sPrep.cur = next;
+        expProgressStep(expTypeAt(next)->name);
         sPrep.curStarted = expTypeAt(next)->start("all", 0) > 0; /* skips what is up to date: a second press is quick */
     }
 }
@@ -543,13 +544,6 @@ int optionsSystemExportAllRun(void) {
     return 0;
 }
 
-static void applyPrepare(int unused) {
-    (void)unused;
-    optionsSystemPrepStart();
-}
-
-static const char *textPrepare(void) { return optionsSystemPrepStatus(); }
-
 /* ---- Import memory card (M2 / R4) ---- */
 
 #define ROW_CARD_IMPORT 90 /* the confirmation model's id for this row (the others are OPT_SYS_*) */
@@ -605,11 +599,6 @@ void optionsSystemInit(void) {
                    .apply = applyLog,
                    .desc = "Mods: what mods change. Trace: all detail."};
     csWidgetAdd(CS_TAB_SYSTEM, &w);
-    if (expTypesJobCount() > 0) {
-        w = (CsWidget){.kind = CS_ROW_ACTION, .label = "Prepare modding files", .apply = applyPrepare, .text = textPrepare,
-                       .desc = "Exports the heavy files for mods. About 700 MB."};
-        csWidgetAdd(CS_TAB_SYSTEM, &w);
-    }
     if (sCardSet) {
         const char *d = sCard.dropDir != NULL ? sCard.dropDir() : "";
 

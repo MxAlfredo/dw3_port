@@ -12,7 +12,7 @@
 #include "image_data.h"
 #include "mods.h"
 #include "port_log.h"
-#include "png_read.h"
+#include "../core/png_read.h"
 #include "port_paths.h"
 #include "stage_export.h"
 #include "text_data.h"

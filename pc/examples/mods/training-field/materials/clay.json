@@ -1,0 +1,5 @@
+{
+  "floor": 1,
+  "category": "dirt",
+  "about": "Packed reddish clay of the start plaza, drawn by tools/make_stages.py from its own numbers (noise and pebbles); flat, walkable floor."
+}

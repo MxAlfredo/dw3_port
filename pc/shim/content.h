@@ -24,26 +24,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ---- a small JSON reader (the mod tables' files)
-   t: 0 number, 1 string, 2 object, 3 other (a boolean: num is 1 for true, 0 for false and null), 4 list (the elements in v, n of them; keys NULL) ---- */
-typedef struct ExtJson {
-    int t;
-    double num;
-    char *str;
-    int n;
-    char **keys;
-    struct ExtJson *v;
-} ExtJson;
+#include "../core/json.h" /* ExtJson, extJsonParse/Free/Get, extWhole, extValidKey (ADR-018 section 1) */
 
 #define EXT_NLANG 6
 extern const char *const EXT_LANGS[EXT_NLANG]; /* "eng", "fra", "ita", "ger", "spa", "es-419" */
 
-/* 0 and an object in *out, or -1 (not JSON, or not an object; nothing to free) */
-int extJsonParse(const uint8_t *data, size_t len, ExtJson *out);
-void extJsonFree(ExtJson *j);
-const ExtJson *extJsonGet(const ExtJson *o, const char *key); /* NULL when absent or `o` is no object */
-int extWhole(double d, long lo, long hi);                      /* d is a whole number in lo..hi */
-int extValidKey(const char *key);                              /* 1-48 characters of a-z, 0-9, - and _ */
 /* {"eng": "...", "es-419": "..."} into text[language]; bad entries are logged ("<kind>s" channel) and skipped */
 void extTakeTexts(char *text[EXT_NLANG], const ExtJson *o, const char *kind, const char *path, const char *name, const char *what);
 /* The text for a language folder name, falling back es-419 -> spa -> eng; NULL when English is missing too */

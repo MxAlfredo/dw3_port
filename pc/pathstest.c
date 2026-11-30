@@ -88,7 +88,9 @@ int main(void) {
     expect(portPathsL10nCandidate(2, NULL, "/app/", "/b/", p, sizeof(p)) && strcmp(p, "/b/localization/es-419") == 0, "l10n: user folder (Android)");
     expect(!portPathsL10nCandidate(2, NULL, "/app/", NULL, p, sizeof(p)) && !portPathsL10nCandidate(1, NULL, NULL, NULL, p, sizeof(p)),
            "l10n: no user folder / no executable folder");
-    expect(!portPathsL10nCandidate(3, NULL, "/app/", "/b/", p, sizeof(p)), "l10n: no fourth place");
+    /* a build run from anywhere (the Studio's Test inherits the Studio's working folder) still finds the source tree's overlay: pc/build/boot -> <repo>/localization */
+    expect(portPathsL10nCandidate(3, NULL, "/repo/pc/build/", "/b/", p, sizeof(p)) && strcmp(p, "/repo/pc/build/../../localization/es-419") == 0, "l10n: source tree of the build");
+    expect(!portPathsL10nCandidate(4, NULL, "/app/", "/b/", p, sizeof(p)), "l10n: no fifth place");
 
     /* pure resolution of each item under a base, with and without its override */
     expect(portPathsResolveWith(PP_SETTINGS, "/b/", NULL, p, sizeof(p)) && strcmp(p, "/b/settings.ini") == 0, "item: settings.ini");

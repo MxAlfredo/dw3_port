@@ -548,6 +548,17 @@ static void testNewMod(void)
     CHECK(!strstr(txt, "rejected"));
     free(txt);
 
+    /* T5k: the Studio's delete moves a mod to <mods>/.trash/<name>-<timestamp>/ when the system has no trash: a folder that starts with a dot is never a
+       mod, even when it holds a perfectly valid one, and the scan neither lists nor rejects it */
+    put("mods/.trash/demo-20260101-000000/mod.json", "{\"format\":\"mod-v1\",\"name\":\"demo\"}");
+    put("mods/.trash/gone-20260101-000000/mod.json", "{not json");
+    logBegin();
+    CHECK(modsInit(mods, NULL) == 1);
+    txt = logEnd();
+    CHECK(!strstr(txt, "rejected") && !strstr(txt, ".trash"));
+    free(txt);
+    CHECK(modsReportCount() == 1 && strcmp(modsReportAt(0)->name, "demo") == 0);
+
     /* never overwrites: the mod.json the author edited stays */
     put("mods/demo/mod.json", "{\"format\":\"mod-v1\",\"name\":\"mine\"}");
     CHECK(modToolsNew(mods, "demo", "", out, err) == 1);
@@ -696,7 +707,7 @@ static void testListAndValidate(void)
 
     put("mods/good/mod.json", "{\"format\":\"mod-v1\",\"name\":\"Good\",\"version\":\"1.2\",\"kind\":\"assets\"}");
     put("mods/good/tables/battle_rewards.json", "{\"format\":\"battle_rewards-v1\",\"rows\":{\"1\":{\"money\":50}}}");
-    put("mods/good/tools/make_art.py", "print(1)\n"); /* an author's script: no \"never read\" warning */
+    put("mods/good/tools/make_stages.py", "print(1)\n"); /* an author's script: no \"never read\" warning */
     put("mods/broken/mod.json", "{\"format\":\"mod-v1\",\"name\":");
     put("mods/needy/mod.json", "{\"format\":\"mod-v1\",\"requires\":[\"nobody\"]}");
     put("mods/badrow/mod.json", "{\"format\":\"mod-v1\",\"kind\":\"content\",\"nmae\":\"typo\"}");

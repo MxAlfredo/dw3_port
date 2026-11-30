@@ -33,6 +33,8 @@
  * Plain C types only: host_press.c and host_cd.c include this next to the game's headers.
  */
 
+#include <stddef.h>
+
 #define VIDEO_MOD_W 320
 #define VIDEO_MOD_H 416
 #define VIDEO_MOD_RATE 37800      /* the XA clock the port paces the movies with */
@@ -82,6 +84,17 @@ typedef struct VideoModHooks {
     int (*readAudio)(void *ctx, short *pcm, int frames);
 } VideoModHooks;
 const VideoModHooks *videoModHooks(void);
+
+/* What the loader makes of one AVI file, without a mod layer (the Studio checks a file before it copies it into a mod): the check videoModArm makes, a readable MJPEG AVI at
+   1..60 fps whose first frame decodes. 1 and *out filled, or 0 with the loader's reason in why (the text of its "rejected:" line). It stops a replacement that was open. */
+typedef struct VideoModCheck {
+    int width, height; /* the AVI's stream header (the pictures are scaled to 320x416 whatever it says) */
+    long rate, scale;  /* frames per second = rate / scale */
+    long frames;
+    int hasAudio;
+    double seconds;    /* the longest of the picture and the sound */
+} VideoModCheck;
+int videoModCheckAvi(const char *path, VideoModCheck *out, char *why, size_t cap);
 
 /* --validate-mod (U5): every video/<NAME>.avi of one mod through the check videoModArm makes (a name of a disc movie, a readable MJPEG AVI, a
    first frame that decodes). Refusals are logged as always. Returns how many files were looked at. */

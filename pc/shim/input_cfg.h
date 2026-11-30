@@ -146,6 +146,11 @@ const char *inputCfgModsDisabledText(void);
 /* The in-game Mods tab's choice: both lines (NULL or "" removes one), saved with the next settings write. 0 ok, -1 when memory ran out
    (nothing changed); the lines have no length limit (up to the 4 MB the settings file may have) */
 int inputCfgSetMods(const char *order, const char *disabled);
+/* The Studio's Mods panel: inputCfgSetMods, then the [mods] section of the settings file rewritten at once (the game's own save happens in
+   inputCapFrame, which the Studio does not run); the rest of the file is left as it is. 0 ok, -1 on failure. */
+int inputCfgSaveMods(const char *order, const char *disabled);
+/* The Studio's disc choice: remembers the path and rewrites only the [disc] section of the settings file now. 0 ok, -1 on failure. */
+int inputCfgSaveDisc(const char *path);
 const char *inputCfgDisc(void);
 void inputCfgRememberDisc(const char *path);
 int inputCfgLoadFile(const char *path, InputCfg *cfg, InputCfgLog log); /* -1: no file */

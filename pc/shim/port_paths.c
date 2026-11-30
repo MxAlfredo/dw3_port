@@ -309,7 +309,9 @@ int portPathsViewDir(char *out, int cap) {
 }
 
 /* Place `i` to look for the overlay: 0 the environment variable (or the working folder), 1 the executable's folder,
-   2 the user folder's localization/ (Android installs the APK's copy there). 0 when that place is not defined. */
+   2 the user folder's localization/ (Android installs the APK's copy there), 3 the source tree a development build sits in
+   (pc/build/boot -> <repo>/localization: a game started from another folder, like the Studio's Test, still wraps the texts).
+   0 when that place is not defined. */
 int portPathsL10nCandidate(int i, const char *env, const char *exeDir, const char *userDir, char *out, int cap) {
     if (i == 0) {
         const char *pick = (env != NULL && env[0] != '\0') ? env : "localization/es-419";
@@ -321,6 +323,9 @@ int portPathsL10nCandidate(int i, const char *env, const char *exeDir, const cha
     }
     if (i == 2 && userDir != NULL && userDir[0] != '\0') {
         return portJoin(out, (size_t)cap, userDir, "localization/es-419");
+    }
+    if (i == 3 && exeDir != NULL) {
+        return portJoin(out, (size_t)cap, exeDir, "../../localization/es-419");
     }
     return 0;
 }
@@ -336,7 +341,7 @@ int portPathsL10n(char *out, int cap) {
     if (env != NULL && env[0] != '\0') {
         return portPathsL10nCandidate(0, env, NULL, NULL, out, cap);
     }
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 4; i++) {
         char probe[PP_CAP];
 
         if (portPathsL10nCandidate(i, NULL, portPathsExeDir(), user, probe, sizeof(probe)) && portIsDir(probe)) {

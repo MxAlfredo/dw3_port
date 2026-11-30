@@ -1325,7 +1325,7 @@ static void testOptionsSystem(void) {
     }
 }
 
-/* modding-ux U4: the "Prepare modding files" row and --export-all: one job over the four exporters */
+/* modding-ux U4: the modding export job (--export-all; the Studio runs it): one job over the four exporters. The System tab has no row for it. */
 static char prepLog[256];
 static int prepStatusN[4], prepActiveFor[4], prepFails[4], prepQueued[4], prepForced[4], prepCalls[4];
 static char prepText[4][32];
@@ -1398,7 +1398,7 @@ static void testPrepareModding(void) {
         }
     }
 
-    /* no exporter registered: no row, nothing to start */
+    /* no exporter registered: nothing to start */
     csSettingsInstall();
     csWidgetsClear();
     expTypesSet(NULL, 0);
@@ -1406,7 +1406,7 @@ static void testPrepareModding(void) {
     CHECK(csTabRowCount(CS_TAB_SYSTEM) == 3 && optionsSystemPrepStart() == 0 && !optionsSystemPrepActive());
     csWidgetsClear();
 
-    /* the four old rows are one: Restart, Quit, Log, Prepare modding files */
+    /* the System tab keeps its three rows with the four exporters registered: the job has no row */
     memset(prepStatusN, 0, sizeof prepStatusN);
     memset(prepFails, 0, sizeof prepFails);
     memset(prepForced, 0, sizeof prepForced);
@@ -1415,17 +1415,14 @@ static void testPrepareModding(void) {
     prepLog[0] = '\0';
     prepRegister();
     optionsSystemInit();
-    CHECK(csTabRowCount(CS_TAB_SYSTEM) == 4 && csRowKind(CS_TAB_SYSTEM, 3) == CS_ROW_ACTION);
-    CHECK(csRowLabel(CS_TAB_SYSTEM, 3, buf, sizeof(buf)) > 0 && strcmp(buf, "Prepare modding files") == 0);
-    CHECK(csRowDesc(CS_TAB_SYSTEM, 3, buf, sizeof(buf)) > 0 && strlen(buf) <= 64);
-    CHECK(csRowValue(CS_TAB_SYSTEM, 0, 3, buf, sizeof(buf)) == 0 && buf[0] == '\0'); /* idle: no value */
+    CHECK(csTabRowCount(CS_TAB_SYSTEM) == 3);
+    for (i = 0; i < 3; i++) {
+        CHECK(csRowLabel(CS_TAB_SYSTEM, i, buf, sizeof(buf)) > 0 && strcmp(buf, "Prepare modding files") != 0);
+    }
 
-    /* one press runs the four, one after the other (videos, audio, models, stages), each skipping what is up to date */
-    csOpen();
-    csSetTab(CS_TAB_SYSTEM);
-    csSetCursor(3);
-    CHECK(csAct(CS_ACT_CONFIRM) == 1 && optionsSystemPrepActive());
-    CHECK(csAct(CS_ACT_CONFIRM) == 1); /* a second press while it runs changes nothing */
+    /* one start runs the four, one after the other (videos, audio, models, stages), each skipping what is up to date */
+    CHECK(optionsSystemPrepStart() == 1 && optionsSystemPrepActive());
+    CHECK(optionsSystemPrepStart() == 0); /* a second start while it runs changes nothing */
     CHECK(strcmp(prepLog, "0") == 0);
     seen[0] = '\0';
     for (frames = 0; frames < 100 && optionsSystemPrepActive(); frames++) {
@@ -1440,9 +1437,8 @@ static void testPrepareModding(void) {
           strstr(seen, "Stages 4/3;")); /* the status of each step, with its own name */
     CHECK(strstr(seen, "Videos") < strstr(seen, "Audio") && strstr(seen, "Audio") < strstr(seen, "Models") && strstr(seen, "Models") < strstr(seen, "Stages"));
     CHECK(strcmp(optionsSystemPrepStatus(), "Done") == 0 && optionsSystemPrepFailed() == 0);
-    CHECK(csRowValue(CS_TAB_SYSTEM, 0, 3, buf, sizeof(buf)) > 0 && strcmp(buf, "Done") == 0);
 
-    /* pressing again starts again (and, up to date, ends at once: the exporters report nothing queued) */
+    /* starting again starts again (and, up to date, ends at once: the exporters report nothing queued) */
     for (i = 0; i < 4; i++) prepQueued[i] = 0;
     prepLog[0] = '\0';
     CHECK(optionsSystemPrepStart() == 1);
@@ -1465,7 +1461,6 @@ static void testPrepareModding(void) {
     for (frames = 0; frames < 100 && optionsSystemPrepActive(); frames++) optionsSystemFrame();
     CHECK(optionsSystemPrepFailed() == 0 && strcmp(prepLog, "0123") == 0 && strcmp(optionsSystemPrepStatus(), "Done") == 0);
 
-    csClose();
     csWidgetsClear();
     expTypesSet(NULL, 0);
 }
@@ -1650,6 +1645,59 @@ static void testLongModsLines(const char *dir) {
     free(order);
     free(dis);
     free(want);
+    free(text);
+}
+
+/* T5k: the Studio's Mods panel writes the [mods] lines at once (inputCfgSaveMods) and touches nothing else of settings.ini */
+static void testSaveModsOnly(const char *dir) {
+    char file[600];
+    char *text;
+    FILE *f;
+    size_t n;
+    static const char before[] = "; keep me\n[controls.keyboard]\nstart = P\n\n[video]\nfullscreen = on\n\n"
+                                 "; Mods (folders in the mods/ folder next to this file).\n[mods]\norder = a, b\ndisabled = b\n\n[disc]\npath = /x/y.bin\n";
+
+    snprintf(file, sizeof file, "%s/inputtest_savemods.ini", dir);
+    f = fopen(file, "wb");
+    CHECK(f != NULL);
+    fputs(before, f);
+    fclose(f);
+    setenv("DW3_SETTINGS", file, 1);
+    free(inputCfgReadModsOrderAlloc());
+    CHECK(strcmp(inputCfgModsOrderText(), "a, b") == 0 && strcmp(inputCfgModsDisabledText(), "b") == 0);
+    /* a mod turned off: the lines change, every other line of the file stays byte for byte */
+    CHECK(inputCfgSaveMods("a, b", "b, a") == 0);
+    f = fopen(file, "rb");
+    text = (char *)calloc(4096, 1);
+    CHECK(f != NULL && text != NULL);
+    n = fread(text, 1, 4095, f);
+    fclose(f);
+    CHECK(n > 0 && strstr(text, "order = a, b\n") != NULL && strstr(text, "disabled = b, a\n") != NULL);
+    CHECK(strncmp(text, before, (size_t)(strstr(before, "; Mods (folders") - before) - 1) == 0); /* what came before the section (its blank line is rewritten) */
+    CHECK(strstr(text, "[disc]\npath = /x/y.bin\n") != NULL && strstr(text, "[video]\nfullscreen = on\n") != NULL);
+    CHECK(strstr(text, "[mods]") != NULL);
+    /* read back: the same lines */
+    free(inputCfgReadModsOrderAlloc());
+    CHECK(strcmp(inputCfgModsOrderText(), "a, b") == 0 && strcmp(inputCfgModsDisabledText(), "b, a") == 0);
+    /* both lines empty: the section goes, the rest stays */
+    CHECK(inputCfgSaveMods("", "") == 0);
+    f = fopen(file, "rb");
+    memset(text, 0, 4096);
+    n = fread(text, 1, 4095, f);
+    fclose(f);
+    CHECK(strstr(text, "[mods]") == NULL && strstr(text, "Mods (folders") == NULL && strstr(text, "[disc]\npath = /x/y.bin\n") != NULL && strstr(text, "start = P") != NULL);
+    /* no file yet: one is made with only the section */
+    remove(file);
+    CHECK(inputCfgSaveMods("", "solo") == 0);
+    f = fopen(file, "rb");
+    CHECK(f != NULL);
+    memset(text, 0, 4096);
+    n = fread(text, 1, 4095, f);
+    fclose(f);
+    CHECK(strstr(text, "[mods]\n") != NULL && strstr(text, "disabled = solo\n") != NULL && strstr(text, "\norder = ") == NULL);
+    remove(file);
+    unsetenv("DW3_SETTINGS");
+    inputCfgSetMods(NULL, NULL);
     free(text);
 }
 
@@ -3280,6 +3328,7 @@ int main(int argc, char **argv) {
     testExportTypes();
     testOptionsMods(dir);
     testLongModsLines(dir);
+    testSaveModsOnly(dir);
     testPromptIcons();
     testTextIcons();
     testMenuFrame();

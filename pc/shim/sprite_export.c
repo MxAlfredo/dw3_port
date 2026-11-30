@@ -15,11 +15,45 @@
 static char sDataDir[1024];
 static MenuExportIo sIo;
 static SpriteExportStats sTotals;
+static SpriteCharacterSource sChars;
 
 void spriteExportSetup(const char *dataDir, const MenuExportIo *io) {
     snprintf(sDataDir, sizeof sDataDir, "%s", dataDir != NULL ? dataDir : "");
     if (io != NULL) sIo = *io;
     else memset(&sIo, 0, sizeof sIo);
+}
+
+void spriteExportSetCharacters(const SpriteCharacterSource *src) {
+    if (src != NULL) sChars = *src;
+    else memset(&sChars, 0, sizeof sChars);
+}
+
+char *spriteCharactersJson(const SpriteCharacterSource *src, size_t *len, int *listed) {
+    size_t cap = 256 + (size_t)(src != NULL && src->count > 0 ? src->count : 0) * 112, n = 0; /* a line is at most about 80 bytes: an id, a folder of up to 47 characters */
+    char *b = (char *)malloc(cap);
+    int c, first = 1, count = 0;
+
+    if (b == NULL || src == NULL || src->entry == NULL || src->fileName == NULL) {
+        free(b);
+        return NULL;
+    }
+    n += (size_t)snprintf(b + n, cap - n, "{\n  \"format\": \"sprites-characters-v1\",\n  \"characters\": {");
+    for (c = 0; c < src->count; c++) {
+        int entry = src->entry(c), partner;
+        char path[160], folder[48];
+
+        if (entry == 0 || !src->fileName((int)((unsigned)entry >> 16), path, sizeof path) || !sprIsSpriteFile(path)) continue;
+        partner = sprPartnerOf(path);
+        if (partner < 0 && sprFolder(path, folder, sizeof folder)) continue;
+        if (partner >= 0) n += (size_t)snprintf(b + n, cap - n, "%s\n    \"%d\": { \"partner\": %d }", first ? "" : ",", c, partner);
+        else n += (size_t)snprintf(b + n, cap - n, "%s\n    \"%d\": { \"sprite\": \"%s\" }", first ? "" : ",", c, folder);
+        first = 0;
+        count++;
+    }
+    n += (size_t)snprintf(b + n, cap - n, "\n  }\n}\n");
+    if (len != NULL) *len = n;
+    if (listed != NULL) *listed = count;
+    return b;
 }
 
 void spriteExportTotals(SpriteExportStats *out) { *out = sTotals; }
@@ -117,6 +151,15 @@ int spriteExportRun(const char *spec) {
         snprintf(ident, sizeof ident, "dw3:sprite/%s", job.folder);
         if (tdKvSet(&man.m.names, job.folder, ident)) job.failed++;
         sprites++;
+    }
+    if (wantAll && sprites > 0 && sChars.entry != NULL) { /* the character table of the game: which of these folders shows each character */
+        size_t clen = 0;
+        int listed = 0;
+        char *text = spriteCharactersJson(&sChars, &clen, &listed);
+
+        if (text == NULL || expPut(&sink, "characters.json", text, clen)) job.failed++;
+        else plogLine(TAG, "characters.json: %d characters with a sprite\n", listed);
+        free(text);
     }
     sTotals.sprites = sprites;
     sTotals.frames = job.frames;

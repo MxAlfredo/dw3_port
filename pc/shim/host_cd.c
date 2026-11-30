@@ -389,6 +389,22 @@ const char *pcCdDiscPath(void) {
     return cdImagePath;
 }
 
+/* World Editor W3 (the Studio): the disc's files and nothing else. Opens the image and points the original-file readers at the game's own file table, as
+   pcCdTextInit does, but starts no text, image or file layer; then pcCdReadDiscFile reads the files the Digimon loader needs (battle table, fighters, motions).
+   0 on success, -1 when the image does not open. Not for the game (boot opens the disc and runs pcCdTextInit). */
+int pcCdOpenFilesOnly(const char *image) {
+    if (cdImage == NULL && pcCdReaderOpen(image) != 0) {
+        return -1;
+    }
+    if (origGetSectorCount == NULL) {
+        origExists = FILE_TABLE.exists;
+        origGetSector = FILE_TABLE.getSector;
+        origGetSectorCount = FILE_TABLE.getSectorCount;
+        origGetPos = FILE_TABLE.getPos;
+    }
+    return 0;
+}
+
 /* The command line's behavior, unchanged: a disc that does not open ends the run */
 void pcCdReaderInit(const char *image) {
     if (pcCdReaderOpen(image) != 0) {

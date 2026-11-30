@@ -6,7 +6,7 @@
  */
 #include "sprite_data.h"
 #include "content.h"
-#include "png_read.h"
+#include "../core/png_read.h"
 #include "port_log.h"
 #include "text_data.h"
 

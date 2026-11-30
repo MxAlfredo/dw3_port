@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "DW3 port stages/s<nnn>/stage.json (stage-v1, the exported reference copy)",
-  "description": "The reference copy of one original field stage, written from the player's own disc (pc/shim/stage_data.c, sdStageToJson; docs/stages.md). Descriptive: the game never reads it back (only the sheetEntry member is read, by the object exporter, pc/shim/stage_obj_export.c). A mod changes a stage with a stage-patch-v1 file at the same path (stage-patch.schema.json: same member names, only what changes), or adds one with stage-new-v1 (stage-new.schema.json). The file is the stage at story progress 0; what the stage does in C code is listed in notes and functions.",
+  "description": "The reference copy of one original field stage, written from the player's own disc (pc/shim/stage_data.c, sdStageToJson; docs/stages.md). Descriptive: the game never reads it back (only the sheetEntry member is read, by the object exporter, pc/shim/stage_obj_export.c). A mod changes a stage with a stage-patch-v1 file at the same path (stage-patch.schema.json: same member names, only what changes), or adds one with stage-v2 (stage-v2.schema.json). The file is the stage at story progress 0; what the stage does in C code is listed in notes and functions.",
   "type": "object",
   "required": [
     "format",
@@ -113,9 +113,30 @@
       }
     },
     "objects": {
-      "type": "integer",
-      "minimum": 0,
-      "description": "Number of objects of the stage's sheet."
+      "type": "array",
+      "description": "The stage's map objects (StageTile) in the order of its table: trees, signs, animated pieces and hidden spots. Exported by stage-v1 version 5; the game reads no object from this file. The sprite sheet is named by sheetEntry.",
+      "items": {
+        "type": "object",
+        "required": ["id", "x", "y", "frame", "depth", "anim", "margin", "clutRow", "visible", "cycle", "cycleFirst", "cycleLast", "cycleDelay", "sortY"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^obj-[0-9]+$", "description": "obj-<n>, n being its place in the stage's table."},
+          "kind": {"const": "hidden-spot", "description": "Only on an object with anim 255: a hidden spot (the game draws it from its effect sprites, not from the sheet)."},
+          "x": {"type": "integer", "minimum": -32768, "maximum": 32767, "description": "Map pixels."},
+          "y": {"type": "integer", "minimum": -32768, "maximum": 32767, "description": "Map pixels."},
+          "frame": {"type": "integer", "minimum": 0, "maximum": 255, "description": "The sheet's frame it draws."},
+          "depth": {"type": "integer", "minimum": 0, "maximum": 255},
+          "anim": {"type": "integer", "minimum": 0, "maximum": 255, "description": "Which of the stage's animations sets the frame (1 to 3); 255 is a hidden spot."},
+          "margin": {"type": "integer", "minimum": 0, "maximum": 255, "description": "How far off the view it is still drawn."},
+          "clutRow": {"type": "integer", "minimum": 0, "maximum": 255, "description": "The palette row."},
+          "visible": {"type": "integer", "minimum": 0, "maximum": 255},
+          "cycle": {"type": "integer", "minimum": 0, "maximum": 255, "description": "1 cycles the frame, 2 the palette row, 3 the row back and forth."},
+          "cycleFirst": {"type": "integer", "minimum": 0, "maximum": 255},
+          "cycleLast": {"type": "integer", "minimum": 0, "maximum": 255},
+          "cycleDelay": {"type": "integer", "minimum": 0, "maximum": 255},
+          "sortY": {"type": "integer", "minimum": -32768, "maximum": 32767, "description": "Drawn sorted at this y, or 0."}
+        },
+        "additionalProperties": false
+      }
     },
     "images": {
       "type": "array",

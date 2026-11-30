@@ -34,7 +34,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef PC_EXT_PLAIN /* the Studio (C++, no game headers) reads the field API only: it defines PC_EXT_PLAIN */
 #include "content.h"
+#endif
 
 /* The 0x62C bytes of an original card's image record (12-byte header and its 32x32 8-bit TIM) for card `id` (1..316), and the 44 bytes
    of its effect (CardEffect) when it has one (cards 1..60). Set by the host (boot.c reads CARDPAK from the disc, tests give fixtures);
@@ -52,7 +54,9 @@ void cardExtSetBase(const CardExtBase *base);
 int cardExtLoad(void);
 void cardExtReset(void);
 
+#ifndef PC_EXT_PLAIN
 const ContentType *cardExtType(void);
+#endif
 
 int cardExtCount(void);
 /* 1 when a card key is "c" and three digits: the folder name of an original card, never the key of a new one (its art is read by image_data.c) */
@@ -66,5 +70,21 @@ int cardExtIdOk(long long id);
 /* The image bytes and effect bytes of new card `id` (tests), or NULL */
 const unsigned char *cardExtImageBytes(int id);
 const unsigned char *cardExtEffectBytes(int id);
+
+/* The fields a card's form edits, with the loader's own table and checks (the Studio keeps no copy): field i is "kind", "color", "ap", "hp", "points",
+   "level", "rank", "comboCard", "price", or "effect.like" / "effect.condition" / "effect.playCondition" / "effect.message" / "effect.target" (inside
+   "effect"). cardExtFieldCheck: 1 when the loader accepts `value`, else 0 and the reason in `why` (the words after "rejected:" in its log line).
+   cardExtFieldOf: the value of a field of card `id` (an original 1..314 through the base, or a loaded new one): 1 and the value in *out; 0 when there is no such
+   card or field (effect.like has none). An effect field of a card with no effect is 0; the price of an original is 1, the loader's default. */
+int cardExtOriginalMax(void); /* 314: what a "base" can name */
+int cardExtEffectMax(void);   /* 60: the cards that have an effect, what "like" can name */
+int cardExtFieldCount(void);
+int cardExtFieldAt(int i, const char **name, long *lo, long *hi);
+int cardExtFieldCheck(const char *name, double value, char *why, size_t cap);
+int cardExtFieldOf(int id, const char *name, long *out);
+/* The effect script of card `id` (the steps before the first 0, at most cap) and whether the card has an effect at all; cardExtScriptCheck: the loader's rule for a list. */
+int cardExtScriptOf(int id, long *out, int cap);
+int cardExtHasEffect(int id);
+int cardExtScriptCheck(const long *steps, int n, char *why, size_t cap);
 
 #endif

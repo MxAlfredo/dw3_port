@@ -19,6 +19,9 @@ que existe gracias al trabajo de otros.
 | [SDL2](https://www.libsdl.org/) 2.32.10 | window, input, audio device, Android glue | zlib (text in `pc/win/licenses/SDL2-zlib.txt`) |
 | [OpenAL Soft](https://openal-soft.org/) 1.24.3 | audio, used unmodified and linked dynamically | LGPL 2+ |
 | [tinyfiledialogs](https://sourceforge.net/projects/tinyfiledialogs/) 3.22.1 | native file dialogs (`third_party/tinyfiledialogs/`) | zlib (`third_party/tinyfiledialogs/LICENSE.txt`) |
+| [Dear ImGui](https://github.com/ocornut/imgui) 1.92.9b (docking) | the Mod Studio's interface; fetched at the commit pinned in `deps.lock` | MIT |
+| [Lucide](https://lucide.dev/) 0.468.0 | the Mod Studio's icons, a subset (`third_party/lucide/`) | ISC (`third_party/lucide/LICENSE.txt`) |
+| [Inter](https://rsms.me/inter) 4.1 | the Mod Studio's text font, a Latin subset (`third_party/inter/`) | SIL OFL 1.1 (`third_party/inter/LICENSE.txt`) |
 | [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) | game controller mappings; downloaded on demand, not included | zlib |
 | Kenney "Input Prompts" (www.kenney.nl) | button prompt icons, derived (`pc/third_party/kenney-prompts/`) | CC0 1.0 |
 | LLVM libc++, Android NDK r27c, Gradle, Android Gradle Plugin | Android build only | Apache 2.0 |

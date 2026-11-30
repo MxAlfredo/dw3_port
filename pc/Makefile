@@ -243,7 +243,7 @@ SHIM_CORE_OBJS := $(BUILD)/heap.o $(BUILD)/task_registry.o
 # CD reader needs it (and, for host_xa.c's own OpenAL sink, PSYCROSS_LIBS).
 # host_st.o joins for the same reason as of T38: those commands also arm, start
 # and stop the St video pump.
-SHIM_CD_OBJS := $(BUILD)/host_cd.o $(BUILD)/disc_fd.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/host_gfx.o $(BUILD)/host_xa.o $(BUILD)/snd_vol.o $(BUILD)/host_st.o $(BUILD)/file_cache_pc.o
+SHIM_CD_OBJS := $(BUILD)/host_cd.o $(BUILD)/disc_fd.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/host_gfx.o $(BUILD)/host_xa.o $(BUILD)/snd_vol.o $(BUILD)/host_st.o $(BUILD)/file_cache_pc.o
 SHIM_TIM_OBJS := $(BUILD)/host_tim.o
 
 # Milestone 3: the game's own drawing unit. text_window.c is compiled against
@@ -513,9 +513,9 @@ BOOT_ENGINE_OBJS := $(FILE_OBJS) $(TEXT_OBJS) $(SHIM_CORE_OBJS) $(BUILD)/task.o 
 	$(BUILD)/pad.o $(BUILD)/port.o $(BUILD)/demo.o $(BUILD)/sound.o \
 	$(BUILD)/memcard.o $(BUILD)/random.o $(BUILD)/eu_settings.o $(BUILD)/all_files_pattern.o \
 	$(BUILD)/get_digimon.o $(BUILD)/matrices.o $(BOOT_FIELD_ENGINE_OBJS)
-BOOT_SHIM_OBJS := $(BUILD)/script_mirror.o $(BUILD)/gym_labels.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/game_tables.o $(BUILD)/tech_ext.o $(BUILD)/digimon_ext.o $(BUILD)/partner_ext.o $(BUILD)/partner_art.o $(BUILD)/partner_art_vram.o $(BUILD)/model_bake.o $(BUILD)/model_export.o $(BUILD)/video_export.o $(BUILD)/stage_export.o $(BUILD)/stage_mod.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_new.o $(BUILD)/field_ext.o $(BUILD)/map_layers.o $(BUILD)/map_pack.o $(BUILD)/raw_export.o $(BUILD)/partner_export.o $(BUILD)/menu_export.o $(BUILD)/stage_obj_export.o $(BUILD)/card_export.o $(BUILD)/sprite_export.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_pack.o $(BUILD)/partner_bundle.o $(BUILD)/partner_train.o $(BUILD)/audio_export.o $(BUILD)/wav_write.o $(BUILD)/wav_read.o $(BUILD)/vag_encode.o $(BUILD)/audio_mod.o $(BUILD)/midi_write.o $(BUILD)/jpeg_write.o $(BUILD)/avi_write.o $(BUILD)/jpeg_read.o $(BUILD)/avi_read.o $(BUILD)/video_mod.o $(BUILD)/save_view.o $(BUILD)/save_file.o $(BUILD)/talk_box_wide.o $(BUILD)/text_fit.o $(BUILD)/host_cd.o $(BUILD)/file_cache_pc.o $(BUILD)/text_data.o $(BUILD)/exp_job.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/mod_tools.o $(BUILD)/port_log.o $(BUILD)/fault_report.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/port_config.o $(BUILD)/table_mods.o $(BUILD)/host_gte.o $(BUILD)/host_gs.o $(BUILD)/host_snd.o $(BUILD)/snd_spu.o $(BUILD)/app_lifecycle.o $(BUILD)/app_lifecycle_sdl.o $(BUILD)/touch_pad.o $(BUILD)/touch_router.o $(BUILD)/touch_menu.o $(BUILD)/touch_tap.o $(BUILD)/touch_sdl.o \
+BOOT_SHIM_OBJS := $(BUILD)/script_mirror.o $(BUILD)/test_profile.o $(BUILD)/gym_labels.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/game_tables.o $(BUILD)/tech_ext.o $(BUILD)/digimon_ext.o $(BUILD)/partner_ext.o $(BUILD)/partner_art.o $(BUILD)/partner_art_vram.o $(BUILD)/emote_mods.o $(BUILD)/emote_vram.o $(BUILD)/model_bake.o $(BUILD)/model_view.o $(BUILD)/model_export.o $(BUILD)/video_export.o $(BUILD)/stage_export.o $(BUILD)/stage_mod.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/core/stage_vocab.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_new.o $(BUILD)/stage_art.o $(BUILD)/field_ext.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o $(BUILD)/core/stage.o $(BUILD)/raw_export.o $(BUILD)/partner_export.o $(BUILD)/menu_export.o $(BUILD)/stage_obj_export.o $(BUILD)/card_export.o $(BUILD)/sprite_export.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_pack.o $(BUILD)/partner_bundle.o $(BUILD)/partner_train.o $(BUILD)/audio_export.o $(BUILD)/wav_write.o $(BUILD)/wav_read.o $(BUILD)/vag_encode.o $(BUILD)/audio_mod.o $(BUILD)/midi_write.o $(BUILD)/jpeg_write.o $(BUILD)/avi_write.o $(BUILD)/jpeg_read.o $(BUILD)/avi_read.o $(BUILD)/video_mod.o $(BUILD)/save_view.o $(BUILD)/save_file.o $(BUILD)/talk_box_wide.o $(BUILD)/text_fit.o $(BUILD)/host_cd.o $(BUILD)/file_cache_pc.o $(BUILD)/text_data.o $(BUILD)/exp_job.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/mod_tools.o $(BUILD)/port_log.o $(BUILD)/fault_report.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/core/zip.o $(BUILD)/core/image_read.o $(BUILD)/port_config.o $(BUILD)/table_mods.o $(BUILD)/host_gte.o $(BUILD)/host_gs.o $(BUILD)/host_snd.o $(BUILD)/snd_spu.o $(BUILD)/app_lifecycle.o $(BUILD)/app_lifecycle_sdl.o $(BUILD)/touch_pad.o $(BUILD)/touch_router.o $(BUILD)/touch_menu.o $(BUILD)/touch_tap.o $(BUILD)/touch_sdl.o \
 	$(BUILD)/snd_sep.o $(BUILD)/snd_vol.o $(BUILD)/host_xa.o $(BUILD)/host_press.o $(BUILD)/host_mdec.o \
-	$(BUILD)/host_st.o $(BUILD)/host_overlay.o $(BUILD)/host_battle.o $(BUILD)/host_memcard.o $(BUILD)/card_image.o $(BUILD)/input_cfg.o $(BUILD)/port_paths_sdl.o $(BUILD)/controls_screen.o $(BUILD)/options_video.o $(BUILD)/options_language.o $(BUILD)/options_audio.o $(BUILD)/options_system.o $(BUILD)/exp_types.o $(BUILD)/options_mods.o $(BUILD)/auto_text.o $(BUILD)/battle_speed.o $(BUILD)/stage_banner.o $(BUILD)/fast_transitions.o $(BUILD)/state_scope.o \
+	$(BUILD)/host_st.o $(BUILD)/host_overlay.o $(BUILD)/host_battle.o $(BUILD)/preview_args.o $(BUILD)/battle_preview.o $(BUILD)/preview_quit.o $(BUILD)/host_memcard.o $(BUILD)/card_image.o $(BUILD)/input_cfg.o $(BUILD)/port_paths_sdl.o $(BUILD)/controls_screen.o $(BUILD)/options_video.o $(BUILD)/options_language.o $(BUILD)/options_audio.o $(BUILD)/options_system.o $(BUILD)/exp_types.o $(BUILD)/options_mods.o $(BUILD)/auto_text.o $(BUILD)/battle_speed.o $(BUILD)/stage_banner.o $(BUILD)/fast_transitions.o $(BUILD)/state_scope.o \
 	$(BUILD)/input_device.o $(BUILD)/prompt_icons.o $(BUILD)/prompt_atlas_data.o $(BUILD)/text_icons.o $(BUILD)/menu_frame.o \
 	$(BUILD)/disc_picker.o $(BUILD)/disc_fd.o $(BUILD)/tinyfiledialogs.o
 ifeq ($(TARGET),android)
@@ -556,6 +556,44 @@ $(BUILD)/rlen_tool: $(DECOMP_OBJS) $(SHIM_CORE_OBJS) $(BUILD)/rlen_tool.o $(BUIL
 # stream driver (SHIM_CD_OBJS), so the link needs PsyCross's libraries.
 $(BUILD)/file_dump: $(FILE_OBJS) $(SHIM_CORE_OBJS) $(SHIM_CD_OBJS) $(BUILD)/file_dump.o
 	$(CC) $^ $(PSYCROSS_LIBS) -o $@
+
+# ADR-017: DW3 Mod Studio (`boot --studio`), desktop only. pc/studio/ and Dear ImGui (external/imgui, a submodule
+# pinned to a docking tag) are the only C++ of the port's own code; the rest calls it through pc/studio/studio.h.
+ifneq ($(TARGET),android)
+ifeq ($(TARGET),windows)
+CXX := $(CROSS)g++-posix
+endif
+IMGUI := $(ROOT)/external/imgui
+STUDIO_CXXFLAGS = -std=c++17 -O2 -g -Wall -MMD -MP -I$(IMGUI) -I$(IMGUI)/backends $(SDL_CFLAGS) $(WIN_DEFS) # "=": SDL_CFLAGS is set further down
+IMGUI_SRCS := imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp backends/imgui_impl_sdl2.cpp backends/imgui_impl_opengl3.cpp
+IMGUI_OBJS := $(addprefix $(BUILD)/imgui/,$(notdir $(IMGUI_SRCS:.cpp=.o)))
+STUDIO_SRCS := studio art_image art_import material_library anim_model art_ui smoke_art_import emotes usage icon_font_data font_data kick_tree i18n strings_es tool_select tool_brush tool_place tool_exit places map_view stage_view layer_colors stage_browser inspector problems_panel screenshot ui_scale theme tools scene_tree panels menu_bar edit_history edit_commands smoke_edit stage_copy copy_dialog process_launch first_open smoke_export catalogue actor_kinds thumbs pickers smoke_pickers mod_texts behaviour behaviour_ui ui_widgets flags_panel smoke_behaviour mod_manage mod_zip manage_ui smoke_manage smoke_zip content_index character_section smoke_character content_browser smoke_browser table_model table_editor smoke_tables card_face records_model digimon_model record_editor smoke_records item_groups smoke_item_groups smoke_digimon partner_model partner_editor smoke_partners content_named stage_patch smoke_patch test_profile smoke_profile story story_parts story_extras story_guide smoke_story mechanics smoke_mechanics talk_text pieces pieces_found pieces_select pieces_select_ui pieces_ui smoke_pieces smoke_piece_capture smoke_play_pieces smoke_piece_stretch texture_brush tool_texture smoke_texture smoke_materials smoke_defaults smoke_pieces_all game_texts audio_model media_ui smoke_media model_doc model_techs model_scene model_ui smoke_models session_copy file_dialog smoke_undo smoke_scene_tree modes smoke_modes asset_grid smoke_assets smoke_asset_library smoke_patch_tools tech_script_names table_labels table_notes_es card_steps
+STUDIO_OBJS := $(addprefix $(BUILD)/studio/,$(addsuffix .o,$(STUDIO_SRCS))) $(IMGUI_OBJS)
+BOOT_DRAW_OBJS += $(STUDIO_OBJS)
+BOOT_DEFS_STUDIO := -DDW3_STUDIO
+STUDIO_LIBS := -lstdc++
+ifeq ($(TARGET),windows)
+STUDIO_LIBS := -Wl,-Bstatic -lstdc++ -Wl,-Bdynamic # boot.exe ships without libstdc++-6.dll
+endif
+
+$(BUILD)/imgui/%.o: $(IMGUI)/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(STUDIO_CXXFLAGS) -c $< -o $@
+$(BUILD)/imgui/%.o: $(IMGUI)/backends/%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(STUDIO_CXXFLAGS) -c $< -o $@
+$(BUILD)/studio/%.o: studio/%.cpp $(wildcard studio/*.h) shim/mods.h core/stage.h core/png_write.h
+	@mkdir -p $(dir $@)
+	$(CXX) $(STUDIO_CXXFLAGS) -c $< -o $@
+# partner_train.h (the gym training parser the Studio asks about a saved training.json) includes pc/train_set.h from include/
+$(BUILD)/studio/anim_model.o: STUDIO_CXXFLAGS += -I../include
+-include $(STUDIO_OBJS:.o=.d)
+
+# Every text the Studio shows goes through tr() and needs a Spanish entry in studio/strings_es.cpp (not part of the default build).
+.PHONY: studio-strings-check
+studio-strings-check:
+	python3 studio/tools/check_strings.py studio
+endif
 
 # The text engine is the game's own too: text_tools.c and font.c over the same
 # file layer (the harness loads a language file from the disc with it).
@@ -670,7 +708,7 @@ endif
 
 $(BUILD)/$(BOOT_NAME)$(EXE): ovl_sections.ld check_scopes.py $(BUILD)/ovl_stages.ld $(SCOPE_LD) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o $(BUILD)/main.o $(BOOT_ENGINE_OBJS) $(BOOT_SHIM_OBJS) $(BOOT_DRAW_OBJS) $(BOOT_RES) psycross
 	$(CC) $(BUILD)/main.o $(BOOT_ENGINE_OBJS) $(BOOT_SHIM_OBJS) $(BOOT_DRAW_OBJS) $(BOOT_RES) \
-		$(PSYCROSS_BUILD)/libpsycross.a $(PSYCROSS_LIBS) $(GL_LIB) \
+		$(PSYCROSS_BUILD)/libpsycross.a $(PSYCROSS_LIBS) $(GL_LIB) $(STUDIO_LIBS) \
 		$(BOOT_LDFLAGS) $(LINK_FLAGS) -Wl,--wrap=PadChkVsync $(GTE_WRAPS) $(SCOPE_LDFLAGS) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o -o $@
 	python3 check_scopes.py check $@ $(BUILD) ovl_sections.ld $(BUILD)/ovl_stages.ld
 
@@ -831,9 +869,9 @@ $(BUILD)/host_pad.o: shim/host_pad.c shim/touch_sdl.h shim/input_cfg.h shim/cont
 	@mkdir -p $(dir $@)
 	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(DRAW_INC) -c $< -o $@
 
-$(BUILD)/boot.o: boot.c $(CURDIR)/psx_compat.h
+$(BUILD)/boot.o: boot.c $(CURDIR)/psx_compat.h studio/studio.h
 	@mkdir -p $(dir $@)
-	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(DRAW_INC) -c $< -o $@
+	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(BOOT_DEFS_STUDIO) $(DRAW_INC) -c $< -o $@
 
 # T18: the title overlay's units (see TITLE_OBJS). They go through the PsyCross
 # headers and C11, like the country select; movie.o takes PRESS_CFLAGS instead
@@ -1220,9 +1258,9 @@ $(BUILD)/host_memcard.o: shim/host_memcard.c
 memcardtest: $(BUILD)/memcardtest
 	$(BUILD)/memcardtest
 
-$(BUILD)/memcardtest: memcardtest.c shim/mod_stages.h shim/host_memcard.c shim/save_file.h shim/save_view.h shim/ext_state.h shim/card_image.h shim/host_memcard.h $(BUILD)/ext_state.o $(BUILD)/save_file.o $(BUILD)/save_view.o $(BUILD)/text_codec.o $(BUILD)/port_log.o $(BUILD)/port_paths.o $(BUILD)/card_image.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/map_layers.o $(BUILD)/map_pack.o
+$(BUILD)/memcardtest: memcardtest.c shim/mod_stages.h shim/host_memcard.c shim/save_file.h shim/save_view.h shim/ext_state.h shim/card_image.h shim/host_memcard.h $(BUILD)/ext_state.o $(BUILD)/save_file.o $(BUILD)/save_view.o $(BUILD)/text_codec.o $(BUILD)/port_log.o $(BUILD)/port_paths.o $(BUILD)/card_image.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o
 	@mkdir -p $(dir $@)
-	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) $(SDL_CFLAGS) -I. memcardtest.c $(BUILD)/ext_state.o $(BUILD)/save_file.o $(BUILD)/save_view.o $(BUILD)/text_codec.o $(BUILD)/port_log.o $(BUILD)/port_paths.o $(BUILD)/card_image.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/map_layers.o $(BUILD)/map_pack.o -o $@
+	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) $(SDL_CFLAGS) -I. memcardtest.c $(BUILD)/ext_state.o $(BUILD)/save_file.o $(BUILD)/save_view.o $(BUILD)/text_codec.o $(BUILD)/port_log.o $(BUILD)/port_paths.o $(BUILD)/card_image.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o -o $@
 
 # extended-state T2 (ADR-008 option B): dw3save-v1, the port's own save file (shim/save_file.c; plain C, no game headers) and its
 # host test (container, CRC, torn-write fallback) together with the extension chunk of shim/ext_state.c.
@@ -1264,7 +1302,7 @@ $(BUILD)/item_ext.o: shim/item_ext.c shim/item_ext.h shim/content.h shim/ext_sta
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
 # U8b: new cards from content mods (shim/card_ext.c): registry, ids, card image and effect records, names.
-$(BUILD)/card_ext.o: shim/card_ext.c shim/card_ext.h shim/content.h shim/ext_state.h shim/mods.h shim/text_data.h shim/png_read.h shim/port_log.h $(ROOT)/include/cardgame/card_access.h
+$(BUILD)/card_ext.o: shim/card_ext.c shim/card_ext.h shim/content.h shim/ext_state.h shim/mods.h shim/text_data.h core/png_read.h shim/port_log.h $(ROOT)/include/cardgame/card_access.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
@@ -1540,6 +1578,27 @@ $(BUILD)/port_paths_sdl.o: shim/port_paths_sdl.c shim/port_paths.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -MMD -MP -g $(WIN_DEFS) $(SDL_CFLAGS) -c $< -o $@
 
+# The technique preview's parameters (shim/preview_args.c, pure C)
+$(BUILD)/preview_args.o: shim/preview_args.c shim/preview_args.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -MMD -MP -g -c $< -o $@
+
+.PHONY: previewtest
+previewtest: $(BUILD)/previewtest
+	$(BUILD)/previewtest
+
+$(BUILD)/previewtest.o: previewtest.c shim/preview_args.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g -c $< -o $@
+
+$(BUILD)/previewtest: $(BUILD)/previewtest.o $(BUILD)/preview_args.o
+	$(CC) $^ -o $@
+
+# The preview's escape key (SDL's keyboard state; no game header)
+$(BUILD)/preview_quit.o: shim/preview_quit.c shim/battle_preview.h
+	@mkdir -p $(dir $@)
+	$(CC) $(INPUT_CFLAGS) $(GAME_DEFS) $(DRAW_INC) $(SDL_CFLAGS) -c $< -o $@
+
 .PHONY: pathstest
 pathstest: $(BUILD)/pathstest
 	$(BUILD)/pathstest
@@ -1701,7 +1760,7 @@ $(BUILD)/extstatetest.o: extstatetest.c shim/ext_state.h shim/content.h shim/ite
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/extstatetest: $(BUILD)/extstatetest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/png_read.o $(BUILD)/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/extstatetest: $(BUILD)/extstatetest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # Host test of the partner registry from content mods (Betamon pack P4): partners/<key>/partner.json, teams.json, ids, equipment, evolution, texts.
@@ -1717,7 +1776,7 @@ $(BUILD)/partnerexttest.o: partnerexttest.c shim/partner_ext.h shim/ext_state.h 
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/partnerexttest: $(BUILD)/partnerexttest.o $(BUILD)/partner_ext.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/partnerexttest: $(BUILD)/partnerexttest.o $(BUILD)/partner_ext.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # Host test of the field-healing accessor (pcTechIsFieldHeal): original ids and mod techniques based on them.
@@ -1729,7 +1788,7 @@ $(BUILD)/fieldtechtest.o: fieldtechtest.c shim/ext_state.h $(ROOT)/include/engin
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/fieldtechtest: $(BUILD)/fieldtechtest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/png_read.o $(BUILD)/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/fieldtechtest: $(BUILD)/fieldtechtest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # Host test of the item base accessor (pcItemBase): original ids and mod items based on them.
@@ -1741,7 +1800,7 @@ $(BUILD)/itembasetest.o: itembasetest.c shim/ext_state.h $(ROOT)/include/engine/
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/itembasetest: $(BUILD)/itembasetest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/png_read.o $(BUILD)/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/itembasetest: $(BUILD)/itembasetest.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # Host test of the armory's equip guard (STITSHOP_canEquip on a non-equipment item), with stubbed item data.
@@ -1765,7 +1824,7 @@ $(BUILD)/digimontest.o: digimontest.c shim/digimon_ext.h shim/content.h shim/ite
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/digimontest: $(BUILD)/digimontest.o $(BUILD)/digimon_ext.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/digimontest: $(BUILD)/digimontest.o $(BUILD)/digimon_ext.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/core/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@ -lm
 
 # Model baker (model-import I5, ADR-011): the neutral source (glTF + PNG + model.json) to the game's battle model at load. It is
@@ -1775,7 +1834,7 @@ $(BUILD)/model_export.o: shim/model_export.c shim/model_export.h shim/port_log.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -MMD -MP -g $(WIN_DEFS) $(SDL_CFLAGS) -I. -Ishim -c $< -o $@
 
-$(BUILD)/model_bake.o: shim/model_bake.c shim/model_bake.h shim/model_export.h shim/content.h shim/mods.h shim/port_fs.h shim/port_log.h shim/port_paths.h shim/png_read.h
+$(BUILD)/model_bake.o: shim/model_bake.c shim/model_bake.h shim/model_export.h shim/content.h shim/mods.h shim/port_fs.h shim/port_log.h shim/port_paths.h core/png_read.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -ffp-contract=off -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare -MMD -MP -g $(WIN_DEFS) -I. -Ishim -c $< -o $@
 
@@ -1806,11 +1865,11 @@ modeltest: $(BUILD)/modeltest
 		python3 -I $(ROOT)/tools/test_model_export.py --parity $(BUILD)/xparity; \
 	else $(BUILD)/modeltest test_fixtures/model; fi
 
-$(BUILD)/modeltest.o: modeltest.c shim/model_export.h shim/model_bake.h shim/content.h shim/mods.h shim/port_fs.h
+$(BUILD)/modeltest.o: modeltest.c shim/model_view.h shim/model_export.h shim/model_bake.h shim/content.h shim/mods.h shim/port_fs.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g $(WIN_DEFS) $(SDL_CFLAGS) -I. -Ishim -c $< -o $@
 
-$(BUILD)/modeltest: $(BUILD)/modeltest.o $(BUILD)/model_bake.o $(BUILD)/model_export.o $(BUILD)/exp_job.o $(BUILD)/png_read.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/modeltest: $(BUILD)/modeltest.o $(BUILD)/model_view.o $(BUILD)/model_bake.o $(BUILD)/model_export.o $(BUILD)/exp_job.o $(BUILD)/core/png_read.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@ -lm -lSDL2
 
 # content core (ADR-009, content-core C1/C2): the shared machinery of the content types, with a made-up type.
@@ -1822,7 +1881,7 @@ $(BUILD)/contenttest.o: contenttest.c shim/content.h shim/mods.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/contenttest: $(BUILD)/contenttest.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/contenttest: $(BUILD)/contenttest.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # assettest: the asset layers (B4): the lookup order of mods and data/ in one place (scratch under $$TMPDIR).
@@ -2018,17 +2077,45 @@ $(BUILD)/fstest.o: fstest.c shim/mods.h shim/port_fs.h shim/text_data.h
 $(BUILD)/fstest: $(BUILD)/fstest.o $(BUILD)/port_fs.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
+# ADR-018 section 1: pc/core/ is the headless data library (json, png_read, png_write, map_layers, map_pack, stage): portable C99, libc only, no SDL/GL/PsyQ/
+# game header, no global state. Every unit lands in $(BUILD)/core/ and libdw3core.a; `coretest` links ONLY that archive and libm, so a core file that needs
+# a symbol outside the core fails the link.
+CORE_OBJS := $(BUILD)/core/json.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o $(BUILD)/core/stage.o $(BUILD)/core/stage_codes.o $(BUILD)/core/stage_vocab.o $(BUILD)/core/zip.o $(BUILD)/core/image_read.o
+
+$(BUILD)/core/%.o: core/%.c
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Icore -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/libdw3core.a: $(CORE_OBJS)
+	rm -f $@
+	$(AR) rcs $@ $^
+
+.PHONY: coretest
+coretest: $(BUILD)/coretest
+	$(BUILD)/coretest
+
+$(BUILD)/coretest.o: coretest.c core/stage_vocab.h core/stage_codes.h core/json.h core/png_read.h core/png_write.h core/map_layers.h core/map_pack.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/coretest: $(BUILD)/coretest.o $(BUILD)/libdw3core.a
+	$(CC) $(BUILD)/coretest.o $(BUILD)/libdw3core.a -lm -o $@
+
+# ADR-018 section 2: stagecoretest checks the stage-v2 model (core/stage.c) on a synthetic stage; it links ONLY libdw3core.a and libm.
+.PHONY: stagecoretest
+stagecoretest: $(BUILD)/stagecoretest
+	$(BUILD)/stagecoretest
+
+$(BUILD)/stagecoretest.o: stagecoretest.c core/stage.h core/json.h core/png_read.h core/png_write.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/stagecoretest: $(BUILD)/stagecoretest.o $(BUILD)/libdw3core.a
+	$(CC) $(BUILD)/stagecoretest.o $(BUILD)/libdw3core.a -lm -o $@
+
 # Menu art as PNG (feature menu-art-png T2): the indexed PNG writer and the TIM extraction. Pure stdlib
 # plus the manifest helpers of text_data.c; imagetest uses synthetic TIMs only (scratch under $$TMPDIR).
-$(BUILD)/png_write.o: shim/png_write.c shim/png_write.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -Wall -Wextra -MMD -MP -g $(WIN_DEFS) -c $< -o $@
-
-$(BUILD)/png_read.o: shim/png_read.c shim/png_read.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -Wall -Wextra -MMD -MP -g $(WIN_DEFS) -c $< -o $@
-
-$(BUILD)/image_data.o: shim/image_data.c shim/image_data.h shim/port_fs.h shim/sprite_data.h shim/png_write.h shim/png_read.h shim/mods.h shim/text_data.h
+$(BUILD)/image_data.o: shim/image_data.c shim/image_data.h shim/port_fs.h shim/sprite_data.h core/png_write.h core/png_read.h shim/mods.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2053,20 +2140,17 @@ $(BUILD)/stage_mod.o: shim/stage_mod.c shim/stage_mod.h shim/stage_export.h shim
 stagetest: $(BUILD)/stagetest
 	$(BUILD)/stagetest
 
-$(BUILD)/stagetest.o: stagetest.c shim/stage_export.h shim/stage_mod.h shim/image_data.h shim/png_read.h shim/mods.h shim/text_data.h
+$(BUILD)/stagetest.o: stagetest.c shim/stage_export.h shim/stage_mod.h shim/image_data.h core/png_read.h shim/mods.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) $(STAGE_CFLAGS) -c $< -o $@
 
-$(BUILD)/stagetest: $(BUILD)/stagetest.o $(BUILD)/stage_export.o $(BUILD)/exp_job.o $(BUILD)/stage_mod.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/stagetest: $(BUILD)/stagetest.o $(BUILD)/stage_export.o $(BUILD)/exp_job.o $(BUILD)/stage_mod.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@ -lSDL2 -lpthread -lm
 
-# port-close S1/S2: the stage code vocabulary and the stage data model (shim/stage_codes.c, shim/stage_data.c); portable C, no game. stagedatatest
+# port-close S1/S2: the stage code vocabulary and the stage data model (core/stage_codes.c, shim/stage_data.c); portable C, no game. stagedatatest
 # round-trips every code and script form and a synthetic stage through the stage-v1 JSON, and checks the reference export's manifest rule.
-$(BUILD)/stage_codes.o: shim/stage_codes.c shim/stage_codes.h shim/content.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/stage_data.o: shim/stage_data.c shim/stage_data.h shim/stage_codes.h shim/content.h shim/port_log.h shim/text_data.h
+$(BUILD)/stage_data.o: shim/stage_data.c shim/stage_data.h core/stage_codes.h shim/content.h shim/port_log.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2074,50 +2158,42 @@ $(BUILD)/stage_data.o: shim/stage_data.c shim/stage_data.h shim/stage_codes.h sh
 stagedatatest: $(BUILD)/stagedatatest
 	$(BUILD)/stagedatatest
 
-$(BUILD)/stagedatatest.o: stagedatatest.c shim/stage_data.h shim/stage_codes.h shim/content.h
+$(BUILD)/stagedatatest.o: stagedatatest.c shim/stage_data.h core/stage_codes.h shim/content.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/stagedatatest: $(BUILD)/stagedatatest.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/stagedatatest: $(BUILD)/stagedatatest.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
-# new-stages T2: the SnnnTMPK.BIN map layer codec (shim/map_layers.c); portable C99, no game header, no other port file. maplayertest checks
+# new-stages T2: the SnnnTMPK.BIN map layer codec (core/map_layers.c); portable C99, no game header, no other port file. maplayertest checks
 # encode/decode, dedup, limits, damaged input and the archive helpers, and sweeps the extracted disc when it is there (skipped otherwise).
-$(BUILD)/map_layers.o: shim/map_layers.c shim/map_layers.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
-
 .PHONY: maplayertest
 maplayertest: $(BUILD)/maplayertest
 	$(BUILD)/maplayertest
 
-$(BUILD)/maplayertest.o: maplayertest.c shim/map_layers.h
+$(BUILD)/maplayertest.o: maplayertest.c core/map_layers.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/maplayertest: $(BUILD)/maplayertest.o $(BUILD)/map_layers.o
+$(BUILD)/maplayertest: $(BUILD)/maplayertest.o $(BUILD)/core/map_layers.o
 	$(CC) $^ -o $@
 
-# new-stages T3: the Z_STAGE SnnnPACK.BIN codec (shim/map_pack.c); portable C99, no game header, no other port file. mappacktest checks RLEN,
+# new-stages T3: the Z_STAGE SnnnPACK.BIN codec (core/map_pack.c); portable C99, no game header, no other port file. mappacktest checks RLEN,
 # one tile (layout, limits), the container (sector math, the 255 tile limit) and sweeps the 237 PACK files of the extracted disc when it is there.
-$(BUILD)/map_pack.o: shim/map_pack.c shim/map_pack.h
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
-
 .PHONY: mappacktest
 mappacktest: $(BUILD)/mappacktest
 	$(BUILD)/mappacktest
 
-$(BUILD)/mappacktest.o: mappacktest.c shim/map_pack.h
+$(BUILD)/mappacktest.o: mappacktest.c core/map_pack.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/mappacktest: $(BUILD)/mappacktest.o $(BUILD)/map_pack.o
+$(BUILD)/mappacktest: $(BUILD)/mappacktest.o $(BUILD)/core/map_pack.o
 	$(CC) $^ -o $@
 
 # port-close S4/S5: the stage patch layer and the mod flag codes (shim/stage_mods.c; portable C, no game header, it reads the active mods through
 # mods.h and the named variables through ext_state.h). stagemodtest checks the merge, the codes and the variables with their save chunk.
-$(BUILD)/stage_mods.o: shim/stage_mods.c shim/stage_mods.h shim/stage_data.h shim/stage_codes.h shim/content.h shim/mods.h shim/ext_state.h shim/port_log.h shim/text_data.h
+$(BUILD)/stage_mods.o: shim/stage_mods.c shim/stage_mods.h shim/stage_data.h core/stage_codes.h shim/content.h shim/mods.h shim/ext_state.h shim/port_log.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2125,11 +2201,11 @@ $(BUILD)/stage_mods.o: shim/stage_mods.c shim/stage_mods.h shim/stage_data.h shi
 stagemodtest: $(BUILD)/stagemodtest
 	$(BUILD)/stagemodtest
 
-$(BUILD)/stagemodtest.o: stagemodtest.c shim/stage_mods.h shim/stage_data.h shim/stage_codes.h shim/ext_state.h shim/mods.h
+$(BUILD)/stagemodtest.o: stagemodtest.c shim/stage_mods.h shim/stage_data.h core/stage_codes.h shim/ext_state.h shim/mods.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/stagemodtest: $(BUILD)/stagemodtest.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/stagemodtest: $(BUILD)/stagemodtest.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # new-stages T5b: the new field encounters of the mods (shim/field_ext.c; portable C, no game header: it reads tables/field_encounters.json of the active
@@ -2146,13 +2222,13 @@ $(BUILD)/fieldexttest.o: fieldexttest.c shim/field_ext.h shim/mods.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/fieldexttest: $(BUILD)/fieldexttest.o $(BUILD)/field_ext.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/fieldexttest: $(BUILD)/fieldexttest.o $(BUILD)/field_ext.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@
 
 # new-stages T4: the registry of the stages that mods add (shim/mod_stages.c; portable C, no game function: it needs port_fs.h for the virtual files, ext_state.h
 # for the visited variable and stage_codes.h for the name rule). modstagetest checks the registry, the visited flag, the save chunk, the names in slots and
 # warp actions and a synthetic stage's TMPK and PACK read back as virtual files.
-$(BUILD)/mod_stages.o: shim/mod_stages.c shim/mod_stages.h shim/ext_state.h shim/port_fs.h shim/stage_codes.h shim/port_log.h
+$(BUILD)/mod_stages.o: shim/mod_stages.c shim/mod_stages.h shim/ext_state.h shim/port_fs.h core/stage_codes.h shim/port_log.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
@@ -2160,16 +2236,20 @@ $(BUILD)/mod_stages.o: shim/mod_stages.c shim/mod_stages.h shim/ext_state.h shim
 modstagetest: $(BUILD)/modstagetest
 	$(BUILD)/modstagetest
 
-$(BUILD)/modstagetest.o: modstagetest.c shim/mod_stages.h shim/stage_mods.h shim/stage_codes.h shim/ext_state.h shim/mods.h shim/port_fs.h shim/map_layers.h shim/map_pack.h
+$(BUILD)/modstagetest.o: modstagetest.c shim/mod_stages.h shim/stage_mods.h core/stage_codes.h shim/ext_state.h shim/mods.h shim/port_fs.h core/map_layers.h core/map_pack.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/modstagetest: $(BUILD)/modstagetest.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/map_layers.o $(BUILD)/map_pack.o
+$(BUILD)/modstagetest: $(BUILD)/modstagetest.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o
 	$(CC) $^ -o $@
 
-# new-stages T5: the loader of the stages that mods add (shim/stage_new.c; portable C: stage.json and the PNGs of a mod's stages/<name>/ into a TMPK, a PACK and a
+# new-stages T5: the loader of the stages that mods add (shim/stage_new.c; reads the stage-v2 folder with core/stage.c and bakes a TMPK, a PACK and a
 # registered stage). newstagetest builds a stage from generated PNGs, round-trips its layers and pack, and checks the refusals and the checks of the map against the sections.
-$(BUILD)/stage_new.o: shim/stage_new.c shim/stage_new.h shim/stage_mods.h shim/mod_stages.h shim/map_layers.h shim/map_pack.h shim/png_read.h shim/mods.h shim/port_fs.h shim/port_log.h shim/stage_codes.h
+$(BUILD)/stage_art.o: shim/stage_art.c shim/stage_art.h core/stage.h core/map_pack.h core/png_read.h core/json.h shim/text_data.h
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
+
+$(BUILD)/stage_new.o: shim/stage_new.c shim/stage_new.h shim/stage_art.h shim/stage_mods.h shim/mod_stages.h core/stage.h core/map_layers.h core/map_pack.h core/png_read.h shim/mods.h shim/port_fs.h shim/port_log.h core/stage_codes.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
@@ -2177,11 +2257,11 @@ $(BUILD)/stage_new.o: shim/stage_new.c shim/stage_new.h shim/stage_mods.h shim/m
 newstagetest: $(BUILD)/newstagetest
 	$(BUILD)/newstagetest
 
-$(BUILD)/newstagetest.o: newstagetest.c shim/stage_new.h shim/mod_stages.h shim/stage_mods.h shim/map_layers.h shim/map_pack.h shim/png_write.h shim/png_read.h shim/mods.h shim/port_fs.h
+$(BUILD)/newstagetest.o: newstagetest.c shim/stage_new.h core/stage.h shim/mod_stages.h shim/stage_mods.h core/map_layers.h core/map_pack.h core/png_write.h core/png_read.h shim/mods.h shim/port_fs.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/newstagetest: $(BUILD)/newstagetest.o $(BUILD)/stage_new.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/map_layers.o $(BUILD)/map_pack.o $(BUILD)/png_read.o $(BUILD)/png_write.o
+$(BUILD)/newstagetest: $(BUILD)/newstagetest.o $(BUILD)/stage_new.o $(BUILD)/stage_art.o $(BUILD)/mod_stages.o $(BUILD)/stage_mods.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/core/stage.o
 	$(CC) $^ -o $@
 
 # content-export E7: the disc files no other exporter covers, as raw copies (shim/raw_export.c). rawtest builds a synthetic raw disc image in
@@ -2198,7 +2278,7 @@ $(BUILD)/rawtest.o: rawtest.c shim/raw_export.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/rawtest: $(BUILD)/rawtest.o $(BUILD)/raw_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/rawtest: $(BUILD)/rawtest.o $(BUILD)/raw_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A3: the partner bundles (shim/partner_export.c). partnerexptest builds synthetic sheets, pages, training files and a raw disc image in
@@ -2211,11 +2291,11 @@ $(BUILD)/partner_export.o: shim/partner_export.c shim/partner_export.h shim/imag
 partnerexptest: $(BUILD)/partnerexptest
 	$(BUILD)/partnerexptest
 
-$(BUILD)/partnerexptest.o: partnerexptest.c shim/partner_export.h shim/exp_core.h shim/png_read.h shim/text_data.h
+$(BUILD)/partnerexptest.o: partnerexptest.c shim/partner_export.h shim/exp_core.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/partnerexptest: $(BUILD)/partnerexptest.o $(BUILD)/partner_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/partnerexptest: $(BUILD)/partnerexptest.o $(BUILD)/partner_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A5.2: the menus by piece (shim/menu_export.c). menuexptest builds a synthetic screen (pages and sheet) and a synthetic raw disc in memory;
@@ -2228,11 +2308,11 @@ $(BUILD)/menu_export.o: shim/menu_export.c shim/menu_export.h shim/image_data.h 
 menuexptest: $(BUILD)/menuexptest
 	$(BUILD)/menuexptest
 
-$(BUILD)/menuexptest.o: menuexptest.c shim/menu_export.h shim/exp_core.h shim/png_read.h shim/text_data.h
+$(BUILD)/menuexptest.o: menuexptest.c shim/menu_export.h shim/exp_core.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/menuexptest: $(BUILD)/menuexptest.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/menuexptest: $(BUILD)/menuexptest.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A7.4: the original cards, one folder each (shim/card_export.c). cardexptest runs the exporter over a synthetic raw disc in memory; no SDL, no retail bytes.
@@ -2244,11 +2324,11 @@ $(BUILD)/card_export.o: shim/card_export.c shim/card_export.h shim/menu_export.h
 cardexptest: $(BUILD)/cardexptest
 	$(BUILD)/cardexptest
 
-$(BUILD)/cardexptest.o: cardexptest.c shim/card_export.h shim/menu_export.h shim/exp_core.h shim/png_read.h shim/text_data.h
+$(BUILD)/cardexptest.o: cardexptest.c shim/card_export.h shim/menu_export.h shim/exp_core.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/cardexptest: $(BUILD)/cardexptest.o $(BUILD)/card_export.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/cardexptest: $(BUILD)/cardexptest.o $(BUILD)/card_export.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A7.5: the original field sprites, one folder each (shim/sprite_export.c). sprexptest runs the exporter over a synthetic raw disc in memory; no SDL, no retail bytes.
@@ -2260,16 +2340,16 @@ $(BUILD)/sprite_export.o: shim/sprite_export.c shim/sprite_export.h shim/sprite_
 sprexptest: $(BUILD)/sprexptest
 	$(BUILD)/sprexptest
 
-$(BUILD)/sprexptest.o: sprexptest.c shim/sprite_export.h shim/sprite_data.h shim/menu_export.h shim/exp_core.h shim/png_read.h shim/text_data.h
+$(BUILD)/sprexptest.o: sprexptest.c shim/sprite_export.h shim/sprite_data.h shim/menu_export.h shim/exp_core.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/sprexptest: $(BUILD)/sprexptest.o $(BUILD)/sprite_export.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/sprexptest: $(BUILD)/sprexptest.o $(BUILD)/sprite_export.o $(BUILD)/menu_export.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A6.2: the map objects of the stages by piece (shim/stage_obj_export.c, on the menus' cutting). stageobjexptest builds a synthetic MASK and TMPK (the
 # sheet in entry 1) and a synthetic raw disc in memory; no SDL, no retail bytes.
-$(BUILD)/stage_obj_export.o: shim/stage_obj_export.c shim/stage_obj_export.h shim/menu_export.h shim/map_layers.h shim/image_data.h shim/exp_core.h shim/port_log.h
+$(BUILD)/stage_obj_export.o: shim/stage_obj_export.c shim/stage_obj_export.h shim/menu_export.h core/map_layers.h shim/image_data.h shim/exp_core.h shim/port_log.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2277,16 +2357,29 @@ $(BUILD)/stage_obj_export.o: shim/stage_obj_export.c shim/stage_obj_export.h shi
 stageobjexptest: $(BUILD)/stageobjexptest
 	$(BUILD)/stageobjexptest
 
-$(BUILD)/stageobjexptest.o: stageobjexptest.c shim/stage_obj_export.h shim/menu_export.h shim/exp_core.h shim/png_read.h shim/text_data.h
+$(BUILD)/stageobjexptest.o: stageobjexptest.c shim/stage_obj_export.h shim/menu_export.h shim/exp_core.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/stageobjexptest: $(BUILD)/stageobjexptest.o $(BUILD)/stage_obj_export.o $(BUILD)/menu_export.o $(BUILD)/map_layers.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/stageobjexptest: $(BUILD)/stageobjexptest.o $(BUILD)/stage_obj_export.o $(BUILD)/menu_export.o $(BUILD)/core/map_layers.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
+
+# ADR-021 (W8a): art by reference. stageartest composes background parts and merges object sheets from a synthetic data folder (shim/stage_art.c) and reads the result back
+# with the game's own page and sheet readers; no disc, no retail bytes.
+.PHONY: stageartest
+stageartest: $(BUILD)/stageartest
+	$(BUILD)/stageartest
+
+$(BUILD)/stageartest.o: stageartest.c shim/stage_art.h core/stage.h core/map_pack.h core/png_write.h core/png_read.h shim/image_data.h shim/text_data.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/stageartest: $(BUILD)/stageartest.o $(BUILD)/stage_art.o $(BUILD)/core/stage.o $(BUILD)/core/map_pack.o $(BUILD)/core/map_layers.o $(BUILD)/core/stage_codes.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+	$(CC) $^ -lm -o $@
 
 # readable-assets A5.3: the packer of the menus by piece (shim/menu_pack.c, the ImgMenuHooks of image_data.c). menupacktest cuts a synthetic screen into pieces with
 # the exporter, edits them in a scratch data folder and mods, and reads the pages back; no SDL, no disc, no retail bytes.
-$(BUILD)/menu_pack.o: shim/menu_pack.c shim/menu_pack.h shim/menu_export.h shim/image_data.h shim/partner_art.h shim/png_read.h shim/mods.h shim/exp_core.h shim/port_log.h shim/text_data.h
+$(BUILD)/menu_pack.o: shim/menu_pack.c shim/menu_pack.h shim/menu_export.h shim/image_data.h shim/partner_art.h core/png_read.h shim/mods.h shim/exp_core.h shim/port_log.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2294,11 +2387,11 @@ $(BUILD)/menu_pack.o: shim/menu_pack.c shim/menu_pack.h shim/menu_export.h shim/
 menupacktest: $(BUILD)/menupacktest
 	$(BUILD)/menupacktest
 
-$(BUILD)/menupacktest.o: menupacktest.c shim/menu_pack.h shim/menu_export.h shim/image_data.h shim/exp_core.h shim/mods.h shim/png_read.h shim/text_data.h
+$(BUILD)/menupacktest.o: menupacktest.c shim/menu_pack.h shim/menu_export.h shim/image_data.h shim/exp_core.h shim/mods.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/menupacktest: $(BUILD)/menupacktest.o $(BUILD)/menu_pack.o $(BUILD)/menu_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/menupacktest: $(BUILD)/menupacktest.o $(BUILD)/menu_pack.o $(BUILD)/menu_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A6.3: the packer of the stage objects by piece (shim/stage_obj_pack.c, on menu_pack.c and the stage hooks of image_data.c). stageobjpacktest builds
@@ -2311,11 +2404,11 @@ $(BUILD)/stage_obj_pack.o: shim/stage_obj_pack.c shim/stage_obj_pack.h shim/menu
 stageobjpacktest: $(BUILD)/stageobjpacktest
 	$(BUILD)/stageobjpacktest
 
-$(BUILD)/stageobjpacktest.o: stageobjpacktest.c shim/stage_obj_pack.h shim/menu_pack.h shim/stage_obj_export.h shim/image_data.h shim/exp_core.h shim/mods.h shim/png_read.h shim/text_data.h
+$(BUILD)/stageobjpacktest.o: stageobjpacktest.c shim/stage_obj_pack.h shim/menu_pack.h shim/stage_obj_export.h shim/image_data.h shim/exp_core.h shim/mods.h core/png_read.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/stageobjpacktest: $(BUILD)/stageobjpacktest.o $(BUILD)/stage_obj_pack.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_export.o $(BUILD)/menu_export.o $(BUILD)/map_layers.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/stageobjpacktest: $(BUILD)/stageobjpacktest.o $(BUILD)/stage_obj_pack.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_export.o $(BUILD)/menu_export.o $(BUILD)/core/map_layers.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A4a: importing the partner bundle (shim/partner_bundle.c, the colour reducer of partner_art.c, partner_ext.c's bundle lookup).
@@ -2328,16 +2421,16 @@ $(BUILD)/partner_bundle.o: shim/partner_bundle.c shim/partner_bundle.h shim/part
 partnerbundletest: $(BUILD)/partnerbundletest
 	$(BUILD)/partnerbundletest
 
-$(BUILD)/partnerbundletest.o: partnerbundletest.c shim/partner_bundle.h shim/partner_export.h shim/partner_art.h shim/image_data.h shim/mods.h shim/png_read.h
+$(BUILD)/partnerbundletest.o: partnerbundletest.c shim/partner_bundle.h shim/partner_export.h shim/partner_art.h shim/image_data.h shim/mods.h core/png_read.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/partnerbundletest: $(BUILD)/partnerbundletest.o $(BUILD)/partner_bundle.o $(BUILD)/partner_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/partnerbundletest: $(BUILD)/partnerbundletest.o $(BUILD)/partner_bundle.o $(BUILD)/partner_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # readable-assets A4b: importing a partner's gym training scene (shim/partner_train.c, include/pc/train_set.h). partnertraintest exports a synthetic training
 # file with the exporter of A3 and compares the rebuilt set with it frame by frame; no SDL, no disc, no retail bytes.
-$(BUILD)/partner_train.o: shim/partner_train.c shim/partner_train.h shim/partner_bundle.h shim/partner_export.h shim/png_read.h shim/content.h shim/mods.h shim/exp_core.h shim/port_fs.h shim/port_log.h $(ROOT)/include/pc/train_set.h
+$(BUILD)/partner_train.o: shim/partner_train.c shim/partner_train.h shim/partner_bundle.h shim/partner_export.h core/png_read.h shim/content.h shim/mods.h shim/exp_core.h shim/port_fs.h shim/port_log.h $(ROOT)/include/pc/train_set.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -I$(ROOT)/include -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
@@ -2345,11 +2438,11 @@ $(BUILD)/partner_train.o: shim/partner_train.c shim/partner_train.h shim/partner
 partnertraintest: $(BUILD)/partnertraintest
 	$(BUILD)/partnertraintest
 
-$(BUILD)/partnertraintest.o: partnertraintest.c shim/partner_train.h shim/partner_bundle.h shim/partner_export.h shim/image_data.h shim/mods.h shim/png_read.h $(ROOT)/include/pc/train_set.h
+$(BUILD)/partnertraintest.o: partnertraintest.c shim/partner_train.h shim/partner_bundle.h shim/partner_export.h shim/image_data.h shim/mods.h core/png_read.h $(ROOT)/include/pc/train_set.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -I$(ROOT)/include -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/partnertraintest: $(BUILD)/partnertraintest.o $(BUILD)/partner_train.o $(BUILD)/partner_bundle.o $(BUILD)/partner_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/partnertraintest: $(BUILD)/partnertraintest.o $(BUILD)/partner_train.o $(BUILD)/partner_bundle.o $(BUILD)/partner_export.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # B1: the write policy and the manifest every exporter shares (shim/exp_core.c). exptest runs it in a scratch folder; no SDL, no disc.
@@ -2366,6 +2459,18 @@ $(BUILD)/exptest.o: exptest.c shim/exp_core.h shim/text_data.h
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
 $(BUILD)/exptest: $(BUILD)/exptest.o $(BUILD)/exp_core.o $(BUILD)/text_data.o $(BUILD)/port_log.o $(BUILD)/port_paths.o $(BUILD)/mods.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+	$(CC) $^ -o $@
+
+# S13 (Mod Studio): the test profile parser (shim/test_profile.c); no game, names resolved by fakes.
+.PHONY: testprofiletest
+testprofiletest: $(BUILD)/testprofiletest
+	$(BUILD)/testprofiletest
+
+$(BUILD)/testprofiletest.o: testprofiletest.c shim/test_profile.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/testprofiletest: $(BUILD)/testprofiletest.o $(BUILD)/test_profile.o $(BUILD)/core/json.o $(BUILD)/port_log.o $(BUILD)/port_paths.o
 	$(CC) $^ -o $@
 
 # B2: the job engine every on-demand exporter shares (shim/exp_job.c). jobtest runs it with fake items; SDL only for the worker thread.
@@ -2388,11 +2493,11 @@ $(BUILD)/jobtest: $(BUILD)/jobtest.o $(BUILD)/exp_job.o $(BUILD)/port_log.o $(BU
 imagetest: $(BUILD)/imagetest
 	$(BUILD)/imagetest
 
-$(BUILD)/imagetest.o: imagetest.c shim/image_data.h shim/sprite_data.h shim/png_write.h shim/png_read.h shim/mods.h shim/text_data.h
+$(BUILD)/imagetest.o: imagetest.c shim/image_data.h shim/sprite_data.h core/png_write.h core/png_read.h shim/mods.h shim/text_data.h
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
 
-$(BUILD)/imagetest: $(BUILD)/imagetest.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/png_write.o $(BUILD)/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
+$(BUILD)/imagetest: $(BUILD)/imagetest.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
 
 # T37/T39: the MDEC decoder (shim/host_mdec.c). mdectest and sttest drive it
@@ -2669,17 +2774,50 @@ $(BUILD)/filecachetest: $(FILE_OBJS) $(SHIM_CORE_OBJS) $(filter-out $(BUILD)/fil
 partnerarttest: $(BUILD)/partnerarttest
 	$(BUILD)/partnerarttest
 
-$(BUILD)/partner_art.o: shim/partner_art.c shim/partner_art.h shim/png_read.h
+$(BUILD)/partner_art.o: shim/partner_art.c shim/partner_art.h core/png_read.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -c $< -o $@
 
-$(BUILD)/partnerarttest.o: partnerarttest.c shim/partner_art.h shim/png_read.h
+$(BUILD)/partnerarttest.o: partnerarttest.c shim/partner_art.h core/png_read.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) -I. -c $< -o $@
 
-$(BUILD)/partnerarttest: $(BUILD)/partnerarttest.o $(BUILD)/partner_art.o $(BUILD)/png_read.o
+$(BUILD)/partnerarttest: $(BUILD)/partnerarttest.o $(BUILD)/partner_art.o $(BUILD)/core/png_read.o
 	$(CC) $^ -o $@
 
 $(BUILD)/partner_art_vram.o: shim/partner_art_vram.c shim/partner_art.h shim/sprite_data.h shim/port_log.h shim/text_data.h $(ROOT)/include/engine/partner_access.h $(CURDIR)/psx_compat.h
 	@mkdir -p $(dir $@)
 	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(DRAW_INC) -Ishim -c $< -o $@
+
+# World Editor W9/W12: the balloons a mod brings (shim/emote_mods.c, portable C: reads the active mods' emotes/ folders; emote_vram.c puts their frames in the port's VRAM band
+# and draws them). emotetest checks the loader, its refusals and the names core/stage_codes.c compiles.
+$(BUILD)/emote_mods.o: shim/emote_mods.c shim/emote_mods.h shim/partner_art.h core/stage_codes.h core/json.h shim/mods.h shim/port_log.h shim/text_data.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -Ishim -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/emote_vram.o: shim/emote_vram.c shim/emote_mods.h shim/partner_art.h shim/sprite_data.h shim/port_log.h $(ROOT)/include/engine/partner_access.h $(CURDIR)/psx_compat.h
+	@mkdir -p $(dir $@)
+	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(DRAW_INC) -Ishim -c $< -o $@
+
+.PHONY: emotetest
+emotetest: $(BUILD)/emotetest
+	$(BUILD)/emotetest
+
+$(BUILD)/emotetest.o: emotetest.c shim/emote_mods.h shim/partner_art.h core/stage_codes.h core/json.h core/png_write.h shim/mods.h
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
+
+$(BUILD)/emotetest: $(BUILD)/emotetest.o $(BUILD)/emote_mods.o $(BUILD)/partner_art.o $(BUILD)/core/stage_codes.o $(BUILD)/core/json.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o $(BUILD)/content.o
+	$(CC) $^ -o $@
+
+# core/zip.c (the Studio .zip export and install): write, read back, a deflate archive from another tool, corrupt archives. Links ONLY libdw3core.a.
+.PHONY: ziptest
+ziptest: $(BUILD)/ziptest
+	$(BUILD)/ziptest $(BUILD)
+
+$(BUILD)/ziptest.o: ziptest.c core/zip.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/ziptest: $(BUILD)/ziptest.o $(BUILD)/libdw3core.a
+	$(CC) $(BUILD)/ziptest.o $(BUILD)/libdw3core.a -lm -o $@

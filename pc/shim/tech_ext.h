@@ -29,8 +29,10 @@
  * fighter has no script slot for the technique's animation (see techExtSetFighterProbe).
  */
 
+#ifndef PC_EXT_PLAIN /* the Studio (C++, no game headers) reads the field API only: it defines PC_EXT_PLAIN */
 #include "content.h"
 #include "engine/game_state.h"
+#endif
 
 /* Reads the active content mods' techs.json, assigns ids, fills the technique store, applies learnedBy and hooks the
    names (ext_state) and the text. Call after the disc is open (the compatibility check reads it), before the first
@@ -40,9 +42,13 @@ int techExtLoad(void);
 void techExtReset(void);
 
 /* The technique type of the content core (its reference export: contentReferenceText) */
+#ifndef PC_EXT_PLAIN
 const ContentType *techExtType(void);
+#endif
 
 int techExtCount(void);
+/* The highest number of an original technique (443): what a "base" can name */
+int techExtOriginalMax(void);
 int techExtIdOf(const char *fullName);   /* the id (>= 444), or -1 */
 const char *techExtNameOf(int id);       /* "<mod>:<key>", or NULL when no technique has that id */
 /* The text of technique `index` (0 .. count-1, id 444 + index) in a language folder name: desc 0 the name, 1 the
@@ -59,6 +65,22 @@ int techExtMissingSlot(int digimon, int script, int partner);
 /* Does the fighter of `digimon` have script `slot` in its effects archive? 1 yes, 0 no, -1 unknown (no fighters file to look in).
    The reference export lists these as "scriptSlots". */
 int techExtHasSlot(int digimon, int slot);
+
+/* The fields a technique's form edits, with the loader's own table and checks (the Studio never keeps a copy of them). Field i (0 ..
+   techExtFieldCount()-1): its name as the file writes it, the range, and whether only a value some original technique uses is accepted
+   (then techExtFieldValues lists them). techExtFieldCheck: 1 when the loader accepts `value` for the field, else 0 and the reason in `why`
+   (the words after "rejected:" in the loader's log line). techExtFieldValues: the distinct values the original techniques have, ascending (at most cap). */
+typedef struct TechExtFieldInfo {
+    const char *name;
+    long lo, hi;
+    int onlyOriginalValues;
+} TechExtFieldInfo;
+int techExtFieldCount(void);
+int techExtFieldAt(int i, TechExtFieldInfo *out);
+int techExtFieldCheck(const char *name, double value, char *why, size_t cap);
+int techExtFieldValues(const char *name, long *out, int cap);
+/* The value of a field of technique `id` (an original, or a loaded new one): 1 and the value in *out, 0 when there is no such technique or field. */
+int techExtFieldOf(int id, const char *name, long *out);
 
 typedef int (*TechExtProbeFn)(int digimonId, int slot);
 void techExtSetFighterProbe(TechExtProbeFn probe);

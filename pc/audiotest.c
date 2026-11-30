@@ -820,6 +820,50 @@ static void testWavReader(void) {
     CHECK(strstr(wavVerdict((const uint8_t *)"", 0, &info, err, sizeof err), "not a WAV file") != NULL);
 }
 
+/* audioModCheckWav: what the Studio asks before it copies a file into a mod; the same verdicts as the loader's refusals */
+static void testCheckWav(void) {
+    int16_t pcm[400];
+    uint8_t raw[1600], *w;
+    size_t len;
+    WavSmpl smpl;
+    AudioModWavCheck c;
+    char p[1500], why[200];
+
+    sinePcm(pcm, 400, 440, 22050, 20000);
+    memset(&smpl, 0, sizeof smpl);
+    smpl.rootNote = 60;
+    smpl.hasLoop = 1;
+    smpl.loopStart = 100;
+    smpl.loopEnd = 299;
+    w = wavBuild(pcm, 400, 22050, &smpl, &len);
+    path(p, sizeof p, "modtest/check_loop.wav");
+    writeFile("modtest/check_loop.wav", w, len);
+    free(w);
+    CHECK(audioModCheckWav(p, 0, &c, why, sizeof why) == 1);
+    CHECK(c.channels == 1 && c.rate == 22050 && c.frames == 400 && c.hasLoop && c.loopStart == 100 && c.loopEnd == 299 && c.adpcmBytes > 0 && c.adpcmBytes % 16 == 0);
+    CHECK(c.seconds > 0.018 && c.seconds < 0.019);
+    CHECK(audioModCheckWav(p, 1, &c, why, sizeof why) == 1 && c.frames == 400 && c.adpcmBytes == 0);
+    /* a rate out of range, 8 bit, no file, not a WAV: refused with the loader's words, for a sample and for a song alike */
+    memset(raw, 0, sizeof raw);
+    w = wavBuild(pcm, 400, 500, NULL, &len);
+    writeFile("modtest/check_rate.wav", w, len);
+    free(w);
+    path(p, sizeof p, "modtest/check_rate.wav");
+    CHECK(audioModCheckWav(p, 0, &c, why, sizeof why) == 0 && strstr(why, "out of range") != NULL);
+    CHECK(audioModCheckWav(p, 1, &c, why, sizeof why) == 0 && strstr(why, "out of range") != NULL);
+    w = rawWav(1, 1, 44100, 8, raw, 400, 0, 400, NULL, &len);
+    writeFile("modtest/check_8bit.wav", w, len);
+    free(w);
+    path(p, sizeof p, "modtest/check_8bit.wav");
+    CHECK(audioModCheckWav(p, 0, &c, why, sizeof why) == 0 && strstr(why, "not 16-bit PCM") != NULL);
+    path(p, sizeof p, "modtest/check_missing.wav");
+    CHECK(audioModCheckWav(p, 1, &c, why, sizeof why) == 0 && strstr(why, "cannot open") != NULL);
+    CHECK(audioModCheckWav(p, 0, &c, why, sizeof why) == 0 && why[0] != '\0');
+    writeFile("modtest/check_text.wav", (const uint8_t *)"not a wave file at all", 22);
+    path(p, sizeof p, "modtest/check_text.wav");
+    CHECK(audioModCheckWav(p, 1, &c, why, sizeof why) == 0 && strstr(why, "not a WAV file") != NULL);
+}
+
 static void testResampler(void) {
     int16_t src[4800], st[1000];
     int16_t *out;
@@ -1493,6 +1537,7 @@ int main(int argc, char **argv) {
     path(dir, sizeof dir, "modtest");
     tdMakeDirs(dir);
     testWavReader();
+    testCheckWav();
     testResampler();
     testVagEncoder();
     testBankPatch();

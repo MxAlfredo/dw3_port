@@ -18,12 +18,12 @@
 
 #include "engine/game_state.h"
 #include "shim/ext_state.h"
-#include "shim/map_layers.h"
-#include "shim/map_pack.h"
+#include "core/map_layers.h"
+#include "core/map_pack.h"
 #include "shim/mod_stages.h"
 #include "shim/mods.h"
 #include "shim/port_fs.h"
-#include "shim/stage_codes.h"
+#include "core/stage_codes.h"
 #include "shim/stage_mods.h"
 
 GameState GAME;

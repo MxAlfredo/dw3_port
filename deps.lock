@@ -5,3 +5,5 @@ PSYCROSS_URL=https://github.com/OpenDriver2/PsyCross.git
 PSYCROSS_COMMIT=e56e4cde1c2b8a15e0d4e38b26cdd9202e0d17e6
 PSYQ_HEADERS_URL=https://github.com/Rivarux/psyq_headers.git
 PSYQ_HEADERS_COMMIT=0990d309d5305632c5ee8a21293937b6098049f9
+IMGUI_URL=https://github.com/ocornut/imgui.git
+IMGUI_COMMIT=b48d1afbe8ee8b238e2961dc363a949dd7304e23

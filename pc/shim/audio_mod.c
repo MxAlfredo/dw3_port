@@ -77,6 +77,48 @@ static int modLayer(int i, AssetLayer *l) {
     return i < modsCount() && assetLayerAt(i, l) && (amOnlyDir == NULL || strcmp(l->root, amOnlyDir) == 0);
 }
 
+/* A sample file as the loader reads it: wavLoad, the mix down to mono at 44100 Hz, the loop's frames at that rate, the ADPCM encoding. 1 and *out filled
+   (the caller frees out->adpcm), or 0 with the reason in err. */
+static int vagFromWav(const char *path, WavInfo *info, AudioModVag *out, char *err, size_t errCap) {
+    int16_t *pcm, *mono;
+    size_t frames, size = 0;
+    long loopStart = -1;
+    uint8_t *adpcm;
+
+    err[0] = '\0';
+    pcm = wavLoad(path, info, err, errCap);
+    if (pcm == NULL) return 0;
+    mono = wavResampleMono(pcm, info->frames, info->channels, info->rate, 44100, &frames);
+    free(pcm);
+    if (mono == NULL) {
+        snprintf(err, errCap, "out of memory");
+        return 0;
+    }
+    if (info->hasLoop) {
+        /* the loop's frames at 44100 Hz; the sound after the loop end is dropped */
+        double k = 44100.0 / (double)info->rate;
+        size_t ls = (size_t)floor((double)info->loopStart * k + 0.5);
+        size_t le = (size_t)floor((double)(info->loopEnd + 1) * k + 0.5);
+
+        if (le > frames) le = frames;
+        if (le > ls) {
+            loopStart = (long)ls;
+            frames = le;
+        }
+    }
+    adpcm = vagEncode(mono, frames, loopStart, &size);
+    free(mono);
+    if (adpcm == NULL) {
+        snprintf(err, errCap, "could not be encoded");
+        return 0;
+    }
+    out->adpcm = adpcm;
+    out->size = (unsigned long)size;
+    out->loops = loopStart >= 0;
+    out->frames = (unsigned long)frames;
+    return 1;
+}
+
 int audioModVagReplacement(const char *bank, int vag, AudioModVag *out) {
     int m;
 
@@ -86,49 +128,15 @@ int audioModVagReplacement(const char *bank, int vag, AudioModVag *out) {
         const char *mod;
         char path[1024], file[64], err[160];
         WavInfo info;
-        int16_t *pcm, *mono;
-        size_t frames, size = 0;
-        long loopStart = -1;
-        uint8_t *adpcm;
 
         if (!modLayer(m, &layer)) continue;
         mod = modsNameOf(layer.mod);
         snprintf(file, sizeof file, "%s/vag_%03d.wav", bank, vag);
         if (!assetLayerFile(&layer, "audio", file, path, sizeof path)) continue;
-        err[0] = '\0';
-        pcm = wavLoad(path, &info, err, sizeof err);
-        if (pcm == NULL) {
+        if (!vagFromWav(path, &info, out, err, sizeof err)) {
             reject(mod, path, file, err);
             continue;
         }
-        mono = wavResampleMono(pcm, info.frames, info.channels, info.rate, 44100, &frames);
-        free(pcm);
-        if (mono == NULL) {
-            reject(mod, path, file, "out of memory");
-            continue;
-        }
-        if (info.hasLoop) {
-            /* the loop's frames at 44100 Hz; the sound after the loop end is dropped */
-            double k = 44100.0 / (double)info.rate;
-            size_t ls = (size_t)floor((double)info.loopStart * k + 0.5);
-            size_t le = (size_t)floor((double)(info.loopEnd + 1) * k + 0.5);
-
-            if (le > frames) le = frames;
-            if (le > ls) {
-                loopStart = (long)ls;
-                frames = le;
-            }
-        }
-        adpcm = vagEncode(mono, frames, loopStart, &size);
-        free(mono);
-        if (adpcm == NULL) {
-            reject(mod, path, file, "could not be encoded");
-            continue;
-        }
-        out->adpcm = adpcm;
-        out->size = (unsigned long)size;
-        out->loops = loopStart >= 0;
-        out->frames = (unsigned long)frames;
         PLOG("audio", PLOG_MODS, "%s: %s replaces the sample (%d Hz %s, %lu frames at 44100 Hz, %lu ADPCM bytes, %s)\n",
              mod != NULL ? mod : "?", file, info.rate, info.channels == 2 ? "stereo" : "mono", out->frames, out->size,
              out->loops ? "loops" : "plays once");
@@ -954,4 +962,45 @@ int audioModValidate(const char *modDir, const char *modName) {
     amIo = saved;
     amHaveIo = savedHave;
     return n;
+}
+
+int audioModCheckWav(const char *path, int isSong, AudioModWavCheck *out, char *why, size_t cap) {
+    WavInfo info;
+    char err[200];
+
+    memset(out, 0, sizeof *out);
+    if (why != NULL && cap > 0) why[0] = '\0';
+    err[0] = '\0';
+    if (isSong) { /* the song's reader opens the file and reads its header; the samples are streamed or loaded when it plays */
+        FILE *f = fopen(path, "rb");
+        int ok;
+
+        if (f == NULL) {
+            if (why != NULL && cap > 0) snprintf(why, cap, "cannot open the file");
+            return 0;
+        }
+        ok = wavInfoRead(f, &info, err, sizeof err) == 0;
+        fclose(f);
+        if (!ok) {
+            if (why != NULL && cap > 0) snprintf(why, cap, "%s", err[0] ? err : "unusable file");
+            return 0;
+        }
+    } else {
+        AudioModVag v;
+
+        if (!vagFromWav(path, &info, &v, err, sizeof err)) {
+            if (why != NULL && cap > 0) snprintf(why, cap, "%s", err[0] ? err : "unusable file");
+            return 0;
+        }
+        out->adpcmBytes = v.size;
+        free(v.adpcm);
+    }
+    out->channels = info.channels;
+    out->rate = info.rate;
+    out->frames = info.frames;
+    out->hasLoop = info.hasLoop;
+    out->loopStart = info.loopStart;
+    out->loopEnd = info.loopEnd;
+    out->seconds = info.rate > 0 ? (double)info.frames / (double)info.rate : 0.0;
+    return 1;
 }

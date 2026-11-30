@@ -715,7 +715,7 @@ index ecc6c78a..1503fdce 100644
  /*
   * What the player can trigger on a map (FIELDSTG_updateTriggers): a record
 diff --git a/include/field/field_mode.h b/include/field/field_mode.h
-index 0ae13b7c..25b5660a 100644
+index 0ae13b7c..f3651cfd 100644
 --- a/include/field/field_mode.h
 +++ b/include/field/field_mode.h
 @@ -291,7 +291,9 @@ typedef struct EventTask {
@@ -729,7 +729,7 @@ index 0ae13b7c..25b5660a 100644
  } EventChildren;
  
  /* --- script.c --- */
-@@ -709,6 +711,38 @@ typedef struct FieldTask {
+@@ -709,6 +711,39 @@ typedef struct FieldTask {
      /* 0x7C */ SlotDest *warp; /* where it leads */
  } FieldTask;
  
@@ -746,6 +746,7 @@ index 0ae13b7c..25b5660a 100644
 +s32 pcFishingCatch(s32 cell);
 +s32 pcSpotPrize(s32 rare);
 +void pcStageWarpPoll(void);
++void pcFieldRefreshActors(s32 *made, s32 *removed); /* the refresh-actors action: makes the map's characters again in place (field.c) */
 +/* new-stages T4 (ADR-012, pc/boot.c): the stages mods add run in the modes 0x300-0x3FF (MODE_ENTRY_POINTS[3] is FIELDSTG_start too, overlay.c:5), so a
 +   field mode is 0x2xx or 0x3xx (field.c's startField groups them the same way) */
 +#define PC_IS_FIELD_MODE(mode) ((((mode) >> 8) & 0xFF) == 2 || (((mode) >> 8) & 0xFF) == 3)
@@ -768,7 +769,7 @@ index 0ae13b7c..25b5660a 100644
  /* The children of the field's main task (FieldTask, FIELDSTG_updateField) */
  typedef struct FieldChildren {
      /* 0x00 */ struct FieldEffect *effect; /* FIELDSTG_createEffect's */
-@@ -722,7 +756,7 @@ typedef struct FieldChildren {
+@@ -722,7 +757,7 @@ typedef struct FieldChildren {
      /* 0x14 */ Task *banner; /* FIELDSTG_createBanner's */
      /* 0x18 */ struct Actor *actors[4]; /* the player and the partners */
      /* 0x28 */ struct Camera *camera;
@@ -777,7 +778,7 @@ index 0ae13b7c..25b5660a 100644
      /* 0x68 */ struct Triggers *triggers; /* FIELDSTG_createTriggers's */
      /* 0x6C */ Task *stage; /* FieldState.stageInit's */
      /* 0x70 */ struct MapStreamer *mapStreamer; /* FIELDSTG_createMapStreamer's */
-@@ -742,6 +776,15 @@ typedef struct Encounter {
+@@ -742,6 +777,15 @@ typedef struct Encounter {
      /* 0x0E */ u8 blocks[12]; /* copied to BATTLE_SETUP.blocks */
  } Encounter;
  
@@ -793,7 +794,7 @@ index 0ae13b7c..25b5660a 100644
  /* The functions, by module in the order they link */
  
  /* commands.c */
-@@ -963,8 +1006,8 @@ void FIELDSTG_waitWalkDone(s32 id, s32 *pc);
+@@ -963,8 +1007,8 @@ void FIELDSTG_waitWalkDone(s32 id, s32 *pc);
  void FIELDSTG_toScreenPos(Vec2 *pos);
  void FIELDSTG_clearScriptFlag(void);
  ScriptCommand *FIELDSTG_findScriptCommand(s32 id);
@@ -804,7 +805,7 @@ index 0ae13b7c..25b5660a 100644
  
  /* battle.c */
  void FIELDSTG_rollBattleSteps(void);
-@@ -1033,6 +1076,9 @@ extern s32 (*FIELDSTG_tweenUpdate)(PanelAnim *tween); /* FIELDSTG_updateTween */
+@@ -1033,6 +1077,9 @@ extern s32 (*FIELDSTG_tweenUpdate)(PanelAnim *tween); /* FIELDSTG_updateTween */
  extern FieldEvent FIELDSTG_events[];
  extern s32 FIELDSTG_fileEntries[]; /* by character (Actor.key1) */
  extern u8 FIELDSTG_actorWidths[]; /* by character, in pixels (FieldState.getActorWidth) */
@@ -3747,6 +3748,38 @@ index 00791fdd..1c1018be 100644
          FIELD_MENU_CHOICE.extra = 1;
          task->extraOption = 1;
      } else {
+diff --git a/src/engine/sound/sound.c b/src/engine/sound/sound.c
+index cf17cde8..ad5d124b 100644
+--- a/src/engine/sound/sound.c
++++ b/src/engine/sound/sound.c
+@@ -309,6 +309,11 @@ s32 isSoundLoading(void) {
+     return SOUND.loader.state != SOUND_LOAD_IDLE;
+ }
+ 
++#ifdef DW3_PC
++/* A line in the port's log (pc/shim/port_log.c) */
++void plogLine(const char *channel, const char *fmt, ...);
++#endif
++
+ /* Closes what slot `slot` holds and starts loading bank `id` into it */
+ void loadSoundBankInto(s32 slot, s32 id) {
+     SoundBank *bank = &SOUND.banks[slot];
+@@ -316,6 +321,15 @@ void loadSoundBankInto(s32 slot, s32 id) {
+     s32 i;
+     s32 j;
+ 
++#ifdef DW3_PC
++    /* Mod data can name a bank the game does not have (a battle's music 0, bank 0 has no files): refuse it, leave the loader idle and the slot as it
++       is, and the game goes on without that sound instead of reading the missing files */
++    if (id < 1 || id >= (s32)(sizeof SOUND_BANK_FILES / sizeof SOUND_BANK_FILES[0]) || SOUND_BANK_FILES[id] == NULL) {
++        plogLine("sound", "the sound bank %d does not exist (banks 1 to %d have files): not loaded, the game goes on without it\n", (int)id,
++                 (int)(sizeof SOUND_BANK_FILES / sizeof SOUND_BANK_FILES[0]) - 1);
++        return;
++    }
++#endif
+     bank->id = id;
+     if (bank->vabId != -1) {
+         for (i = 0; i < bank->numSeqs; i++) {
 diff --git a/src/engine/system/overlay.c b/src/engine/system/overlay.c
 index b6cf1771..c0390047 100644
 --- a/src/engine/system/overlay.c
@@ -4077,7 +4110,7 @@ index f79142e9..af2ec6d9 100644
      Task *other;
      s32 text;
 diff --git a/src/field/field_mode/field.c b/src/field/field_mode/field.c
-index 77b09734..9fca9edd 100644
+index 77b09734..be65285e 100644
 --- a/src/field/field_mode/field.c
 +++ b/src/field/field_mode/field.c
 @@ -280,8 +280,18 @@ void FIELDSTG_closeField(FieldTask *task, FieldChildren *children) {
@@ -4111,7 +4144,92 @@ index 77b09734..9fca9edd 100644
                  if (npc->conditions == NULL || FLAGS_00.checkConditions(npc->conditions) != 0) {
                      children->npcs[i] = FIELDSTG_createActor(npc->id, 1, npc->image, npc);
                      children->npcs[i]->pos.x = npc->x << 8;
-@@ -364,7 +379,7 @@ static inline void killCharacters(FieldChildren *children) {
+@@ -355,6 +370,84 @@ static inline void createCharacters(FieldChildren *children) {
+     }
+ }
+ 
++#ifdef DW3_PC
++/* Whether a task is still in the registry (a character that ended itself leaves its pointer in FieldChildren.npcs) */
++static s32 pcTaskIsLive(const void *task) {
++    s32 i;
++
++    for (i = 0; i < TASK_REGISTRY_SIZE; i++) {
++        if (TASK_REGISTRY.tasks[i] == task) {
++            return task != NULL;
++        }
++    }
++    return 0;
++}
++
++/*
++ * The refresh-actors action (pc/boot.c, pcStageWarpPoll): makes the map's
++ * characters again without leaving the stage. A character whose conditions
++ * hold and that is not on the map is created where its entry puts it (the
++ * same as createCharacters); one on the map whose conditions no longer hold
++ * is ended, unless it is in the middle of a talk. The player, the partners
++ * and the characters whose conditions did not change are left alone.
++ * Returns how many were made and ended.
++ */
++void pcFieldRefreshActors(s32 *made, s32 *removed) {
++    FieldTask *field = TASK_REGISTRY.funcs.find(FIELD_TASK_FIELD, -1, -1);
++    FieldChildren *children;
++    FieldActorEntry **list;
++    FieldActorEntry *npc;
++    Actor *actor;
++    s32 i, slot, holds;
++
++    *made = 0;
++    *removed = 0;
++    if (field == NULL || field->children == NULL || FIELDSTG_state.actors == NULL) {
++        return;
++    }
++    children = field->children;
++    for (i = 0; i < FIELD_NPC_MAX; i++) {
++        if (children->npcs[i] != NULL && !pcTaskIsLive(children->npcs[i])) {
++            children->npcs[i] = NULL;
++        }
++    }
++    for (list = FIELDSTG_state.actors; *list != NULL; list++) {
++        npc = *list;
++        if (npc->id == 1 || npc->id == 0x6A || npc->id == 0x146 || npc->id == 0x147) {
++            continue;
++        }
++        holds = npc->conditions == NULL || FLAGS_00.checkConditions(npc->conditions) != 0;
++        slot = -1;
++        for (i = 0; i < FIELD_NPC_MAX; i++) {
++            if (children->npcs[i] != NULL && children->npcs[i]->entry == npc) {
++                slot = i;
++                break;
++            }
++        }
++        if (slot >= 0 && !holds) {
++            actor = children->npcs[slot];
++            if (actor->substate != ACTOR_TALK && actor->state != TASK_KILL) {
++                actor->setState(actor, TASK_KILL);
++                children->npcs[slot] = NULL;
++                (*removed)++;
++            }
++        } else if (slot < 0 && holds) {
++            for (i = 0; i < FIELD_NPC_MAX && children->npcs[i] != NULL; i++) {
++            }
++            if (i >= FIELD_NPC_MAX) {
++                continue;
++            }
++            actor = FIELDSTG_createActor(npc->id, 1, npc->image, npc);
++            actor->pos.x = npc->x << 8;
++            actor->pos.y = npc->y << 8;
++            actor->dir = npc->dir;
++            children->npcs[i] = actor;
++            (*made)++;
++        }
++    }
++}
++#endif
++
+ /* Ends the player, the partners and the map's characters */
+ static inline void killCharacters(FieldChildren *children) {
+     s32 i;
+@@ -364,7 +457,7 @@ static inline void killCharacters(FieldChildren *children) {
              children->actors[i]->setState(children->actors[i], TASK_KILL);
          }
      }
@@ -4120,7 +4238,7 @@ index 77b09734..9fca9edd 100644
          if (children->npcs[i] != NULL) {
              children->npcs[i]->setState(children->npcs[i], TASK_KILL);
          }
-@@ -408,13 +423,13 @@ static inline void createParty(FieldChildren *children) {
+@@ -408,13 +501,13 @@ static inline void createParty(FieldChildren *children) {
          children->actors[0] = FIELDSTG_createActor(FIELD_CHARACTER_PLAYER, 0, 0, NULL);
          if (GAME.progress >= 3) {
              if (GAME.funcs.getPartyPartner(0) >= 0) {
@@ -4137,7 +4255,7 @@ index 77b09734..9fca9edd 100644
              }
          }
      } while (0);
-@@ -511,8 +526,15 @@ static inline void startField(FieldTask *task, FieldChildren *children) {
+@@ -511,8 +604,15 @@ static inline void startField(FieldTask *task, FieldChildren *children) {
      if (FIELDSTG_state.stageInit != NULL) {
          children->stage = FIELDSTG_state.stageInit(task);
      }
@@ -4153,7 +4271,7 @@ index 77b09734..9fca9edd 100644
      mode = GAME.funcs.getPrevMode();
      /* from other than a field (0x2xx, 0x3xx), STDWTITL,
         STPLNMET or STAGSLCT, the player comes back
-@@ -523,7 +545,11 @@ static inline void startField(FieldTask *task, FieldChildren *children) {
+@@ -523,7 +623,11 @@ static inline void startField(FieldTask *task, FieldChildren *children) {
          FIELDSTG_state.defaultStart = GAME.fieldPos;
          FIELDSTG_state.defaultStartDir = GAME.fieldDir;
      }
@@ -4165,7 +4283,7 @@ index 77b09734..9fca9edd 100644
      task->nextSubstate(task);
  }
  
-@@ -632,6 +658,9 @@ void FIELDSTG_updateField(FieldTask *task, FieldChildren *children) {
+@@ -632,6 +736,9 @@ void FIELDSTG_updateField(FieldTask *task, FieldChildren *children) {
          }
          break;
      case TASK_RUN:
@@ -4175,7 +4293,7 @@ index 77b09734..9fca9edd 100644
          switch (task->substate) {
          case 0:
          default:
-@@ -982,13 +1011,13 @@ void FIELDSTG_startEncounter(s32 encounter) {
+@@ -982,13 +1089,13 @@ void FIELDSTG_startEncounter(s32 encounter) {
          task->nextModeArg = 0;
          task->setState(task, TASK_DONE);
          BATTLE_SETUP.battle = encounter;

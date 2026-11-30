@@ -44,6 +44,7 @@
 #include "engine/task.h"
 #include "field/stage.h"
 #include "battle/battle_mode.h"
+#include "debug/battle_test.h"
 #include "engine/file.h"
 #include <stdio.h>
 #include "port_log.h"
@@ -69,6 +70,14 @@ static char hostNullChildrenPage[0x80];
    the stage overlays (rlen_tool) leave it NULL */
 extern void WSTAG460_updateWanderer(StageWanderer *task) __attribute__((weak));
 static StageTile hostNullWandererTile;
+
+/* The battle test (WFIGHTTS) is created with 0 bytes for its children (src/debug/battle_test/battle_test.c, WFIGHTTS_start), yet its update keeps the
+   tasks it creates (the stage, the models, the camera, a played script) in BattleTestChildren, a struct of task pointers laid out the way a children array
+   is, and the registry only runs the tasks that are somebody's children. With no array of its own those tasks are never updated, so the test shows an
+   empty stage. The port gives it the array the struct describes (the update receives it as its second argument, as WFIGHTMN's children are) */
+extern void WFIGHTTS_battleTest(BattleTest *task, BattleTestChildren *children) __attribute__((weak));
+/* The technique preview's frame, after the battle test's own (shim/battle_preview.c; the tools that link this file without it leave it NULL) */
+extern void battlePreviewTick(BattleTest *task, BattleTestChildren *children) __attribute__((weak));
 
 /* Forgets every registered task */
 static void hostClearTasks(void) {
@@ -213,9 +222,16 @@ static Task *hostRunTaskOnce(Task *task) {
            stand-in is this boot's shared zeroed page at address 0: every
            childless task sees the same buffer, writes persist, and it starts
            cleared like the PS1's RAM does after boot. */
+        if (WFIGHTTS_battleTest != NULL && (void *)task->update == (void *)WFIGHTTS_battleTest && task->children == NULL) {
+            task->childCount = (s32)(sizeof(BattleTestChildren) / sizeof(Task *));
+            task->children = HEAP.allocZeroed(sizeof(BattleTestChildren), MEM_MODE); /* freed by destroyTask like any children array */
+        }
         Task **children = task->children;
 
         task->update(task, (void *)(children != NULL ? children : hostNullChildrenPage));
+        if (battlePreviewTick != NULL && WFIGHTTS_battleTest != NULL && (void *)task->update == (void *)WFIGHTTS_battleTest) {
+            battlePreviewTick((BattleTest *)task, (BattleTestChildren *)task->children);
+        }
     }
     if (dying) {
         task->destroy(task);

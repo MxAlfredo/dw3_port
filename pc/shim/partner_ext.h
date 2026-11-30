@@ -65,7 +65,9 @@
  * The mechanism (reading, validating, ids, texts) is the shared core, content.h.
  */
 
+#ifndef PC_EXT_PLAIN /* the Studio (C++, its own ContentType) reads the field API and the loader entry points only: it defines PC_EXT_PLAIN */
 #include "content.h"
+#endif
 
 /* What the registry needs from the rest of the port, set by the host (boot.c) before partnerExtLoad: tests give stubs. */
 typedef struct PartnerExtHooks {
@@ -85,8 +87,21 @@ int partnerExtLoad(void);
 /* Back to the original eight partners and three teams (tests, a reload) */
 void partnerExtReset(void);
 
+#ifndef PC_EXT_PLAIN
 const ContentType *partnerExtType(void);
 const ContentType *teamExtType(void);
+#endif
+
+/* ---- the numbers a partner.json holds (World Editor W4): the loader's own table, read by the Studio ----
+   "evolution.value" 0..32767, "evolution.needs.level" 1..99, "equipSet.bonus" -999..999, "evolution.stat" 1..14 (the stat names map to 1..7).
+   partnerExtFieldCheck: 1 when the loader accepts `value`, else 0 and the reason in `why` (the words after "rejected:" in its log line). */
+typedef struct PartnerExtFieldInfo {
+    const char *name;
+    long lo, hi;
+} PartnerExtFieldInfo;
+int partnerExtFieldCount(void);
+int partnerExtFieldAt(int i, PartnerExtFieldInfo *out);
+int partnerExtFieldCheck(const char *name, double value, char *why, size_t cap);
 
 int partnerExtCount(void); /* new partners */
 int teamExtCount(void);    /* new teams */

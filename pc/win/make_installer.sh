@@ -31,9 +31,12 @@ decomp_license=deps/dw3_decomp/LICENSE  # the public repo's dependency checkout;
 [ -f "$decomp_license" ] || decomp_license=LICENSE
 cp "$decomp_license" "$stage/licenses/dw3_decomp-MIT.txt"
 cp external/psycross/LICENSE "$stage/licenses/PsyCross-MIT.txt"
+cp external/imgui/LICENSE.txt "$stage/licenses/DearImGui-MIT.txt"
 cp pc/win/licenses/SDL2-zlib.txt "$stage/licenses/"
 cp "$cache/openal/COPYING" "$stage/licenses/OpenAL-Soft-LGPL.txt"
 cp third_party/tinyfiledialogs/LICENSE.txt "$stage/licenses/tinyfiledialogs-zlib.txt"
+cp third_party/lucide/LICENSE.txt "$stage/licenses/Lucide-ISC.txt"
+cp third_party/inter/LICENSE.txt "$stage/licenses/Inter-OFL.txt"
 cp pc/release/README.txt pc/release/LEEME.txt pc/release/THIRD-PARTY.txt "$stage/"
 cp localization/layout.json "$stage/localization/"
 mkdir -p "$stage/localization/es-419"

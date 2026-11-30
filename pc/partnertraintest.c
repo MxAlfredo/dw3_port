@@ -22,7 +22,7 @@
 #include "shim/partner_bundle.h"
 #include "shim/partner_export.h"
 #include "shim/partner_train.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/text_data.h"
 
 static int failures;

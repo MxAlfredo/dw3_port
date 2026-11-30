@@ -1,6 +1,6 @@
 #define _GNU_SOURCE 1
 /*
- * Host test of the stage code vocabulary and the stage data model (port-close S1/S2): pc/shim/stage_codes.c and stage_data.c.
+ * Host test of the stage code vocabulary and the stage data model (port-close S1/S2): pc/core/stage_codes.c and stage_data.c.
  *   - every condition/action code round-trips (all 65535 codes x edge values), named and raw, with and without a registry;
  *   - event scripts round-trip (every first word, every known form, unknown subs and unknown end words);
  *   - bad input is refused with a reason;
@@ -377,7 +377,11 @@ static void makeStage(SdStage *s) {
     s->spriteColor[0] = 0x54;
     s->spriteColor[1] = 0x67;
     s->spriteColor[2] = 0x96;
-    s->nobjects = 12;
+    s->objects = (SdObject *)calloc(3, sizeof *s->objects);
+    s->nobjects = 3;
+    s->objects[0] = (SdObject){100, 200, 6, 4, 1, 0x40, 2, 1, 1, 0, 3, 8, 0};
+    s->objects[1] = (SdObject){-30, 70, 0, 7, 0xFF, 0x64, 0, 0, 0, 0, 0, 0, 280}; /* a hidden spot */
+    s->objects[2] = (SdObject){32767, 4, 255, 0, 2, 1, 255, 1, 3, 1, 2, 9, -5};
     s->images = (SdImage *)calloc(2, sizeof *s->images);
     s->nimages = 2;
     s->images[0] = (SdImage){0x200, 0x100, 0x216, 0x138, 0x58, 0x38, 0x200, 0x1FD};
@@ -453,6 +457,23 @@ static void testModel(void) {
     CHECK(strstr(json, "\"type\": \"exit\"") != NULL);
     CHECK(strstr(json, "\"type\": \"gauge\"") != NULL);
     free(json2);
+
+    /* the map objects: a list with stable ids, the hidden spot marked, every field back */
+    CHECK(b.nobjects == 3 && !memcmp(b.objects, a.objects, 3 * sizeof *a.objects));
+    CHECK(strstr(json, "{\"id\": \"obj-0\", \"x\": 100, \"y\": 200, \"frame\": 6, \"depth\": 4, \"anim\": 1, \"margin\": 64, \"clutRow\": 2, \"visible\": 1, "
+                       "\"cycle\": 1, \"cycleFirst\": 0, \"cycleLast\": 3, \"cycleDelay\": 8, \"sortY\": 0}") != NULL);
+    CHECK(strstr(json, "\"id\": \"obj-1\", \"kind\": \"hidden-spot\", \"x\": -30") != NULL);
+    CHECK(strstr(json, "\"id\": \"obj-2\", \"x\": 32767") != NULL && strstr(strstr(json, "hidden-spot") + 1, "hidden-spot") == NULL);
+    makeStage(&c);
+    c.objects[2].sortY = 7;
+    CHECK(!sdStageEqual(&a, &c));
+    sdStageFree(&c);
+    {
+        const char *badObj = "{\"format\": \"stage-v1\", \"objects\": [{\"x\": 1, \"frame\": 300}]}";
+
+        err[0] = 0;
+        CHECK(sdStageFromJson(&ENV, badObj, strlen(badObj), &c, err, sizeof err) == -1 && strstr(err, "object 0") && strstr(err, "frame"));
+    }
 
     /* a change is seen */
     makeStage(&c);

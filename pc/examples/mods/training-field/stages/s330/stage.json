@@ -1,13 +1,13 @@
 {
   "$schema": "../../../../../../docs/modding/schema/stage-patch.schema.json",
   "format": "stage-patch-v1",
-  "about": "Central Park, next to Leomon's training spot (the characters at index 0 and 1, both at (923, 374): the floor there is flat, data/stages/s330/stage.json). Adds the Training Field guide at (955, 390) on the same flat floor, facing Leomon (dir 3: up and to the left). The guide reuses character 44 and actor image 7, the ones the stage's own characters at indexes 7 to 10 use. Talks: with the Seiryu Badge (dw3:item/9, which endEvent71 of stage 420 gives) it says its offer, plays the teleport sound and warps to the lower floor (the action \"warp\", docs/stages.md section 9); without it, it asks you to come back after beating the Seiryu Leader. The lines are named texts of this mod (text/<lang>/stages.json).",
+  "about": "Central Park, next to Leomon's training spot (the characters at index 0 and 1, both at (923, 374): the floor there is flat, data/stages/s330/stage.json). Adds the Training Field guide at (955, 390) on the same flat floor, facing Leomon (dir 3: up and to the left). The guide reuses character 44 (the look of the stage's own characters at indexes 7 to 10) with an image slot of its own: sharing their slot 7 would make it draw their animation frames. Talks: with the Seiryu Badge (dw3:item/9, which endEvent71 of stage 420 gives) it says its offer, plays the teleport sound and warps to the lower floor (the action \"warp\", docs/stages.md section 9); without it, it asks you to come back after beating the Seiryu Leader. The lines are named texts of this mod (text/<lang>/stages.json).",
   "actors": {
     "add": [
       {
         "key": "guide",
+        "about": "The Training Field guide in Central Park. With the Seiryu Badge he offers the trip and warps you to the lower floor; without it he asks you to come back after beating the Seiryu Leader.",
         "character": 44,
-        "image": 7,
         "x": 955,
         "y": 390,
         "dir": 3,
@@ -17,7 +17,7 @@
             "conditions": [["item", "dw3:item/9", 1]],
             "actions": [
               ["sound", "teleport"],
-              ["warp", "training-field:lower", 512, 656, 4]
+              ["warp", "training-field:lower", 468, 450, 4]
             ]
           },
           {

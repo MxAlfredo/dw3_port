@@ -4,6 +4,7 @@
 #                        src and include at the repository root point into it
 #   external/psycross    PsyCross (OpenDriver2/PsyCross) + patches/psycross.patch
 #   external/psyq_headers the PsyQ headers the decompilation builds against
+#   external/imgui       Dear ImGui (ocornut/imgui, docking branch): the DW3 Mod Studio's interface
 #   tools/extract_disc.py a link to the decompilation's disc extractor (the modding guide uses it)
 #
 #   scripts/fetch_deps.sh
@@ -35,4 +36,6 @@ git -C external/psycross apply --whitespace=nowarn "$PWD/patches/psycross.patch"
 
 checkout external/psyq_headers "$PSYQ_HEADERS_URL" "$PSYQ_HEADERS_COMMIT"
 
-echo "fetch_deps: dw3_decomp ${DECOMP_COMMIT%"${DECOMP_COMMIT#???????}"}, psycross ${PSYCROSS_COMMIT%"${PSYCROSS_COMMIT#???????}"}, psyq_headers ${PSYQ_HEADERS_COMMIT%"${PSYQ_HEADERS_COMMIT#???????}"} (patched)"
+checkout external/imgui "$IMGUI_URL" "$IMGUI_COMMIT"
+
+echo "fetch_deps: dw3_decomp ${DECOMP_COMMIT%"${DECOMP_COMMIT#???????}"}, psycross ${PSYCROSS_COMMIT%"${PSYCROSS_COMMIT#???????}"}, psyq_headers ${PSYQ_HEADERS_COMMIT%"${PSYQ_HEADERS_COMMIT#???????}"}, imgui ${IMGUI_COMMIT%"${IMGUI_COMMIT#???????}"} (patched)"

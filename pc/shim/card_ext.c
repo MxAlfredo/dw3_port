@@ -12,7 +12,7 @@
 #include "engine/game_state.h"
 #include "ext_state.h"
 #include "mods.h"
-#include "png_read.h"
+#include "../core/png_read.h"
 #include "port_log.h"
 #include "text_data.h"
 
@@ -29,6 +29,21 @@ _Static_assert(sizeof(CardEffect) == CARD_EXT_EFFECT_SIZE, "CardEffect is 4 + 40
 #define CARD_ORIG_MAX 314
 #define EFFECT_ORIG_MAX 60
 #define STEP_MAX 174
+#define SCRIPT_MAX 39
+
+/* the numeric fields of a card and their ranges: one table for the loader and for the Studio's form (card_ext.h). "effect.like" is the
+   original option card whose effect is copied first (the other effect fields override it). */
+typedef struct CardField {
+    const char *name; /* as the file writes it; "effect.target" is target inside "effect" */
+    long lo, hi;
+} CardField;
+
+static const CardField kCardFields[] = {
+    {"kind", 0, 16},         {"color", 1, 6},          {"ap", 0, 99},           {"hp", 0, 99},
+    {"points", 0, 99},       {"level", 0, 9},          {"rank", 0, 999},        {"comboCard", 0, CARD_ORIG_MAX},
+    {"price", 0, 32767},     {"effect.like", 1, EFFECT_ORIG_MAX},
+    {"effect.condition", 0, 255}, {"effect.playCondition", 0, 255}, {"effect.message", 0, 255}, {"effect.target", 0, 255},
+};
 
 /* the record of a new card: the image (stats and TIM) of its base with the overrides, and its own effect */
 typedef struct CardRec {
@@ -95,6 +110,15 @@ static int resolveCard(const ExtJson *v) {
     return -1;
 }
 
+static const CardField *cardField(const char *name) {
+    size_t i;
+
+    for (i = 0; i < sizeof kCardFields / sizeof kCardFields[0]; i++) {
+        if (!strcmp(name, kCardFields[i].name)) return &kCardFields[i];
+    }
+    return NULL;
+}
+
 static void takeEffect(const ContentEntry *e, CardRec *c, const ExtJson *v) {
     int j;
     const ExtJson *like = extJsonGet(v, "like");
@@ -117,7 +141,7 @@ static void takeEffect(const ContentEntry *e, CardRec *c, const ExtJson *v) {
 
         if (!strcmp(k, "like")) continue;
         if (!strcmp(k, "script")) {
-            int i, ok = x->t == 4 && x->n <= 39;
+            int i, ok = x->t == 4 && x->n <= SCRIPT_MAX;
             for (i = 0; ok && i < x->n; i++) ok = x->v[i].t == 0 && extWhole(x->v[i].num, 1, STEP_MAX);
             if (!ok) {
                 plogLine("cards", "%s card \"%s\" effect \"script\" rejected: a list of at most 39 steps, each 1..%d\n", e->path, e->name, STEP_MAX);
@@ -127,7 +151,9 @@ static void takeEffect(const ContentEntry *e, CardRec *c, const ExtJson *v) {
                 c->hasEffect = 1;
             }
         } else if (!strcmp(k, "condition") || !strcmp(k, "playCondition") || !strcmp(k, "message") || !strcmp(k, "target")) {
-            if (x->t != 0 || !extWhole(x->num, 0, 255)) {
+            char fname[32], why[80];
+            snprintf(fname, sizeof fname, "effect.%s", k);
+            if (x->t != 0 || !cardExtFieldCheck(fname, x->num, why, sizeof why)) {
                 plogLine("cards", "%s card \"%s\" effect field \"%s\" rejected: a whole number 0..255\n", e->path, e->name, k);
             } else {
                 u8 b = (u8)x->num;
@@ -146,41 +172,28 @@ static void takeEffect(const ContentEntry *e, CardRec *c, const ExtJson *v) {
 
 static int takeField(const ContentEntry *e, const char *k, const ExtJson *v) {
     CardRec *c = e->rec;
-    long lo = 0, hi = 99;
-    u8 *dst8 = NULL;
+    const CardField *f;
+    char why[80];
 
     if (!strcmp(k, "effect")) {
         takeEffect(e, c, v);
         return 1;
     }
-    if (!strcmp(k, "color")) { lo = 1; hi = 6; dst8 = &c->img.color; }
-    else if (!strcmp(k, "ap")) dst8 = &c->img.ap;
-    else if (!strcmp(k, "hp")) dst8 = &c->img.hp;
-    else if (!strcmp(k, "kind")) { hi = 16; dst8 = &c->img.kind; }
-    else if (!strcmp(k, "points")) dst8 = &c->img.points;
-    else if (!strcmp(k, "level")) { hi = 9; dst8 = &c->img.level; }
-    else if (!strcmp(k, "price")) {
-        if (v->t != 0 || !extWhole(v->num, 0, 32767)) {
-            plogLine("cards", "%s card \"%s\" field \"price\" rejected: a whole number 0..32767\n", e->path, e->name);
-        } else {
-            c->price = (int)v->num;
-        }
+    f = cardField(k);
+    if (f == NULL || f->name[0] == 'e') return 0; /* effect.* belong to "effect" */
+    if (v->t != 0 || !cardExtFieldCheck(k, v->num, why, sizeof why)) {
+        plogLine("cards", "%s card \"%s\" field \"%s\" rejected: a whole number %ld..%ld\n", e->path, e->name, k, f->lo, f->hi);
         return 1;
-    } else if (!strcmp(k, "rank") || !strcmp(k, "comboCard")) {
-        hi = k[0] == 'r' ? 999 : CARD_ORIG_MAX;
-        if (v->t != 0 || !extWhole(v->num, 0, hi)) {
-            plogLine("cards", "%s card \"%s\" field \"%s\" rejected: a whole number 0..%ld\n", e->path, e->name, k, hi);
-        } else if (k[0] == 'r') {
-            c->img.rank = (s16)v->num;
-        } else {
-            c->img.comboCard = (s16)v->num;
-        }
-        return 1;
-    } else {
-        return 0;
     }
-    if (v->t != 0 || !extWhole(v->num, lo, hi)) plogLine("cards", "%s card \"%s\" field \"%s\" rejected: a whole number %ld..%ld\n", e->path, e->name, k, lo, hi);
-    else *dst8 = (u8)v->num;
+    if (!strcmp(k, "price")) c->price = (int)v->num;
+    else if (!strcmp(k, "rank")) c->img.rank = (s16)v->num;
+    else if (!strcmp(k, "comboCard")) c->img.comboCard = (s16)v->num;
+    else if (!strcmp(k, "color")) c->img.color = (u8)v->num;
+    else if (!strcmp(k, "ap")) c->img.ap = (u8)v->num;
+    else if (!strcmp(k, "hp")) c->img.hp = (u8)v->num;
+    else if (!strcmp(k, "kind")) c->img.kind = (u8)v->num;
+    else if (!strcmp(k, "points")) c->img.points = (u8)v->num;
+    else c->img.level = (u8)v->num;
     return 1;
 }
 
@@ -346,6 +359,123 @@ const unsigned char *cardExtImageBytes(int id) {
 const unsigned char *cardExtEffectBytes(int id) {
     const CardRec *r = recOf(id);
     return r != NULL && r->hasEffect ? (const unsigned char *)&r->effect : NULL;
+}
+
+/* ---- the fields of the form (card_ext.h) ---- */
+
+int cardExtOriginalMax(void) {
+    return CARD_ORIG_MAX;
+}
+
+int cardExtEffectMax(void) {
+    return EFFECT_ORIG_MAX;
+}
+
+int cardExtFieldCount(void) {
+    return (int)(sizeof kCardFields / sizeof kCardFields[0]);
+}
+
+int cardExtFieldAt(int i, const char **name, long *lo, long *hi) {
+    if (i < 0 || i >= cardExtFieldCount()) return 0;
+    if (name != NULL) *name = kCardFields[i].name;
+    if (lo != NULL) *lo = kCardFields[i].lo;
+    if (hi != NULL) *hi = kCardFields[i].hi;
+    return 1;
+}
+
+int cardExtFieldCheck(const char *name, double value, char *why, size_t cap) {
+    const CardField *f = cardField(name);
+
+    if (f == NULL) {
+        snprintf(why, cap, "unknown field");
+        return 0;
+    }
+    if (!extWhole(value, f->lo, f->hi)) {
+        snprintf(why, cap, "a whole number %ld..%ld", f->lo, f->hi);
+        return 0;
+    }
+    return 1;
+}
+
+int cardExtScriptCheck(const long *steps, int n, char *why, size_t cap) {
+    int i;
+
+    if (n < 0 || n > SCRIPT_MAX) {
+        snprintf(why, cap, "a list of at most %d steps, each 1..%d", SCRIPT_MAX, STEP_MAX);
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        if (steps[i] < 1 || steps[i] > STEP_MAX) {
+            snprintf(why, cap, "a list of at most %d steps, each 1..%d", SCRIPT_MAX, STEP_MAX);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* the record of card `id`: an original's (the base's image and effect, price 1 as for the disc's cards) or a loaded new one's */
+static int recordOf(int id, CardImage *img, CardEffect *ef, int *hasEffect, int *price) {
+    memset(ef, 0, sizeof *ef);
+    *hasEffect = 0;
+    if (id >= 1 && id <= CARD_ORIG_MAX) {
+        if (!sHaveBase || sBase.image == NULL || !sBase.image(id, (unsigned char *)img)) return 0;
+        if (id <= EFFECT_ORIG_MAX && sBase.effect != NULL && sBase.effect(id, (unsigned char *)ef)) *hasEffect = 1;
+        *price = 1;
+        return 1;
+    } else {
+        const CardRec *r = id >= PC_CARD_ORIG_COUNT ? recOf(id) : NULL;
+
+        if (r == NULL) return 0;
+        *img = r->img;
+        *ef = r->effect;
+        *hasEffect = r->hasEffect;
+        *price = r->price;
+        return 1;
+    }
+}
+
+int cardExtFieldOf(int id, const char *name, long *out) {
+    CardImage img;
+    CardEffect ef;
+    int has, price;
+
+    if (!recordOf(id, &img, &ef, &has, &price)) return 0;
+    if (!strcmp(name, "kind")) *out = img.kind;
+    else if (!strcmp(name, "color")) *out = img.color;
+    else if (!strcmp(name, "ap")) *out = img.ap;
+    else if (!strcmp(name, "hp")) *out = img.hp;
+    else if (!strcmp(name, "points")) *out = img.points;
+    else if (!strcmp(name, "level")) *out = img.level;
+    else if (!strcmp(name, "rank")) *out = img.rank;
+    else if (!strcmp(name, "comboCard")) *out = img.comboCard;
+    else if (!strcmp(name, "price")) *out = price;
+    else if (!strcmp(name, "effect.condition")) *out = has ? ef.condition : 0;
+    else if (!strcmp(name, "effect.playCondition")) *out = has ? ef.playCondition : 0;
+    else if (!strcmp(name, "effect.message")) *out = has ? ef.message : 0;
+    else if (!strcmp(name, "effect.target")) *out = has ? ef.target : 0;
+    else return 0;
+    return 1;
+}
+
+int cardExtScriptOf(int id, long *out, int cap) {
+    CardImage img;
+    CardEffect ef;
+    int has, price, n = 0;
+
+    if (!recordOf(id, &img, &ef, &has, &price) || !has) return 0;
+    while (n < SCRIPT_MAX && n < cap && ef.script[n] != 0) {
+        out[n] = ef.script[n];
+        n++;
+    }
+    return n;
+}
+
+int cardExtHasEffect(int id) {
+    CardImage img;
+    CardEffect ef;
+    int has, price;
+
+    return recordOf(id, &img, &ef, &has, &price) && has;
 }
 
 /* the game-side entry points (gfx.h, battle.h) */

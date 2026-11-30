@@ -8,7 +8,7 @@
 
 #include "exp_core.h"
 #include "image_data.h"
-#include "map_layers.h"
+#include "../core/map_layers.h"
 #include "port_log.h"
 
 #define TAG "stage objects"

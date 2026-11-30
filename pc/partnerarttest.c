@@ -10,7 +10,7 @@
 #include <string.h>
 
 #include "shim/partner_art.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 
 static int failures;
 

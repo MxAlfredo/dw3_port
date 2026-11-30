@@ -1160,6 +1160,32 @@ static long drainAudio(short *all, long cap) {
     return total;
 }
 
+/* videoModCheckAvi: what the Studio asks before it copies a movie into a mod */
+static void testVideoCheck(void) {
+    size_t len = 0;
+    uint8_t *hand = slurpIn("fixtures", "hand.avi", &len);
+    VideoModCheck c;
+    char p[1300], why[200];
+
+    if (hand == NULL) { /* no PIL fixtures: the movie the export test built */
+        char p2[1300];
+        snprintf(p2, sizeof p2, "%s/MOVIED01.avi", gDir);
+        hand = slurpAbs(p2, &len);
+    }
+    CHECK(hand != NULL);
+    if (hand == NULL) return;
+    CHECK(copyTo("vcheck/hand.avi", hand, len) == 0);
+    CHECK(copyTo("vcheck/broken.avi", "this is not an avi file at all, not even a riff", 48) == 0);
+    free(hand);
+    path(p, sizeof p, "vcheck/hand.avi");
+    CHECK(videoModCheckAvi(p, &c, why, sizeof why) == 1);
+    CHECK(c.frames > 0 && c.rate > 0 && c.scale > 0 && c.width > 0 && c.height > 0 && c.seconds > 0.0);
+    path(p, sizeof p, "vcheck/broken.avi");
+    CHECK(videoModCheckAvi(p, &c, why, sizeof why) == 0 && strstr(why, "not an AVI") != NULL);
+    path(p, sizeof p, "vcheck/missing.avi");
+    CHECK(videoModCheckAvi(p, &c, why, sizeof why) == 0 && why[0] != '\0');
+}
+
 static void testVideoMod(void) {
     VideoModIo io;
     char fn[1300], log[4096];
@@ -1428,6 +1454,7 @@ int main(int argc, char **argv) {
     testJpegRead();
     testJpegBad();
     testAviRead();
+    testVideoCheck();
     testVideoMod();
     fclose(gManifest);
     free(gDisc.data);

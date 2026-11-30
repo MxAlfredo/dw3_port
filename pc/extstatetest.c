@@ -17,7 +17,7 @@
 #include "shim/ext_state.h"
 #include "shim/item_ext.h"
 #include "shim/card_ext.h"
-#include "shim/png_write.h"
+#include "core/png_write.h"
 #include "shim/tech_ext.h"
 #include "shim/mods.h"
 #include "shim/table_mods.h"

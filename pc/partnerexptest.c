@@ -11,7 +11,7 @@
 
 #include "shim/exp_core.h"
 #include "shim/partner_export.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/text_codec.h"
 #include "shim/text_data.h"
 
@@ -682,8 +682,14 @@ static int hashRel(const char *rel, char hex[17]) {
     return 0;
 }
 
+/* the Digimon id of partner p's first form: deliberately not p, as in the game (partner 1 is not Digimon 1) */
+static int ioFormId(void *ud, int p) {
+    (void)ud;
+    return 100 + 7 * p;
+}
+
 static void testRun(void) {
-    PartnerExportIo io = {ioList, ioRead, NULL};
+    PartnerExportIo io = {ioList, ioRead, ioFormId, NULL};
     PartnerExportStats st;
     uint8_t *d;
     size_t n;
@@ -736,9 +742,12 @@ static void testRun(void) {
             int ok;
 
             ok = readRel(rel, &d, &n) == 0;
+            char form[96];
+
             snprintf(want, sizeof want, "\"id\": \"dw3:partner/%d\"", p);
+            snprintf(form, sizeof form, "\"firstForm\": \"dw3:digimon/%d\"", ioFormId(NULL, p));
             CHECK(ok && strstr((char *)d, "\"format\": \"partners-partner-v1\"") && strstr((char *)d, want) && strstr((char *)d, kKeys[p]) &&
-                  strstr((char *)d, "\"firstForm\": \"dw3:digimon/") && strstr((char *)d, "\"cells\": "));
+                  strstr((char *)d, form) && strstr((char *)d, "\"cells\": "));
             if (ok) free(d);
         }
     }

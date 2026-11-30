@@ -375,6 +375,32 @@ static void testBundle(void)
     partnerExtReset();
 }
 
+/* the numbers partner.json holds (World Editor W4): the loader's own table, read by the Studio */
+static void testFields(void)
+{
+    PartnerExtFieldInfo f;
+    char why[160];
+    int i, found = 0;
+
+    CHECK(partnerExtFieldCount() == 4);
+    for (i = 0; i < partnerExtFieldCount(); i++) {
+        CHECK(partnerExtFieldAt(i, &f));
+        if (!strcmp(f.name, "evolution.value")) { CHECK(f.lo == 0 && f.hi == 32767); found++; }
+        if (!strcmp(f.name, "evolution.needs.level")) { CHECK(f.lo == 1 && f.hi == 99); found++; }
+        if (!strcmp(f.name, "equipSet.bonus")) { CHECK(f.lo == -999 && f.hi == 999); found++; }
+        if (!strcmp(f.name, "evolution.stat")) { CHECK(f.lo == 1 && f.hi == 14); found++; }
+    }
+    CHECK(found == 4);
+    CHECK(!partnerExtFieldAt(4, &f));
+    CHECK(partnerExtFieldCheck("evolution.value", 32767, why, sizeof why));
+    CHECK(!partnerExtFieldCheck("evolution.value", 32768, why, sizeof why) && strstr(why, "0..32767") != NULL);
+    CHECK(!partnerExtFieldCheck("evolution.needs.level", 0, why, sizeof why) && strstr(why, "1..99") != NULL);
+    CHECK(!partnerExtFieldCheck("evolution.needs.level", 1.5, why, sizeof why));
+    CHECK(partnerExtFieldCheck("equipSet.bonus", -999, why, sizeof why));
+    CHECK(!partnerExtFieldCheck("equipSet.bonus", 1000, why, sizeof why) && strstr(why, "-999..999") != NULL);
+    CHECK(!partnerExtFieldCheck("nothing", 1, why, sizeof why));
+}
+
 int main(void)
 {
     char tmp[] = "/tmp/partnerexttestXXXXXX";
@@ -389,6 +415,7 @@ int main(void)
     testTexts();
     testTeams();
     testBundle();
+    testFields();
     {
         char cmd[700];
 

@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "content.h"
 #include "ext_state.h"
 #include "mod_stages.h"
 #include "mods.h"
@@ -91,13 +92,24 @@ void smSetActRunner(void (*run)(int kind, const int *args)) {
 
 static SmRequest sLeave;
 static int sLeavePending;
+static int sRefreshPending; /* kept apart: the refresh-actors action of a talk can be followed by a request of another kind, which must not replace it */
 
 void smPostRequest(const SmRequest *l) {
+    if (l->kind == SM_REQ_REFRESH) {
+        sRefreshPending = 1;
+        return;
+    }
     sLeave = *l;
     sLeavePending = 1;
 }
 
 int smTakeRequest(SmRequest *out) {
+    if (sRefreshPending) { /* first: the actors are made again before whatever the talk asked for next */
+        memset(out, 0, sizeof *out);
+        out->kind = SM_REQ_REFRESH;
+        sRefreshPending = 0;
+        return 1;
+    }
     if (!sLeavePending) return 0;
     *out = sLeave;
     sLeavePending = 0;
@@ -327,6 +339,7 @@ void pcModApply(int code, int value) {
 
 static char *smDup(const char *s);
 static int hasUnknownKey(const ExtJson *o, const char *const *known, int nknown, char *err, size_t cap, const char *where);
+static int aboutBad(const ExtJson *o, char *err, size_t cap, const char *where);
 
 typedef struct SmText {
     char *name;               /* "<mod>:<name>" */
@@ -745,7 +758,7 @@ typedef struct SmRef {
 /* ---- slots, events and battles (S8, S10) ---- */
 
 enum { SL_TYPE, SL_ARG, SL_X, SL_Y, SL_DIR, SL_HIDE, SL_PLACE, SL_PLACEARG, SL_COND, SL_AREA, SL_COUNT };
-static const char *const SLOT_FIELDS[SL_COUNT] = {"type", "arg", "x", "y", "dir", "hideAnim", "place", "placeArg", "conditions", "area"};
+static const char *const SLOT_FIELDS[SL_COUNT] = {"type", "arg", "x", "y", "dir", "hideAnim", "place", "placeArg", "conditions", "area", "about"};
 
 /* A slot patch (index or key) or an added slot (key) */
 typedef struct SmSlotEdit {
@@ -758,6 +771,21 @@ typedef struct SmSlotEdit {
     SdList cond;
     int ax, ay, aw, ah, facing;
 } SmSlotEdit;
+
+/* A map object patch (ADR-019 section 4): the object's place in the stage's StageTile table and the members that change */
+enum { OB_X, OB_Y, OB_FRAME, OB_DEPTH, OB_COUNT };
+typedef struct SmObjEdit {
+    int index;
+    unsigned mask; /* which OB_* are set */
+    int v[OB_COUNT];
+} SmObjEdit;
+
+/* A map object a patch adds (S8, W20): a static frame of the stage's own object sheet. "sorted" draws it at its own y (as the trees and signs are), so the
+   player walks in front of or behind it. The floor is the original's: an added object has no collision of its own. */
+typedef struct SmObjAdd {
+    int x, y, frame, depth, sorted;
+} SmObjAdd;
+#define SM_OBJECTS_ADD_MAX 256
 
 /* An event patch (by id or key) or an added event (key) */
 typedef struct SmEventEdit {
@@ -785,6 +813,8 @@ typedef struct SmBattleEdit {
     int v[4];       /* encounter, stage, music, rate */
     unsigned slots; /* which of the eight battles a patch touches */
     SdAreaBattle b[8]; /* an added area's battles (the given ones repeat to fill eight) */
+    int hasSeed;       /* stage-v2: the area's "seed". Stored only: the engine's encounter roll does not take a per-area seed yet */
+    unsigned seed;
 } SmBattleEdit;
 
 /* The results of a gauge slot's cells 1 and 2 (T9); a cell not given has set 0 */
@@ -797,7 +827,7 @@ typedef struct SmFile {
     char *mod;  /* the folder name */
     char *path; /* for the log */
     int stage;
-    int isNew; /* a stage-new-v1 file (new-stages T5): the stage's own sections, only "add" */
+    int isNew; /* a stage-v2 file (new-stages T5, ADR-018): the stage's own sections, as plain lists */
     SmEdit *edits;
     int nedits;
     SmAdd *adds;
@@ -806,6 +836,10 @@ typedef struct SmFile {
     int nrems;
     SmSlotEdit *sedits;
     int nsedits;
+    SmObjEdit *oedits;
+    int noedits;
+    SmObjAdd *oadds;
+    int noadds;
     SmRef *srems;
     int nsrems;
     SmEventEdit *eedits;
@@ -913,6 +947,8 @@ static void fileFree(SmFile *f) {
     free(f->sedits);
     for (i = 0; i < f->nsrems; i++) free(f->srems[i].key);
     free(f->srems);
+    free(f->oedits);
+    free(f->oadds);
     for (i = 0; i < f->needits; i++) {
         free(f->eedits[i].key);
         free(f->eedits[i].script);
@@ -1151,6 +1187,17 @@ static int hasUnknownKey(const ExtJson *o, const char *const *known, int nknown,
     return 0;
 }
 
+/* "about": a note for people who read the file; the game ignores it, but it must be text */
+static int aboutBad(const ExtJson *o, char *err, size_t cap, const char *where) {
+    const ExtJson *a = extJsonGet(o, "about");
+
+    if (a && (a->t != 1 || !a->str)) {
+        fail(err, cap, "%s: \"about\" must be text", where);
+        return 1;
+    }
+    return 0;
+}
+
 /* "character" (a number of the game's) or "sprite" (a mod's: "<mod>:<name>", the bare name is this file's mod's) as one character id; *has says whether
    either is there. The number is checked against the host's table of characters. */
 static int readWho(const ExtJson *o, const char *mod, int *character, int *has, char *err, size_t cap, const char *where) {
@@ -1198,7 +1245,7 @@ static int readWho(const ExtJson *o, const char *mod, int *character, int *has, 
 }
 
 static int parseEdit(const StageCodeEnv *env, const ExtJson *o, SmFile *f, char *err, size_t cap, const char *where) {
-    static const char *const known[] = {"index", "key", "character", "sprite", "image", "x", "y", "dir", "conditions", "talks", "prependTalks"};
+    static const char *const known[] = {"index", "key", "character", "sprite", "image", "x", "y", "dir", "conditions", "talks", "prependTalks", "about"};
     SmEdit *e;
     const ExtJson *k, *tl;
     int has, hasIndex, i;
@@ -1208,7 +1255,7 @@ static int parseEdit(const StageCodeEnv *env, const ExtJson *o, SmFile *f, char 
         fail(err, cap, "%s must be an object", where);
         return 0;
     }
-    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where)) return 0;
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
     GROW(f->edits, f->nedits);
     e = &f->edits[f->nedits++];
     e->index = -1;
@@ -1262,8 +1309,74 @@ static int parseEdit(const StageCodeEnv *env, const ExtJson *o, SmFile *f, char 
     return 1;
 }
 
+/* "objects": {"patch": [{"index": n, "x"?, "y"?, "frame"?, "depth"?, "about"?}]}: the stage's map objects by their place in its table */
+static int parseObjectEdit(const ExtJson *o, SmFile *f, char *err, size_t cap, const char *where) {
+    static const char *const known[] = {"index", "x", "y", "frame", "depth", "about"};
+    static const char *const names[OB_COUNT] = {"x", "y", "frame", "depth"};
+    static const long lo[OB_COUNT] = {-32768, -32768, 0, 0}, hi[OB_COUNT] = {32767, 32767, 255, 255};
+    SmObjEdit *e;
+    int has, i;
+
+    if (o->t != 2) {
+        fail(err, cap, "%s must be an object", where);
+        return 0;
+    }
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
+    if (!extJsonGet(o, "index")) {
+        fail(err, cap, "%s needs an \"index\" (the object's place in the stage's table)", where);
+        return 0;
+    }
+    GROW(f->oedits, f->noedits);
+    e = &f->oedits[f->noedits++];
+    if (!getInt(o, "index", 0, 4095, &e->index, &has, err, cap, where)) return 0;
+    for (i = 0; i < OB_COUNT; i++) {
+        if (!getInt(o, names[i], lo[i], hi[i], &e->v[i], &has, err, cap, where)) return 0;
+        if (has) e->mask |= 1u << i;
+    }
+    if (!e->mask) {
+        fail(err, cap, "%s changes nothing (name \"x\", \"y\", \"frame\" or \"depth\")", where);
+        return 0;
+    }
+    return 1;
+}
+
+/* "objects": {"add": [{"key"?, "x", "y", "frame", "depth"?, "sorted"?, "about"?}]}: static objects of the stage's own sheet, after the table's */
+static int parseObjectAdd(const ExtJson *o, SmFile *f, char *err, size_t cap, const char *where) {
+    static const char *const known[] = {"key", "x", "y", "frame", "depth", "sorted", "about"};
+    const ExtJson *k, *sorted;
+    SmObjAdd *a;
+    int has;
+
+    if (o->t != 2) {
+        fail(err, cap, "%s must be an object", where);
+        return 0;
+    }
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
+    if (!extJsonGet(o, "x") || !extJsonGet(o, "y") || !extJsonGet(o, "frame")) {
+        fail(err, cap, "%s needs \"x\", \"y\" and \"frame\" (the frame is one of the stage's own sheet)", where);
+        return 0;
+    }
+    if ((k = extJsonGet(o, "key")) != NULL && (k->t != 1 || !k->str || !k->str[0])) {
+        fail(err, cap, "%s: \"key\" must be text", where);
+        return 0;
+    }
+    if ((sorted = extJsonGet(o, "sorted")) != NULL && (sorted->t != 3 || (sorted->str && !strcmp(sorted->str, "null")))) {
+        fail(err, cap, "%s: \"sorted\" must be true or false", where);
+        return 0;
+    }
+    GROW(f->oadds, f->noadds);
+    a = &f->oadds[f->noadds++];
+    a->depth = 4; /* the layer of the stage's standing objects (s330's towers and signs); 2 is under the background, where only the water's cycles go */
+    a->sorted = sorted != NULL && sorted->num != 0;
+    if (!getInt(o, "x", -32768, 32767, &a->x, &has, err, cap, where) || !getInt(o, "y", -32768, 32767, &a->y, &has, err, cap, where) ||
+        !getInt(o, "frame", 0, 255, &a->frame, &has, err, cap, where) || !getInt(o, "depth", 0, 255, &a->depth, &has, err, cap, where)) {
+        return 0;
+    }
+    return 1;
+}
+
 static int parseAdd(const StageCodeEnv *env, const ExtJson *o, SmFile *f, char *err, size_t cap, const char *where) {
-    static const char *const known[] = {"key", "character", "sprite", "image", "x", "y", "dir", "conditions", "talks"};
+    static const char *const known[] = {"key", "character", "sprite", "image", "x", "y", "dir", "conditions", "talks", "about"};
     SmAdd *a;
     const ExtJson *k, *tl;
     int has, i, hasCharacter, hasImage, hasX, hasY;
@@ -1273,7 +1386,7 @@ static int parseAdd(const StageCodeEnv *env, const ExtJson *o, SmFile *f, char *
         fail(err, cap, "%s must be an object", where);
         return 0;
     }
-    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where)) return 0;
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
     k = extJsonGet(o, "key");
     if (!k || k->t != 1 || !k->str) {
         fail(err, cap, "%s needs a \"key\" (a name other patches can use to refer to this character)", where);
@@ -1326,7 +1439,7 @@ enum { SLOT_EXIT_TYPE = 1, SLOT_EVENT_TYPE = 8 }; /* SLOT_EXIT and SLOT_EVENT of
 /* ---- slots (S8) ---- */
 
 static int parseSlot(const SmHost *host, const StageCodeEnv *env, const ExtJson *o, SmFile *f, int isAdd, char *err, size_t cap, const char *where) {
-    static const char *const known[] = {"index", "key", "type", "arg", "stage", "event", "x", "y", "dir", "hideAnim", "place", "placeArg", "conditions", "area"};
+    static const char *const known[] = {"index", "key", "type", "arg", "stage", "event", "x", "y", "dir", "hideAnim", "place", "placeArg", "conditions", "area", "about"};
     SmSlotEdit *e;
     const ExtJson *k, *ty, *ar;
     int has, hasIndex = 0, i;
@@ -1336,7 +1449,7 @@ static int parseSlot(const SmHost *host, const StageCodeEnv *env, const ExtJson 
         fail(err, cap, "%s must be an object", where);
         return 0;
     }
-    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where)) return 0;
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
     GROW(f->sedits, f->nsedits);
     e = &f->sedits[f->nsedits++];
     e->index = -1;
@@ -1565,7 +1678,7 @@ static int parseScript(const ExtJson *list, SmEventEdit *e, char *err, size_t ca
 }
 
 static int parseEvent(const StageCodeEnv *env, const ExtJson *o, SmFile *f, int isAdd, char *err, size_t cap, const char *where) {
-    static const char *const known[] = {"id", "key", "script", "text"};
+    static const char *const known[] = {"id", "key", "script", "text", "about"};
     SmEventEdit *e;
     const ExtJson *k, *tx;
     int hasId = 0;
@@ -1575,7 +1688,7 @@ static int parseEvent(const StageCodeEnv *env, const ExtJson *o, SmFile *f, int 
         fail(err, cap, "%s must be an object", where);
         return 0;
     }
-    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where)) return 0;
+    if (hasUnknownKey(o, known, (int)(sizeof known / sizeof known[0]), err, cap, where) || aboutBad(o, err, cap, where)) return 0;
     GROW(f->eedits, f->needits);
     e = &f->eedits[f->needits++];
     e->id = -1;
@@ -1680,8 +1793,8 @@ static int parseBattleSlot(const SmHost *host, const ExtJson *o, int v[3], unsig
 }
 
 static int parseBattle(const SmHost *host, const ExtJson *o, SmFile *f, int isAdd, char *err, size_t cap, const char *where) {
-    static const char *const kp[] = {"area", "index", "indices", "rate", "encounter", "stage", "music"};
-    static const char *const ka[] = {"area", "rate", "slots"};
+    static const char *const kp[] = {"area", "index", "indices", "rate", "encounter", "stage", "music", "about"};
+    static const char *const ka[] = {"area", "rate", "slots", "about"};
     SmBattleEdit *e;
     int has, i, hasArea;
     const ExtJson *ix;
@@ -1691,7 +1804,7 @@ static int parseBattle(const SmHost *host, const ExtJson *o, SmFile *f, int isAd
         fail(err, cap, "%s must be an object", where);
         return 0;
     }
-    if (hasUnknownKey(o, isAdd ? ka : kp, isAdd ? 3 : 7, err, cap, where)) return 0;
+    if (hasUnknownKey(o, isAdd ? ka : kp, isAdd ? 4 : 8, err, cap, where) || aboutBad(o, err, cap, where)) return 0;
     GROW(f->bedits, f->nbedits);
     e = &f->bedits[f->nbedits++];
     e->isAdd = isAdd;
@@ -1719,6 +1832,10 @@ static int parseBattle(const SmHost *host, const ExtJson *o, SmFile *f, int isAd
                 if (!parseBattleSlot(host, &sl->v[i], v, &m, err, cap, w)) return 0;
                 if (m != 7u) {
                     fail(err, cap, "%s: a battle needs \"encounter\", \"stage\" and \"music\"", w);
+                    return 0;
+                }
+                if (e->v[3] > 0 && coreBattleMusicBank(v[2]) == 0) { /* a placeholder that never fires (rate 0) may keep any music */
+                    fail(err, cap, "%s: the battle music %d names no sound bank of the game: " CORE_BATTLE_MUSIC_ADVICE, w, v[2]);
                     return 0;
                 }
                 e->b[i].encounter = v[0];
@@ -1755,6 +1872,10 @@ static int parseBattle(const SmHost *host, const ExtJson *o, SmFile *f, int isAd
     dummy = 0;
     if (!parseBattleSlot(host, o, e->v, &dummy, err, cap, where)) return 0;
     e->mask |= dummy;
+    if ((dummy & (1u << BA_MUSIC)) && coreBattleMusicBank(e->v[2]) == 0) {
+        fail(err, cap, "%s: the battle music %d names no sound bank of the game: " CORE_BATTLE_MUSIC_ADVICE, where, e->v[2]);
+        return 0;
+    }
     if (!e->mask) {
         fail(err, cap, "%s changes nothing (give \"rate\", \"encounter\", \"stage\" or \"music\")", where);
         return 0;
@@ -1826,6 +1947,10 @@ static int parseCatchOne(const SmHost *host, const StageCodeEnv *env, const ExtJ
         }
         if (host && host->encounterOk && !host->encounterOk(v[0])) {
             fail(err, cap, "%s: there is no field encounter %d (a row of field_encounters)", where, v[0]);
+            return 0;
+        }
+        if (coreBattleMusicBank(v[2]) == 0) {
+            fail(err, cap, "%s: the battle music %d names no sound bank of the game: " CORE_BATTLE_MUSIC_ADVICE, where, v[2]);
             return 0;
         }
         c->encounter = v[0];
@@ -1907,6 +2032,8 @@ static int parseFishing(const SmHost *host, const StageCodeEnv *env, const ExtJs
     static const char *const top[] = {"default", "slots"};
     static const char *const cellKeys[] = {"1", "2"};
     static const char *const entryKeys[] = {"index", "key", "1", "2"};
+    static const char *const entryKeysNew[] = {"index", "id", "1", "2"}; /* a stage-v2 names its slots by id */
+    const char *const refName = f->isNew ? "id" : "key";
     const ExtJson *d, *list;
     int i;
 
@@ -1932,14 +2059,14 @@ static int parseFishing(const SmHost *host, const StageCodeEnv *env, const ExtJs
             char w[60];
 
             snprintf(w, sizeof w, "fishing slot %d", i);
-            if (o->t != 2 || hasUnknownKey(o, entryKeys, 4, err, cap, w)) {
+            if (o->t != 2 || hasUnknownKey(o, f->isNew ? entryKeysNew : entryKeys, 4, err, cap, w)) {
                 if (o->t != 2) fail(err, cap, "%s must be an object", w);
                 return 0;
             }
-            k = extJsonGet(o, "key");
+            k = extJsonGet(o, refName);
             ix = extJsonGet(o, "index");
             if ((k != NULL) == (ix != NULL)) {
-                fail(err, cap, "%s needs exactly one of \"index\" (the gauge slot's place in the stage's table) and \"key\" (a slot a patch added)", w);
+                fail(err, cap, "%s needs exactly one of \"index\" (the gauge slot's place in the stage's table) and \"%s\" (a slot added by id or by a patch)", w, refName);
                 return 0;
             }
             GROW(f->fishEdits, f->nfishEdits);
@@ -1953,7 +2080,7 @@ static int parseFishing(const SmHost *host, const StageCodeEnv *env, const ExtJs
                 e->ref.index = (int)ix->num;
             } else {
                 if (k->t != 1 || !k->str || !readKey(k->str, f->mod, &e->ref.key, err, cap, w)) {
-                    if (k->t != 1) fail(err, cap, "%s: \"key\" must be a string", w);
+                    if (k->t != 1) fail(err, cap, "%s: \"%s\" must be a string", w, refName);
                     return 0;
                 }
             }
@@ -2022,18 +2149,137 @@ static int parseHiddenSpots(const SmHost *host, const StageCodeEnv *env, const E
     return 1;
 }
 
+/* ---- the sections of a stage-v2 file (ADR-018) ---- */
+
+/* The members of a stage-v2 item as the item parsers above read them: the "id" is the parsers' "key", and the members the parser of that kind has no use for
+   (the battle's "id" and "seed", read here) are left out. The members are shared with `o`, not copied. A value that is not an object is passed on as it is
+   (the parser says so). */
+typedef struct NewView {
+    ExtJson j;
+    int own; /* the keys and values arrays are ours */
+} NewView;
+
+static int newViewOf(const ExtJson *o, int idIsKey, int dropIdAndSeed, NewView *out) {
+    int i, n = 0;
+
+    out->own = 0;
+    out->j = *o;
+    if (o->t != 2) return 1;
+    out->j.keys = (char **)malloc((size_t)(o->n + 1) * sizeof *out->j.keys);
+    out->j.v = (ExtJson *)malloc((size_t)(o->n + 1) * sizeof *out->j.v);
+    if (!out->j.keys || !out->j.v) {
+        free(out->j.keys);
+        free(out->j.v);
+        return 0;
+    }
+    out->own = 1;
+    for (i = 0; i < o->n; i++) {
+        int isId = !strcmp(o->keys[i], "id");
+
+        if (dropIdAndSeed && (isId || !strcmp(o->keys[i], "seed"))) continue;
+        out->j.keys[n] = idIsKey && isId ? (char *)"key" : o->keys[i];
+        out->j.v[n++] = o->v[i];
+    }
+    out->j.n = n;
+    return 1;
+}
+
+static void newViewFree(NewView *v) {
+    if (v->own) {
+        free(v->j.keys);
+        free(v->j.v);
+    }
+}
+
+/* the file's wording for an item's name: the parsers call it "key" */
+static void sayIdForKey(char *err) {
+    char *at;
+
+    while ((at = strstr(err, "\"key\"")) != NULL) {
+        memcpy(at, "\"id\"", 4);
+        memmove(at + 4, at + 5, strlen(at + 5) + 1);
+    }
+}
+
+typedef enum { NEW_ACTORS, NEW_SLOTS, NEW_EVENTS, NEW_BATTLES } NewKind;
+
+/* One list of a stage-v2 file: plain items with an "id" (a battle's id is its area's name; the area number is "area") */
+static int parseNewList(const SmHost *host, const StageCodeEnv *env, const ExtJson *list, NewKind kind, SmFile *f, char *err, size_t cap) {
+    static const char *const names[] = {"actor", "slot", "event", "battle"};
+    static const char *const lists[] = {"actors", "slots", "events", "battles"};
+    int i;
+
+    if (list->t != 4) {
+        fail(err, cap, "\"%s\" must be a list", lists[kind]);
+        return 0;
+    }
+    for (i = 0; i < list->n; i++) {
+        const ExtJson *item = &list->v[i], *seed;
+        NewView view;
+        char where[60];
+        int ok = 0;
+
+        snprintf(where, sizeof where, "%s %d", names[kind], i);
+        if (item->t == 2 && !extJsonGet(item, "id")) {
+            fail(err, cap, "%s needs an \"id\" (a name for it, unique in the stage)", where);
+            return 0;
+        }
+        if (!newViewOf(item, kind != NEW_BATTLES, kind == NEW_BATTLES, &view)) {
+            fail(err, cap, "out of memory");
+            return 0;
+        }
+        switch (kind) {
+        case NEW_ACTORS: ok = parseAdd(env, &view.j, f, err, cap, where); break;
+        case NEW_SLOTS: ok = parseSlot(host, env, &view.j, f, 1, err, cap, where); break;
+        case NEW_EVENTS: ok = parseEvent(env, &view.j, f, 1, err, cap, where); break;
+        case NEW_BATTLES: ok = parseBattle(host, &view.j, f, 1, err, cap, where); break;
+        }
+        newViewFree(&view);
+        if (!ok) {
+            sayIdForKey(err);
+            return 0;
+        }
+        if (kind == NEW_BATTLES && (seed = extJsonGet(item, "seed")) != NULL) {
+            SmBattleEdit *e = &f->bedits[f->nbedits - 1];
+
+            if (seed->t != 0 || !extWhole(seed->num, 0, 4294967295L)) {
+                fail(err, cap, "%s: \"seed\" must be a whole number from 0 to 4294967295", where);
+                return 0;
+            }
+            e->hasSeed = 1;
+            e->seed = (unsigned)seed->num;
+        }
+    }
+    return 1;
+}
+
+/* The sections a stage-v2 owns: actors, slots, events and battles as lists, and "spawns" (the stage's loader, stage_new.c, reads them: the first is where the
+   player starts). fishing and hiddenSpots are the stage patch's own, read after this. */
+static int parseNewSections(const SmHost *host, const StageCodeEnv *env, const ExtJson *root, SmFile *f, char *err, size_t cap) {
+    static const char *const keys[] = {"actors", "slots", "events", "battles"};
+    const ExtJson *j;
+    int k;
+
+    if ((j = extJsonGet(root, "spawns")) != NULL && (j->t != 4 || j->n < 1)) {
+        fail(err, cap, "\"spawns\" must be a list of at least one {\"id\", \"x\", \"y\", \"dir\"}");
+        return 0;
+    }
+    for (k = 0; k < 4; k++) {
+        if ((j = extJsonGet(root, keys[k])) != NULL && !parseNewList(host, env, j, (NewKind)k, f, err, cap)) return 0;
+    }
+    return 1;
+}
+
 static int parsePatch(const SmHost *host, const StageCodeEnv *env, const char *text, size_t len, int stage, SmFile *f, char *err, size_t cap) {
     const int isNew = f->isNew;
     ExtJson root;
     const ExtJson *j, *list;
     int i, pass, ok = 0;
-    static const char *const top[] = {"$schema", "format", "about", "notes", "actors", "slots", "events", "battles", "fishing", "hiddenSpots"};
+    static const char *const top[] = {"$schema", "format", "about", "notes", "actors", "slots", "events", "battles", "objects", "fishing", "hiddenSpots"};
     static const char *const kinds[] = {"patch", "add", "remove"};
-    /* a stage a mod adds (new-stages T5) has the header members of its own and nothing to patch or remove: only "add" */
-    static const char *const topNew[] = {"$schema", "format", "about", "notes", "fallback", "start", "textFile", "soundBank", "music", "spriteColor", "banner", "actors", "slots", "events", "battles", "fishing", "hiddenSpots"};
-    static const char *const addOnly[] = {"add"};
-    const char *const *kindsOf = isNew ? addOnly : kinds;
-    const int nKinds = isNew ? 1 : 3;
+    /* a stage a mod adds (new-stages T5, ADR-018) has the header members of its own and its sections as plain lists with an "id" for each item;
+       "pieces" is the Studio's record of the pieces placed on it (W13): the game draws the parts and items they made and ignores the record */
+    static const char *const topNew[] = {"$schema", "format", "about", "notes", "fallback", "spawns", "textFile", "soundBank", "music", "spriteColor", "banner", "actors", "slots", "events", "battles", "fishing", "hiddenSpots", "background", "backgroundParts", "objectSheet", "objects", "pieces"};
 
     if (extJsonParse((const uint8_t *)text, len, &root)) {
         fail(err, cap, "not a JSON object");
@@ -2050,113 +2296,149 @@ static int parsePatch(const SmHost *host, const StageCodeEnv *env, const char *t
         fail(err, cap, "there is no stage %d in this build", stage);
         goto done;
     }
-    j = extJsonGet(&root, "actors");
-    if (j) {
-        if (j->t != 2) {
-            fail(err, cap, "\"actors\" must be an object with \"patch\", \"add\" and \"remove\"");
-            goto done;
-        }
-        if (hasUnknownKey(j, kindsOf, nKinds, err, cap, "\"actors\"")) goto done;
-        if ((list = extJsonGet(j, "patch")) != NULL) {
-            if (list->t != 4) {
-                fail(err, cap, "\"actors\".\"patch\" must be a list");
+    if (isNew) {
+        if (!parseNewSections(host, env, &root, f, err, cap)) goto done;
+    } else {
+        j = extJsonGet(&root, "actors");
+        if (j) {
+            if (j->t != 2) {
+                fail(err, cap, "\"actors\" must be an object with \"patch\", \"add\" and \"remove\"");
                 goto done;
             }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
+            if (hasUnknownKey(j, kinds, 3, err, cap, "\"actors\"")) goto done;
+            if ((list = extJsonGet(j, "patch")) != NULL) {
+                if (list->t != 4) {
+                    fail(err, cap, "\"actors\".\"patch\" must be a list");
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
 
-                snprintf(w, sizeof w, "patch %d", i);
-                if (!parseEdit(env, &list->v[i], f, err, cap, w)) goto done;
+                    snprintf(w, sizeof w, "patch %d", i);
+                    if (!parseEdit(env, &list->v[i], f, err, cap, w)) goto done;
+                }
+            }
+            if ((list = extJsonGet(j, "add")) != NULL) {
+                if (list->t != 4) {
+                    fail(err, cap, "\"actors\".\"add\" must be a list");
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
+
+                    snprintf(w, sizeof w, "add %d", i);
+                    if (!parseAdd(env, &list->v[i], f, err, cap, w)) goto done;
+                }
+            }
+            if ((list = extJsonGet(j, "remove")) != NULL) {
+                if (list->t != 4) {
+                    fail(err, cap, "\"actors\".\"remove\" must be a list");
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
+
+                    snprintf(w, sizeof w, "remove %d", i);
+                    if (!parseRemove(&list->v[i], f, err, cap, w)) goto done;
+                }
             }
         }
-        if ((list = extJsonGet(j, "add")) != NULL) {
-            if (list->t != 4) {
-                fail(err, cap, "\"actors\".\"add\" must be a list");
+        if ((j = extJsonGet(&root, "slots")) != NULL) {
+            static const char *const sk[] = {"patch", "add", "remove"};
+
+            if (j->t != 2 || hasUnknownKey(j, sk, 3, err, cap, "\"slots\"")) {
+                if (j->t != 2) fail(err, cap, "\"slots\" must be an object with \"patch\", \"add\" and \"remove\"");
                 goto done;
             }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
+            for (pass = 0; pass < 3; pass++) {
+                list = extJsonGet(j, sk[pass]);
+                if (!list) continue;
+                if (list->t != 4) {
+                    fail(err, cap, "\"slots\".\"%s\" must be a list", sk[pass]);
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
 
-                snprintf(w, sizeof w, "add %d", i);
-                if (!parseAdd(env, &list->v[i], f, err, cap, w)) goto done;
+                    snprintf(w, sizeof w, "slot %s %d", sk[pass], i);
+                    if (pass == 2 ? !parseRef(&list->v[i], f, &f->srems, &f->nsrems, err, cap, w) : !parseSlot(host, env, &list->v[i], f, pass == 1, err, cap, w)) goto done;
+                }
             }
         }
-        if ((list = extJsonGet(j, "remove")) != NULL) {
-            if (list->t != 4) {
-                fail(err, cap, "\"actors\".\"remove\" must be a list");
+        if ((j = extJsonGet(&root, "objects")) != NULL) {
+            static const char *const ok[] = {"patch", "add"};
+
+            if (j->t != 2 || hasUnknownKey(j, ok, 2, err, cap, "\"objects\"")) {
+                if (j->t != 2) fail(err, cap, "\"objects\" must be an object with \"patch\" and \"add\"");
                 goto done;
             }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
+            if ((list = extJsonGet(j, "add")) != NULL) {
+                if (list->t != 4 || list->n > SM_OBJECTS_ADD_MAX) {
+                    fail(err, cap, "\"objects\".\"add\" must be a list of at most %d objects", SM_OBJECTS_ADD_MAX);
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
 
-                snprintf(w, sizeof w, "remove %d", i);
-                if (!parseRemove(&list->v[i], f, err, cap, w)) goto done;
+                    snprintf(w, sizeof w, "objects add %d", i);
+                    if (!parseObjectAdd(&list->v[i], f, err, cap, w)) goto done;
+                }
+            }
+            if ((list = extJsonGet(j, "patch")) != NULL) {
+                if (list->t != 4) {
+                    fail(err, cap, "\"objects\".\"patch\" must be a list");
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
+
+                    snprintf(w, sizeof w, "objects patch %d", i);
+                    if (!parseObjectEdit(&list->v[i], f, err, cap, w)) goto done;
+                }
             }
         }
-    }
-    if ((j = extJsonGet(&root, "slots")) != NULL) {
-        static const char *const sk[] = {"patch", "add", "remove"};
+        if ((j = extJsonGet(&root, "events")) != NULL) {
+            static const char *const ek[] = {"patch", "add"};
 
-        if (j->t != 2 || (isNew ? hasUnknownKey(j, addOnly, 1, err, cap, "\"slots\"") : hasUnknownKey(j, sk, 3, err, cap, "\"slots\""))) {
-            if (j->t != 2) fail(err, cap, "\"slots\" must be an object with \"patch\", \"add\" and \"remove\"");
-            goto done;
-        }
-        for (pass = 0; pass < 3; pass++) {
-            list = extJsonGet(j, sk[pass]);
-            if (!list) continue;
-            if (list->t != 4) {
-                fail(err, cap, "\"slots\".\"%s\" must be a list", sk[pass]);
+            if (j->t != 2 || hasUnknownKey(j, ek, 2, err, cap, "\"events\"")) {
+                if (j->t != 2) fail(err, cap, "\"events\" must be an object with \"patch\" and \"add\"");
                 goto done;
             }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
+            for (pass = 0; pass < 2; pass++) {
+                list = extJsonGet(j, ek[pass]);
+                if (!list) continue;
+                if (list->t != 4) {
+                    fail(err, cap, "\"events\".\"%s\" must be a list", ek[pass]);
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
 
-                snprintf(w, sizeof w, "slot %s %d", sk[pass], i);
-                if (pass == 2 ? !parseRef(&list->v[i], f, &f->srems, &f->nsrems, err, cap, w) : !parseSlot(host, env, &list->v[i], f, pass == 1, err, cap, w)) goto done;
+                    snprintf(w, sizeof w, "event %s %d", ek[pass], i);
+                    if (!parseEvent(env, &list->v[i], f, pass == 1, err, cap, w)) goto done;
+                }
             }
         }
-    }
-    if ((j = extJsonGet(&root, "events")) != NULL) {
-        static const char *const ek[] = {"patch", "add"};
+        if ((j = extJsonGet(&root, "battles")) != NULL) {
+            static const char *const bk[] = {"patch", "add"};
 
-        if (j->t != 2 || (isNew ? hasUnknownKey(j, addOnly, 1, err, cap, "\"events\"") : hasUnknownKey(j, ek, 2, err, cap, "\"events\""))) {
-            if (j->t != 2) fail(err, cap, "\"events\" must be an object with \"patch\" and \"add\"");
-            goto done;
-        }
-        for (pass = 0; pass < 2; pass++) {
-            list = extJsonGet(j, ek[pass]);
-            if (!list) continue;
-            if (list->t != 4) {
-                fail(err, cap, "\"events\".\"%s\" must be a list", ek[pass]);
+            if (j->t != 2 || hasUnknownKey(j, bk, 2, err, cap, "\"battles\"")) {
+                if (j->t != 2) fail(err, cap, "\"battles\" must be an object with \"patch\" and \"add\"");
                 goto done;
             }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
+            for (pass = 0; pass < 2; pass++) {
+                list = extJsonGet(j, bk[pass]);
+                if (!list) continue;
+                if (list->t != 4) {
+                    fail(err, cap, "\"battles\".\"%s\" must be a list", bk[pass]);
+                    goto done;
+                }
+                for (i = 0; i < list->n; i++) {
+                    char w[60];
 
-                snprintf(w, sizeof w, "event %s %d", ek[pass], i);
-                if (!parseEvent(env, &list->v[i], f, pass == 1, err, cap, w)) goto done;
-            }
-        }
-    }
-    if ((j = extJsonGet(&root, "battles")) != NULL) {
-        static const char *const bk[] = {"patch", "add"};
-
-        if (j->t != 2 || (isNew ? hasUnknownKey(j, addOnly, 1, err, cap, "\"battles\"") : hasUnknownKey(j, bk, 2, err, cap, "\"battles\""))) {
-            if (j->t != 2) fail(err, cap, "\"battles\" must be an object with \"patch\" and \"add\"");
-            goto done;
-        }
-        for (pass = 0; pass < 2; pass++) {
-            list = extJsonGet(j, bk[pass]);
-            if (!list) continue;
-            if (list->t != 4) {
-                fail(err, cap, "\"battles\".\"%s\" must be a list", bk[pass]);
-                goto done;
-            }
-            for (i = 0; i < list->n; i++) {
-                char w[60];
-
-                snprintf(w, sizeof w, "battles %s %d", bk[pass], i);
-                if (!parseBattle(host, &list->v[i], f, pass == 1, err, cap, w)) goto done;
+                    snprintf(w, sizeof w, "battles %s %d", bk[pass], i);
+                    if (!parseBattle(host, &list->v[i], f, pass == 1, err, cap, w)) goto done;
+                }
             }
         }
     }
@@ -3207,6 +3489,76 @@ static int applyCatches(int stage, SdStage *s, SmReport *rep) {
     return any;
 }
 
+/* the map objects: x, y, frame and depth of the objects the patches name; a sorted y (drawn at that y) moves with y. The table is the SdStage's own copy:
+   the game's compiled StageTile tables are never written (pc/boot.c installs a port-owned copy). */
+static int applyObjects(int stage, SdStage *s, SmReport *rep) {
+    int fi, i, changed = 0;
+
+    for (fi = 0; fi < sFileCount; fi++) {
+        const SmFile *f = &sFiles[fi];
+
+        if (f->stage != stage) continue;
+        for (i = 0; i < f->noedits; i++) {
+            const SmObjEdit *e = &f->oedits[i];
+            char who[40];
+            SdObject *o;
+
+            snprintf(who, sizeof who, "object %d", e->index);
+            if (e->index >= s->nobjects) {
+                skipLog(rep, f, who, "the stage's table has no object here");
+                continue;
+            }
+            o = &s->objects[e->index];
+            if (e->mask & (1u << OB_Y)) {
+                if (o->sortY != 0) o->sortY += e->v[OB_Y] - o->y;
+                o->y = e->v[OB_Y];
+            }
+            if (e->mask & (1u << OB_X)) o->x = e->v[OB_X];
+            if (e->mask & (1u << OB_FRAME)) o->frame = e->v[OB_FRAME];
+            if (e->mask & (1u << OB_DEPTH)) o->depth = e->v[OB_DEPTH];
+            rep->objectsPatched++;
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
+/* objects.add: after the table's objects (and the patched ones), each add as a static object of animation 0 -- drawn from the stage's own sheet by
+   FIELDSTG_updateMapObjects, no cycle -- at the end of the table. The 4096 the "index" allows is the table's cap. */
+static int addObjects(int stage, SdStage *s, SmReport *rep) {
+    int fi, i, changed = 0;
+
+    for (fi = 0; fi < sFileCount; fi++) {
+        const SmFile *f = &sFiles[fi];
+
+        if (f->stage != stage) continue;
+        for (i = 0; i < f->noadds; i++) {
+            const SmObjAdd *a = &f->oadds[i];
+            SdObject *g, *o;
+
+            if (s->nobjects >= 4096) {
+                skipLog(rep, f, "object add", "the stage's table holds at most 4096 objects");
+                break;
+            }
+            g = (SdObject *)realloc(s->objects, (size_t)(s->nobjects + 1) * sizeof *s->objects);
+            if (!g) return changed;
+            s->objects = g;
+            o = &s->objects[s->nobjects++];
+            memset(o, 0, sizeof *o);
+            o->x = a->x;
+            o->y = a->y;
+            o->frame = a->frame;
+            o->depth = a->depth;
+            o->margin = 64; /* the margin of the stage's own objects */
+            o->visible = 1;
+            o->sortY = a->sorted ? a->y : 0;
+            rep->objectsAdded++;
+            changed = 1;
+        }
+    }
+    return changed;
+}
+
 int smApplyStage(int stage, SdStage *s, SmReport *rep) {
     SmReport local;
     int changed;
@@ -3221,6 +3573,8 @@ int smApplyStage(int stage, SdStage *s, SmReport *rep) {
     changed |= applyEvents(stage, s, rep);
     changed |= applyBattles(stage, s, rep);
     changed |= applyCatches(stage, s, rep);
+    changed |= applyObjects(stage, s, rep);
+    changed |= addObjects(stage, s, rep);
     if (changed && sTextCount > 0) resolveTexts(stage, s, rep);
     return changed;
 }

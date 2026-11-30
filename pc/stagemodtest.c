@@ -1,7 +1,7 @@
 #define _GNU_SOURCE 1
 /*
  * Host test of the stage patch layer and the mod flags (port-close S4, S5): pc/shim/stage_mods.c, the "mod-flag" / "mod-var" / "set-var" codes
- * of pc/shim/stage_codes.c and the named variables of pc/shim/ext_state.c with their "EXTV" chunk.
+ * of pc/core/stage_codes.c and the named variables of pc/shim/ext_state.c with their "EXTV" chunk.
  *   - patch / add / remove / keys / prependTalks / later mod wins (conflicts counted) / a missing index or a missing image is skipped, not fatal;
  *   - files that are not valid are refused whole; a stage without a patch is left alone (the caller keeps the game's arrays);
  *   - the codes: same op, same code; the table the interpreter reads (pcModCheck / pcModApply); JSON both ways;
@@ -484,26 +484,27 @@ static void testActions(void) {
             uint16_t *w2 = NULL;
             int n2 = 0;
             ScBuf b2;
-            const char *t2 = "{\"l\": [[\"start-battle\", 35, 5, 12], [\"run-event\", \"s8:intro\"], [\"run-event\", 7]]}";
+            const char *t2 = "{\"l\": [[\"start-battle\", 35, 5, 1610874880], [\"run-event\", \"s8:intro\"], [\"run-event\", 7]]}";
 
             CHECK(extJsonParse((const uint8_t *)t2, strlen(t2), &j2) == 0);
             CHECK(scListFromJson(&env, extJsonGet(&j2, "l"), &w2, &n2, err, sizeof err) == 0 && n2 == 6);
             if (n2 == 6) {
                 sRan = 0;
                 pcModApply((int)w2[0], 1);
-                CHECK(sRan == 1 && sRanKind == SC_ACT_START_BATTLE && sRanArgs[0] == 35 && sRanArgs[1] == 5 && sRanArgs[2] == 12);
+                CHECK(sRan == 1 && sRanKind == SC_ACT_START_BATTLE && sRanArgs[0] == 35 && sRanArgs[1] == 5 && sRanArgs[2] == 1610874880L);
                 pcModApply((int)w2[2], 1);
                 CHECK(sRan == 2 && sRanKind == SC_ACT_RUN_EVENT && sRanArgs[0] == smEventId("s8:intro"));
                 pcModApply((int)w2[4], 1);
                 CHECK(sRanArgs[0] == 7);
                 memset(&b2, 0, sizeof b2);
-                CHECK(scListToJson(&env, w2, n2, &b2) == 0 && strcmp(b2.b, "[[\"start-battle\", 35, 5, 12], [\"run-event\", \"s8:intro\"], [\"run-event\", 7]]") == 0);
+                CHECK(scListToJson(&env, w2, n2, &b2) == 0 && strcmp(b2.b, "[[\"start-battle\", 35, 5, 1610874880], [\"run-event\", \"s8:intro\"], [\"run-event\", 7]]") == 0);
                 scFree(&b2);
             }
             free(w2);
             extJsonFree(&j2);
             {
                 static const char *const badActs[] = {"[[\"start-battle\", 0, 1, 1]]", "[[\"start-battle\", 5000, 1, 1]]", "[[\"start-battle\", 5, 1]]",
+                                                      "[[\"start-battle\", 5, 1, 0]]", "[[\"start-battle\", 5, 1, 1]]",
                                                       "[[\"run-event\", \"nocolon\"]]", "[[\"run-event\", 0]]"};
                 size_t q;
 
@@ -523,12 +524,61 @@ static void testActions(void) {
             }
         }
 
+        {
+            /* T18: refresh-actors takes no argument, round trips, runs the runner and its request is kept apart from the others */
+            ExtJson j3;
+            uint16_t *w3 = NULL;
+            int n3 = 0;
+            ScBuf b3;
+            SmRequest l3 = {SM_REQ_LEAVE, 551, -1, 810, 820, 3}, got3;
+            const char *t3 = "{\"l\": [[\"refresh-actors\"]]}";
+            static const char *const badRefresh[] = {"[[\"refresh-actors\", 1]]", "[[\"refresh-actors\", \"x\"]]"};
+            size_t q3;
+
+            CHECK(scActByName("refresh-actors") == SC_ACT_REFRESH_ACTORS && !strcmp(scActName(SC_ACT_REFRESH_ACTORS), "refresh-actors"));
+            CHECK(extJsonParse((const uint8_t *)t3, strlen(t3), &j3) == 0);
+            CHECK(scListFromJson(&env, extJsonGet(&j3, "l"), &w3, &n3, err, sizeof err) == 0 && n3 == 2);
+            if (n3 == 2) {
+                int before = sRan;
+
+                pcModApply((int)w3[0], 1);
+                CHECK(sRan == before + 1 && sRanKind == SC_ACT_REFRESH_ACTORS);
+                memset(&b3, 0, sizeof b3);
+                CHECK(scListToJson(&env, w3, n3, &b3) == 0 && strcmp(b3.b, "[[\"refresh-actors\"]]") == 0);
+                scFree(&b3);
+            }
+            free(w3);
+            extJsonFree(&j3);
+            for (q3 = 0; q3 < sizeof badRefresh / sizeof badRefresh[0]; q3++) {
+                char wrap[100];
+                ExtJson x;
+                uint16_t *wx = NULL;
+                int nx = 0;
+
+                snprintf(wrap, sizeof wrap, "{\"l\": %s}", badRefresh[q3]);
+                CHECK(extJsonParse((const uint8_t *)wrap, strlen(wrap), &x) == 0);
+                err[0] = '\0';
+                CHECK(scListFromJson(&env, extJsonGet(&x, "l"), &wx, &nx, err, sizeof err) != 0 && err[0] != '\0');
+                free(wx);
+                extJsonFree(&x);
+            }
+            {
+                SmRequest r = {SM_REQ_REFRESH, 0, 0, 0, 0, 0};
+
+                smPostRequest(&l3);
+                smPostRequest(&r); /* a refresh does not replace the leave, and comes out first */
+                CHECK(smTakeRequest(&got3) == 1 && got3.kind == SM_REQ_REFRESH);
+                CHECK(smTakeRequest(&got3) == 1 && got3.kind == SM_REQ_LEAVE && got3.mode == 551);
+                CHECK(smTakeRequest(&got3) == 0);
+            }
+        }
+
         for (i = 0; i < SC_ACT_OPS_MAX + 5; i++) {
             a[0] = i;
             last = smActCode(SC_ACT_GIVE_MONEY, a);
             made += last >= 0;
         }
-        CHECK(made == SC_ACT_OPS_MAX - 3 && last == -1 && smActCode(0, a) == -1 && smActCode(SC_ACT_KINDS, a) == -1);
+        CHECK(made == SC_ACT_OPS_MAX - 4 && last == -1 && smActCode(0, a) == -1 && smActCode(SC_ACT_KINDS, a) == -1);
         a[0] = 7;
         CHECK(smActCode(SC_ACT_GIVE_MONEY, a) >= 0); /* an op that is already there still answers */
     }
@@ -626,10 +676,10 @@ static void testStageData(void) {
         " \"events\": {\"patch\": [{\"id\": 7, \"script\": [[\"wait\", 60], [\"end\"]]}, {\"id\": 99, \"script\": [[\"end\"]]}],\n"
         "   \"add\": [{\"key\": \"intro\", \"script\": [[\"place\", 2, 10, 20], [\"talk\", 0, \"s8:hi\", 2, 4], [\"wait-box\"], [\"talk\", 1, 3, 2, 4], [\"leave\", 551, 810, 820, 3], [\"end\"]]},\n"
         "            {\"key\": \"s8:note\", \"script\": [[\"wait\", 1], [\"talk\", 0, \"s8:bye\", 0, 4], [\"end\"]]}]},\n"
-        " \"battles\": {\"patch\": [{\"area\": 1, \"rate\": 4}, {\"area\": 2, \"index\": 3, \"encounter\": 35, \"stage\": 5, \"music\": 12},\n"
+        " \"battles\": {\"patch\": [{\"area\": 1, \"rate\": 4}, {\"area\": 2, \"index\": 3, \"encounter\": 35, \"stage\": 5, \"music\": 1610874880},\n"
         "              {\"area\": 3, \"indices\": [0, 7], \"encounter\": 36}, {\"area\": 9, \"encounter\": 36}],\n"
-        "   \"add\": [{\"area\": 4, \"rate\": 2, \"slots\": [{\"encounter\": 40, \"stage\": 1, \"music\": 2}, {\"encounter\": 41, \"stage\": 1, \"music\": 2}, {\"encounter\": 42, \"stage\": 1, \"music\": 2}]},\n"
-        "             {\"area\": 7, \"rate\": 1, \"slots\": [{\"encounter\": 40, \"stage\": 1, \"music\": 2}]}]}}\n");
+        "   \"add\": [{\"area\": 4, \"rate\": 2, \"slots\": [{\"encounter\": 40, \"stage\": 1, \"music\": 1610874880}, {\"encounter\": 41, \"stage\": 1, \"music\": 1610874880}, {\"encounter\": 42, \"stage\": 1, \"music\": 1610874880}]},\n"
+        "             {\"area\": 7, \"rate\": 1, \"slots\": [{\"encounter\": 40, \"stage\": 1, \"music\": 1610874880}]}]}}\n");
     /* files that must be refused, with the reason */
     put("s8bad/stages/s301/stage.json", "{\"format\": \"stage-patch-v1\", \"slots\": {\"add\": [{\"key\": \"x\", \"type\": \"exit\", \"arg\": 1}]}}\n"); /* no area */
     put("s8bad/stages/s302/stage.json", "{\"format\": \"stage-patch-v1\", \"slots\": {\"patch\": [{\"index\": 0, \"stage\": 330, \"arg\": 5}]}}\n");
@@ -719,7 +769,7 @@ static void testStageData(void) {
     /* battles: rate 4 on the first area; area 2's fourth battle; area 3's first and last; area 4 added after the three; area 7 is not next */
     CHECK(s.battles.nareas == 4 && rep.battlesPatched == 3 && rep.areasAdded == 1);
     CHECK(s.battles.areas[0].rate == 4 && s.battles.areas[0].b[0].encounter == 10);
-    CHECK(s.battles.areas[1].b[3].encounter == 35 && s.battles.areas[1].b[3].stage == 5 && s.battles.areas[1].b[3].music == 12 && s.battles.areas[1].b[2].encounter == 11);
+    CHECK(s.battles.areas[1].b[3].encounter == 35 && s.battles.areas[1].b[3].stage == 5 && s.battles.areas[1].b[3].music == 1610874880L && s.battles.areas[1].b[2].encounter == 11);
     CHECK(s.battles.areas[2].b[0].encounter == 36 && s.battles.areas[2].b[7].encounter == 36 && s.battles.areas[2].b[3].encounter == 12);
     CHECK(s.battles.areas[3].rate == 2 && s.battles.areas[3].b[0].encounter == 40 && s.battles.areas[3].b[1].encounter == 41 && s.battles.areas[3].b[3].encounter == 40 &&
           s.battles.areas[3].b[7].encounter == 41); /* three given, repeated to eight: 40 41 42 40 41 42 40 41 */
@@ -776,14 +826,14 @@ static void testCatches(void) {
         "{\"format\": \"stage-patch-v1\",\n"
         " \"slots\": {\"add\": [{\"key\": \"pond\", \"type\": \"gauge\", \"x\": 4, \"area\": {\"x\": 10, \"y\": 20, \"w\": 30, \"h\": 8}},\n"
         "                      {\"key\": \"free\", \"type\": \"gauge\", \"conditions\": [], \"area\": {\"x\": 50, \"y\": 20, \"w\": 30, \"h\": 8}}]},\n"
-        " \"fishing\": {\"default\": {\"1\": {\"encounter\": 12, \"stage\": 1, \"music\": 2}},\n"
-        "   \"slots\": [{\"key\": \"pond\", \"1\": [{\"encounter\": \"t9:eel\", \"stage\": 1, \"music\": 2, \"weight\": 3}, {\"item\": \"dw3:item/18\"}, {\"nothing\": true}],\n"
-        "                                 \"2\": {\"encounter\": \"t9:bass\", \"stage\": 1, \"music\": 2}},\n"
+        " \"fishing\": {\"default\": {\"1\": {\"encounter\": 12, \"stage\": 1, \"music\": 1610874880}},\n"
+        "   \"slots\": [{\"key\": \"pond\", \"1\": [{\"encounter\": \"t9:eel\", \"stage\": 1, \"music\": 1610874880, \"weight\": 3}, {\"item\": \"dw3:item/18\"}, {\"nothing\": true}],\n"
+        "                                 \"2\": {\"encounter\": \"t9:bass\", \"stage\": 1, \"music\": 1610874880}},\n"
         "              {\"index\": 0, \"1\": []}, {\"key\": \"ghost\", \"2\": []}]},\n"
         " \"hiddenSpots\": {\"add\": [{\"x\": 100, \"y\": 200}, {\"x\": 300, \"y\": 400}],\n"
-        "   \"prize\": {\"common\": [{\"encounter\": \"t9:eel\", \"stage\": 1, \"music\": 2}, {\"encounter\": 20, \"stage\": 1, \"music\": 2, \"weight\": 2}], \"rare\": {\"encounter\": \"t9:bass\", \"stage\": 1, \"music\": 2}}}}\n");
-    put("t9/stages/s301/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"encounter\": 12, \"music\": 2}}]}}\n");
-    put("t9/stages/s302/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"encounter\": \"t9:nope\", \"stage\": 1, \"music\": 2}}]}}\n");
+        "   \"prize\": {\"common\": [{\"encounter\": \"t9:eel\", \"stage\": 1, \"music\": 1610874880}, {\"encounter\": 20, \"stage\": 1, \"music\": 1610874880, \"weight\": 2}], \"rare\": {\"encounter\": \"t9:bass\", \"stage\": 1, \"music\": 1610874880}}}}\n");
+    put("t9/stages/s301/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"encounter\": 12, \"music\": 1610874880}}]}}\n");
+    put("t9/stages/s302/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"encounter\": \"t9:nope\", \"stage\": 1, \"music\": 1610874880}}]}}\n");
     put("t9/stages/s303/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"item\": 0}}]}}\n");
     put("t9/stages/s304/stage.json", "{\"format\": \"stage-patch-v1\", \"hiddenSpots\": {\"add\": [{\"x\": 5}]}}\n");
     put("t9/stages/s305/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"key\": \"a\", \"1\": []}]}}\n");
@@ -824,7 +874,7 @@ static void testCatches(void) {
     CHECK(s.nfishing == 2 && rep.fishingSet == 3 && s.fishDefault[0].set && s.fishDefault[0].n == 1 && !s.fishDefault[1].set);
     CHECK(s.fishing[0].slot == 1 && s.fishing[0].cell[0].n == 3 && s.fishing[0].cell[0].v[0].encounter == 335 && s.fishing[0].cell[0].v[0].weight == 3);
     CHECK(s.fishing[0].cell[0].v[1].kind == SD_CATCH_ITEM && s.fishing[0].cell[0].v[1].item == 18 && s.fishing[0].cell[0].v[2].kind == SD_CATCH_NOTHING);
-    CHECK(s.fishing[0].cell[1].n == 1 && s.fishing[0].cell[1].v[0].encounter == 336 && s.fishing[0].cell[1].v[0].stage == 1 && s.fishing[0].cell[1].v[0].music == 2);
+    CHECK(s.fishing[0].cell[1].n == 1 && s.fishing[0].cell[1].v[0].encounter == 336 && s.fishing[0].cell[1].v[0].stage == 1 && s.fishing[0].cell[1].v[0].music == 1610874880L);
     CHECK(s.fishing[1].slot == 0 && s.fishing[1].cell[0].set && s.fishing[1].cell[0].n == 0 && !s.fishing[1].cell[1].set); /* an empty list: nothing */
     CHECK(strstr(log, "slot \"t9:ghost\" skipped: fishing: no slot has this key") != NULL);
     CHECK(s.nspots == 2 && s.spots[1].x == 300 && s.spots[1].y == 400 && rep.spotsAdded == 2);
@@ -840,6 +890,44 @@ static void testCatches(void) {
     CHECK(hit[0] == 2 && hit[1] == 3); /* weights 1 and 2 over the draws 0..4 (mod 3) */
     CHECK(sdCatchPick(&s.fishing[1].cell[0], 0) == NULL);
     sdStageFree(&s);
+    smUnload();
+}
+
+/* ---- W18: a fight starts only with a music that names a sound bank (bank 0 has no files and stopped the game) ---- */
+
+static void testBattleMusic(void) {
+    char logPath[1200], *log;
+    SmHost host;
+
+    mod("w18");
+    /* fishing and the hidden spots' prize: a battle result with no bank */
+    put("w18/stages/s400/stage.json", "{\"format\": \"stage-patch-v1\", \"fishing\": {\"slots\": [{\"index\": 0, \"1\": {\"encounter\": 12, \"stage\": 1, \"music\": 0}}]}}\n");
+    put("w18/stages/s401/stage.json", "{\"format\": \"stage-patch-v1\", \"hiddenSpots\": {\"add\": [{\"x\": 5, \"y\": 5}], \"prize\": {\"common\": {\"encounter\": 12, \"stage\": 1, \"music\": 5}}}}\n");
+    /* a battle a patch adds: one that can fire needs a bank, a placeholder with rate 0 never fires */
+    put("w18/stages/s402/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"add\": [{\"area\": 4, \"rate\": 2, \"slots\": [{\"encounter\": 12, \"stage\": 1, \"music\": 0}]}]}}\n");
+    put("w18/stages/s403/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"add\": [{\"area\": 4, \"rate\": 0, \"slots\": [{\"encounter\": 12, \"stage\": 1, \"music\": 0}]}]}}\n");
+    /* a battle a patch changes: the music it sets */
+    put("w18/stages/s404/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"patch\": [{\"area\": 1, \"music\": 0}]}}\n");
+    put("w18/stages/s405/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"patch\": [{\"area\": 1, \"music\": 1610874880}]}}\n");
+    snprintf(logPath, sizeof logPath, "%s/.stagelog18", root);
+    CHECK(modsInit(root, "w18") == 1);
+    memset(&host, 0, sizeof host);
+    host.textFirst = fakeTextFirst;
+    host.textChanged = fakeTextChanged;
+    host.stageMode = fakeStageMode;
+    host.stageExists = fakeStageExists2;
+    host.encounterOk = fakeEncounterOk3;
+    host.encounterByName = fakeEncounterByName3;
+    logBegin(logPath);
+    CHECK(smLoad(&host) == 2); /* only s403 and s405 are accepted */
+    log = logEnd(logPath);
+    CHECK(strstr(log, "s400/stage.json rejected: fishing slot 0 cell 1") != NULL && strstr(log, "names no sound bank") != NULL);
+    CHECK(strstr(log, "s401/stage.json rejected: hidden spots prize common") != NULL);
+    CHECK(strstr(log, "s402/stage.json rejected: ") != NULL);
+    CHECK(strstr(log, "s403/stage.json rejected") == NULL);
+    CHECK(strstr(log, "s404/stage.json rejected: ") != NULL);
+    CHECK(strstr(log, "s405/stage.json rejected") == NULL);
+    free(log);
     smUnload();
 }
 
@@ -867,13 +955,13 @@ static void testEncounterNames(void) {
     mod("t5b");
     put("t5b/stages/s300/stage.json",
         "{\"format\": \"stage-patch-v1\",\n"
-        " \"battles\": {\"patch\": [{\"area\": 1, \"encounter\": \"t5b:meadow\", \"stage\": 3, \"music\": 4}, {\"area\": 2, \"index\": 1, \"encounter\": 337}],\n"
-        "   \"add\": [{\"area\": 4, \"rate\": 2, \"slots\": [{\"encounter\": \"t5b:cave\", \"stage\": 1, \"music\": 2}, {\"encounter\": 12, \"stage\": 1, \"music\": 2}]}]},\n"
+        " \"battles\": {\"patch\": [{\"area\": 1, \"encounter\": \"t5b:meadow\", \"stage\": 3, \"music\": 1610874880}, {\"area\": 2, \"index\": 1, \"encounter\": 337}],\n"
+        "   \"add\": [{\"area\": 4, \"rate\": 2, \"slots\": [{\"encounter\": \"t5b:cave\", \"stage\": 1, \"music\": 1610874880}, {\"encounter\": 12, \"stage\": 1, \"music\": 1610874880}]}]},\n"
         " \"events\": {\"add\": [{\"key\": \"fight\", \"script\": [[\"end\"]]}]}}\n");
     put("t5b/stages/s301/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"patch\": [{\"area\": 1, \"encounter\": \"t5b:nope\"}]}}\n");
     put("t5b/stages/s302/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"patch\": [{\"area\": 1, \"encounter\": 338}]}}\n");
     put("t5b/stages/s303/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"patch\": [{\"area\": 1, \"encounter\": 0}]}}\n");
-    put("t5b/stages/s304/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"add\": [{\"area\": 4, \"rate\": 1, \"slots\": [{\"encounter\": \"t5b:gone\", \"stage\": 1, \"music\": 2}]}]}}\n");
+    put("t5b/stages/s304/stage.json", "{\"format\": \"stage-patch-v1\", \"battles\": {\"add\": [{\"area\": 4, \"rate\": 1, \"slots\": [{\"encounter\": \"t5b:gone\", \"stage\": 1, \"music\": 1610874880}]}]}}\n");
     snprintf(logPath, sizeof logPath, "%s/.stagelog3", root);
     CHECK(modsInit(root, "t5b") == 1);
     memset(&host, 0, sizeof host);
@@ -903,7 +991,7 @@ static void testEncounterNames(void) {
     CHECK(smApplyStage(300, &s, &rep) == 1);
     log = logEnd(logPath);
     free(log);
-    CHECK(s.battles.areas[0].b[0].encounter == 335 && s.battles.areas[0].b[0].stage == 3 && s.battles.areas[0].b[0].music == 4); /* by name */
+    CHECK(s.battles.areas[0].b[0].encounter == 335 && s.battles.areas[0].b[0].stage == 3 && s.battles.areas[0].b[0].music == 1610874880L); /* by name */
     CHECK(s.battles.areas[0].b[7].encounter == 335); /* no "index": every battle of the area */
     CHECK(s.battles.areas[1].b[1].encounter == 337 && s.battles.areas[1].b[0].encounter == 11); /* by number: a new row is a valid number too */
     CHECK(s.battles.nareas == 4 && s.battles.areas[3].b[0].encounter == 336 && s.battles.areas[3].b[1].encounter == 12 && s.battles.areas[3].b[2].encounter == 336);
@@ -918,7 +1006,7 @@ static void testEncounterNames(void) {
         int n = 0;
         char err[300] = "";
         ScBuf b;
-        const char *text = "{\"l\": [[\"start-battle\", \"t5b:cave\", 5, 12], [\"start-battle\", 337, 1, 2], [\"start-battle\", 35, 1, 2]]}";
+        const char *text = "{\"l\": [[\"start-battle\", \"t5b:cave\", 5, 1610874880], [\"start-battle\", 337, 1, 1610874880], [\"start-battle\", 35, 1, 1610874880]]}";
 
         memset(&base, 0, sizeof base);
         memset(&host, 0, sizeof host);
@@ -932,11 +1020,11 @@ static void testEncounterNames(void) {
         if (n == 6) {
             sRan = 0;
             pcModApply((int)w[0], 1);
-            CHECK(sRan == 1 && sRanKind == SC_ACT_START_BATTLE && sRanArgs[0] == 336 && sRanArgs[1] == 5 && sRanArgs[2] == 12);
+            CHECK(sRan == 1 && sRanKind == SC_ACT_START_BATTLE && sRanArgs[0] == 336 && sRanArgs[1] == 5 && sRanArgs[2] == 1610874880L);
             pcModApply((int)w[2], 1);
             CHECK(sRanArgs[0] == 337);
             memset(&b, 0, sizeof b);
-            CHECK(scListToJson(&env, w, n, &b) == 0 && strcmp(b.b, "[[\"start-battle\", \"t5b:cave\", 5, 12], [\"start-battle\", 337, 1, 2], [\"start-battle\", 35, 1, 2]]") == 0);
+            CHECK(scListToJson(&env, w, n, &b) == 0 && strcmp(b.b, "[[\"start-battle\", \"t5b:cave\", 5, 1610874880], [\"start-battle\", 337, 1, 1610874880], [\"start-battle\", 35, 1, 1610874880]]") == 0);
             scFree(&b);
         }
         free(w);
@@ -1076,6 +1164,135 @@ static void testSprites(void) {
     sdStageFree(&s);
     smUnload();
     CHECK(smSpriteCount() == 0 && smSpriteName(16384) == NULL);
+}
+
+/* ---- "about": a note on an item that the game ignores (T10c) ---- */
+static void testAbout(void) {
+    char logPath[1200], *log;
+    SmHost host;
+
+    mod("ab");
+    put("ab/stages/s320/stage.json",
+        "{\"format\": \"stage-patch-v1\", \"about\": \"A stage note.\",\n"
+        " \"actors\": {\"patch\": [{\"index\": 0, \"x\": 5, \"about\": \"Moved.\"}],\n"
+        "   \"add\": [{\"key\": \"guide\", \"character\": 75, \"image\": 2, \"x\": 50, \"y\": 60, \"about\": \"Greets the player.\", \"talks\": [{\"entry\": 40}]}]},\n"
+        " \"slots\": {\"add\": [{\"key\": \"door\", \"stage\": 380, \"x\": 810, \"y\": 820, \"about\": \"The way out.\", \"area\": {\"x\": 1, \"y\": 2, \"w\": 3, \"h\": 4}}]},\n"
+        " \"events\": {\"add\": [{\"key\": \"intro\", \"about\": \"Opening scene.\", \"script\": [[\"end\"]]}]},\n"
+        " \"battles\": {\"add\": [{\"area\": 4, \"rate\": 2, \"about\": \"Wild fights here.\", \"slots\": [{\"encounter\": 40, \"stage\": 1, \"music\": 1610874880}]}]}}\n");
+    put("ab/stages/s321/stage.json",
+        "{\"format\": \"stage-patch-v1\", \"actors\": {\"add\": [{\"key\": \"k\", \"character\": 75, \"image\": 2, \"x\": 0, \"y\": 0, \"about\": 7}]}}\n");
+    snprintf(logPath, sizeof logPath, "%s/.stagelog3", root);
+    CHECK(modsInit(root, "ab") == 1);
+    memset(&host, 0, sizeof host);
+    host.textFirst = fakeTextFirst;
+    host.textChanged = fakeTextChanged;
+    host.stageMode = fakeStageMode;
+    host.stageExists = fakeStageExists2;
+    host.encounterOk = fakeEncounterOk;
+    logBegin(logPath);
+    CHECK(smLoad(&host) == 1); /* 320 stands: every "about" is accepted */
+    log = logEnd(logPath);
+    CHECK(strstr(log, "s320/stage.json rejected") == NULL);
+    CHECK(strstr(log, "s321/stage.json rejected: add 0: \"about\" must be text") != NULL);
+    free(log);
+    smUnload();
+}
+
+/* ---- objects.patch: the map objects of an original stage (ADR-019 section 4) ---- */
+
+static void testObjects(void) {
+    char logPath[1200], *log;
+    SmHost host;
+    SdStage s;
+    SmReport rep;
+    int i;
+
+    mod("ob");
+    put("ob/stages/s340/stage.json",
+        "{\"format\": \"stage-patch-v1\",\n"
+        " \"objects\": {\"patch\": [{\"index\": 0, \"x\": 10, \"y\": 20, \"about\": \"Moved.\"},\n"
+        "                          {\"index\": 2, \"y\": 160, \"frame\": 5, \"depth\": 3},\n"
+        "                          {\"index\": 7, \"x\": 1}]}}\n");
+    put("ob/stages/s341/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"index\": 5000, \"x\": 1}]}}\n");
+    put("ob/stages/s342/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"index\": 0, \"colour\": 1}]}}\n");
+    put("ob/stages/s343/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"add\": [{\"x\": 1}]}}\n");
+    put("ob/stages/s348/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"add\": [{\"x\": 1, \"y\": 2, \"frame\": 256}]}}\n");
+    put("ob/stages/s349/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"add\": [{\"x\": 1, \"y\": 2, \"frame\": 3, \"colour\": 1}]}}\n");
+    put("ob/stages/s350/stage.json",
+        "{\"format\": \"stage-patch-v1\",\n"
+        " \"objects\": {\"add\": [{\"key\": \"lamp\", \"x\": 300, \"y\": 400, \"frame\": 9, \"about\": \"A lamp.\"},\n"
+        "                        {\"x\": 310, \"y\": 420, \"frame\": 11, \"depth\": 5, \"sorted\": true}]}}\n");
+    put("ob/stages/s344/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"index\": 0}]}}\n");
+    put("ob/stages/s345/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"index\": 0, \"x\": 40000}]}}\n");
+    put("ob/stages/s346/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"x\": 3}]}}\n");
+    put("ob/stages/s347/stage.json", "{\"format\": \"stage-patch-v1\", \"objects\": {\"patch\": [{\"index\": 0, \"about\": 4}]}}\n");
+    snprintf(logPath, sizeof logPath, "%s/.stagelog4", root);
+    CHECK(modsInit(root, "ob") == 1);
+    memset(&host, 0, sizeof host);
+    host.textFirst = fakeTextFirst;
+    host.textChanged = fakeTextChanged;
+    host.stageMode = fakeStageMode;
+    host.stageExists = fakeStageExists2;
+    host.encounterOk = fakeEncounterOk;
+    logBegin(logPath);
+    CHECK(smLoad(&host) == 2); /* only 340 and 350 stand */
+    log = logEnd(logPath);
+    CHECK(strstr(log, "s340/stage.json rejected") == NULL);
+    CHECK(strstr(log, "s350/stage.json rejected") == NULL);
+    CHECK(strstr(log, "s341/stage.json rejected: objects patch 0: \"index\" must be a whole number from 0 to 4095") != NULL);
+    CHECK(strstr(log, "s342/stage.json rejected: objects patch 0: unknown key \"colour\"") != NULL);
+    CHECK(strstr(log, "s343/stage.json rejected: objects add 0 needs \"x\", \"y\" and \"frame\" (the frame is one of the stage's own sheet)") != NULL);
+    CHECK(strstr(log, "s348/stage.json rejected: objects add 0: \"frame\" must be a whole number from 0 to 255") != NULL);
+    CHECK(strstr(log, "s349/stage.json rejected: objects add 0: unknown key \"colour\"") != NULL);
+    CHECK(strstr(log, "s344/stage.json rejected: objects patch 0 changes nothing") != NULL);
+    CHECK(strstr(log, "s345/stage.json rejected: objects patch 0: \"x\" must be a whole number from -32768 to 32767") != NULL);
+    CHECK(strstr(log, "s346/stage.json rejected: objects patch 0 needs an \"index\"") != NULL);
+    CHECK(strstr(log, "s347/stage.json rejected: objects patch 0: \"about\" must be text") != NULL);
+    free(log);
+    CHECK(smHasPatches(340) && !smHasPatches(341));
+
+    /* the stage as its setup gave it: four objects, the third drawn sorted at its y */
+    memset(&s, 0, sizeof s);
+    s.number = 340;
+    s.objects = (SdObject *)calloc(4, sizeof *s.objects);
+    s.nobjects = 4;
+    for (i = 0; i < 4; i++) {
+        s.objects[i].x = 100 * i;
+        s.objects[i].y = 50 * i;
+        s.objects[i].frame = 6 + i;
+        s.objects[i].depth = 2;
+        s.objects[i].margin = 64;
+    }
+    s.objects[2].sortY = 100;
+    logBegin(logPath);
+    CHECK(smApplyStage(340, &s, &rep) == 1);
+    log = logEnd(logPath);
+    CHECK(rep.objectsPatched == 2 && rep.skipped == 1);
+    CHECK(s.objects[0].x == 10 && s.objects[0].y == 20 && s.objects[0].frame == 6);
+    CHECK(s.objects[1].x == 100 && s.objects[1].y == 50);                                  /* untouched */
+    CHECK(s.objects[2].frame == 5 && s.objects[2].depth == 3 && s.objects[2].x == 200 && s.objects[2].y == 160 &&
+          s.objects[2].sortY == 160); /* only what the entry names; the sorted y moves with y */
+    CHECK(strstr(log, "object 7 skipped: the stage's table has no object here") != NULL);
+    free(log);
+    sdStageFree(&s);
+
+    /* objects.add: statics of the stage's own sheet after the table's objects, drawn the way the game draws an object of animation 0 */
+    memset(&s, 0, sizeof s);
+    s.number = 350;
+    s.objects = (SdObject *)calloc(2, sizeof *s.objects);
+    s.nobjects = 2;
+    s.objects[1].x = 7;
+    logBegin(logPath);
+    CHECK(smApplyStage(350, &s, &rep) == 1);
+    log = logEnd(logPath);
+    CHECK(rep.objectsAdded == 2 && rep.objectsPatched == 0 && s.nobjects == 4);
+    CHECK(s.objects[1].x == 7); /* the table's own objects stay as they were */
+    CHECK(s.objects[2].x == 300 && s.objects[2].y == 400 && s.objects[2].frame == 9 && s.objects[2].depth == 4 && s.objects[2].anim == 0 && s.objects[2].margin == 64 &&
+          s.objects[2].visible == 1 && s.objects[2].cycle == 0 && s.objects[2].sortY == 0);
+    CHECK(s.objects[3].x == 310 && s.objects[3].frame == 11 && s.objects[3].depth == 5 && s.objects[3].sortY == 420); /* "sorted" draws it at its y */
+    free(log);
+    sdStageFree(&s);
+    smUnload();
 }
 
 int main(void) {
@@ -1383,8 +1600,11 @@ int main(void) {
     testNamedTexts();
     testSpeakerText();
     testStageData();
+    testAbout();
+    testObjects();
     testEncounterNames();
     testCatches();
+    testBattleMusic();
     testSprites();
     {
         char cmd[1100];

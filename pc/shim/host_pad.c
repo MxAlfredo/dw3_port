@@ -79,6 +79,8 @@
 #include "engine/text.h"
 #include "battle/battle_mode.h"
 #include "port_log.h"
+#include "test_profile.h"
+#include "ext_state.h"
 #undef OVL_NAME
 #include "battle/report.h"
 #undef OVL_NAME /* each overlay header defines its own prefix; the next one redefines it */
@@ -586,6 +588,39 @@ static s32 padStarterSet(void) {
     return set;
 }
 
+/* Gives `partner` the Digimon `form` at `level` through the game's own paths (see padSeedPartner) and puts the form in battle slot 0. 0 when
+   the partner has no room for the form. The skills are given and learnt, mod techniques included. */
+static int padLevelForm(s32 partner, s32 form, s32 level) {
+    PartnerEntry entry;
+    s32 guard;
+
+    GAME.funcs.addPartnerEntry(partner, form);
+    if (GAME.funcs.getPartnerEntry(partner, form, &entry) < 0) {
+        return 0;
+    }
+    for (guard = 0; entry.level < level && guard < 200; guard++) {
+        STFGTREP_addDigimonExp(partner, form, 10);
+        GAME.funcs.getPartnerEntry(partner, form, &entry);
+    }
+    while (STFGTREP_addSkill(partner, form) != 0) {
+    }
+    while (STFGTREP_learnSkill(partner, form) != 0) {
+    }
+    return 1;
+}
+
+static int padLevelPartner(s32 partner, s32 form, s32 level) {
+    s16 slots[3];
+
+    if (!padLevelForm(partner, form, level)) {
+        return 0;
+    }
+    GAME.funcs.getPartnerSlots(partner, slots);
+    slots[0] = form;
+    GAME.funcs.setPartnerSlots(partner, slots);
+    return 1;
+}
+
 /* Seeds the `partner:` token once the party exists. The game's own paths do the work: addPartnerEntry gives the
    form, STFGTREP_addDigimonExp levels it (10 exp a level up to its expLevel, so the level-ups are the game's),
    and STFGTREP_addSkill / STFGTREP_learnSkill give and mark every skill whose level it reached, mod techs
@@ -593,9 +628,7 @@ static s32 padStarterSet(void) {
    Techniques screen and the lab read it. */
 static void padSeedPartner(void) {
     PartnerEntry entry;
-    s16 slots[3];
     s32 partner;
-    s32 guard;
     s32 skill;
     int i;
 
@@ -609,24 +642,12 @@ static void padSeedPartner(void) {
         padPartnerMember = -1;
         return;
     }
-    GAME.funcs.addPartnerEntry(partner, padPartnerForm);
-    if (GAME.funcs.getPartnerEntry(partner, padPartnerForm, &entry) < 0) {
+    if (!padLevelPartner(partner, padPartnerForm, padPartnerLevel)) {
         fprintf(stderr, "pad: partner %d could not take form %d (no room); the token is a no-op\n", (int)partner,
                 (int)padPartnerForm);
         padPartnerMember = -1;
         return;
     }
-    for (guard = 0; entry.level < padPartnerLevel && guard < 200; guard++) {
-        STFGTREP_addDigimonExp(partner, padPartnerForm, 10);
-        GAME.funcs.getPartnerEntry(partner, padPartnerForm, &entry);
-    }
-    while (STFGTREP_addSkill(partner, padPartnerForm) != 0) {
-    }
-    while (STFGTREP_learnSkill(partner, padPartnerForm) != 0) {
-    }
-    GAME.funcs.getPartnerSlots(partner, slots);
-    slots[0] = padPartnerForm;
-    GAME.funcs.setPartnerSlots(partner, slots);
     GAME.funcs.getPartnerEntry(partner, padPartnerForm, &entry);
     printf("pad: partner seeded: member %d partner %d form %d level %d skills", (int)padPartnerMember,
            (int)partner, (int)padPartnerForm, (int)entry.level);
@@ -950,6 +971,265 @@ static void padApplyFlags(void) {
     padExtraFlagCount = 0;
 }
 
+/* ---- the test profile (--test-profile, S13): the state a --start-stage run starts from ---- */
+
+/* Raises the partner's own level (PartnerStats.stats[STAT_LEVEL]) to `level` through the game's exp path, STFGTREP_addExp, which raises the stats
+   with each level. The level the special conditions count is this one (src/engine/game/events.c checkPartner op 5 sums
+   getPartnerStats(member)->stats[STAT_LEVEL]), not the per-form PartnerEntry.level padLevelPartner sets. The exp is given in the biggest chunks that
+   do not pass `level`: a chunk that does is undone (the stats are copied back) and a smaller one tried, down to 1 exp, which crosses at most one level. */
+static void padRaisePartnerLevel(s32 partner, s32 level) {
+    static const s32 chunks[] = {100000, 10000, 1000, 100, 10, 1};
+    PartnerStats *stats = GAME.funcs.getPartnerStats(partner);
+    int c, guard;
+
+    for (c = 0; c < (int)(sizeof chunks / sizeof chunks[0]); c++) {
+        for (guard = 0; guard < 2000 && stats->stats[STAT_LEVEL] < level; guard++) {
+            PartnerStats saved = *stats;
+
+            STFGTREP_addExp(partner, chunks[c]);
+            if (stats->stats[STAT_LEVEL] > level || stats->exp >= 999999) {
+                *stats = saved;
+                break;
+            }
+        }
+    }
+}
+
+/* The partner's value of an evolution entry's `stat`, read the way STFGTREP_learnDigimon reads it (growth.c: the pointer sums are the game's) */
+static int padEvolutionStat(int stat, void *ctx) {
+    PartnerStats *stats = (PartnerStats *)ctx;
+
+    if (stat < 7) {
+        return *(stats->stats + stat + 5);
+    }
+    return stat == 7 ? stats->stats[STAT_LEVEL] : *(stats->stats + stat + 4);
+}
+
+/* The digivolutions of the profile (tpPlanForms, test_profile.h): the partner, already at its profile level, gets the forms the game's
+   evolution list (original entries plus the ones mods add) would have unlocked by then, one STFGTREP_learnDigimon call per form, the game's own
+   path, after raising the forms that entry needs to the level it asks (never above the profile's). The most advanced form, the last one the rules
+   reach (the game's order: the first unlockable entry of the list, one at a time; when two forms are reached together the one later in the list
+   wins), becomes the current form (battle slot 0) at the profile level, with its skills. `target` >= 0 (an explicit "form") stops at that form
+   and the forms leading to it; a target the rules do not reach is left to the caller (0 returned). Returns 1 when the plan applied. The partner's first
+   form (its own row, no entry) is what it keeps when no entry unlocks. */
+static int padUnlockForms(s32 partner, s32 level, s32 target) {
+    enum { MAXPLAN = 128 };
+    static TpEvolution evo[PC_ENTRY_LIST(PARTNER_ENTRY_COUNT) * 4];
+    TpUnlocked plan[MAXPLAN];
+    u16 ids[PC_ENTRY_LIST(PARTNER_ENTRY_COUNT)];
+    Evolution *list = PC_EVOLUTION_LIST(partner, STFGTREP_evolutions[partner]);
+    int count = PC_EVOLUTION_COUNT(partner);
+    PartnerStats *stats = GAME.funcs.getPartnerStats(partner);
+    PartnerEntry entry;
+    s16 slots[3];
+    int i, k, n, held = (int)GAME.funcs.listPartnerEntries(partner, ids), last;
+
+    if (count > (int)(sizeof evo / sizeof evo[0]) || held > MAXPLAN / 2) {
+        return 0;
+    }
+    for (i = 0; i < held; i++) { /* a fresh partner holds nothing: its first form is not an entry until a battle teaches it */
+        GAME.funcs.getPartnerEntry(partner, ids[i], &entry);
+        plan[i].id = ids[i];
+        plan[i].level = entry.level;
+    }
+    for (i = 0; i < count; i++) {
+        evo[i].digimon = PC_DIGIMON(list[i].digimon - 1).id;
+        for (k = 0; k < 2; k++) {
+            evo[i].needDigimon[k] = list[i].needs[k].digimon != 0 ? PC_DIGIMON(list[i].needs[k].digimon - 1).id : 0;
+            evo[i].needLevel[k] = list[i].needs[k].level;
+        }
+        evo[i].stat = list[i].stat;
+        evo[i].value = list[i].value;
+    }
+    {
+        int first = PC_DIGIMON(PC_PARTNER_ROW(partner)).id, needed = 0, have = 0;
+
+        for (i = 0; i < held; i++) {
+            have |= plan[i].id == first;
+        }
+        for (i = 0; i < count; i++) { /* a mod's chain may ask for the first form (betamon-pack: Seadramon needs Betamon at 5) */
+            needed |= evo[i].needDigimon[0] == first || evo[i].needDigimon[1] == first;
+        }
+        if (needed && !have) { /* it becomes an entry only when a rule needs it; the game would not hold it until a battle gives it */
+            plan[held].id = first;
+            plan[held++].level = 1;
+        }
+    }
+    n = tpPlanForms(evo, count, held, level, padEvolutionStat, stats, target, plan, MAXPLAN);
+    if (target >= 0 && (n == held || plan[n - 1].id != target)) {
+        return 0;
+    }
+    for (i = held; i < n; i++) {
+        s32 got;
+
+        for (k = 0; k < 2; k++) {
+            if (plan[i].needId[k] != 0 && !padLevelForm(partner, plan[i].needId[k], plan[i].needLevel[k] < level ? plan[i].needLevel[k] : level)) {
+                plogLine("test-profile", "partner %d: form %d needs form %d, which it cannot hold; the forms stop here\n", (int)partner, plan[i].id,
+                         plan[i].needId[k]);
+                n = i;
+                break;
+            }
+        }
+        if (i >= n) {
+            break;
+        }
+        got = STFGTREP_learnDigimon(partner);
+        if (got != plan[i].id) {
+            plogLine("test-profile", "partner %d: the game unlocked form %d where the profile expected %d; the forms stop here\n", (int)partner,
+                     (int)got, plan[i].id);
+            n = got > 0 ? i + 1 : i;
+            break;
+        }
+    }
+    for (i = held; i < n; i++) { /* the levels the later entries asked of the earlier forms */
+        padLevelForm(partner, plan[i].id, plan[i].level < level ? plan[i].level : level);
+    }
+    if (n == held) { /* nothing unlocks by this level: the partner keeps its form */
+        return 1;
+    }
+    last = plan[n - 1].id;
+    padLevelForm(partner, last, level); /* the current form: at the profile's level, with its skills */
+    GAME.funcs.getPartnerSlots(partner, slots);
+    for (i = 0; i < 3 && slots[i] != last; i++) {
+    }
+    if (i < 3) { /* learnDigimon put it in a free slot: swap it with slot 0 */
+        slots[i] = slots[0];
+    }
+    slots[0] = last;
+    GAME.funcs.setPartnerSlots(partner, slots);
+    return 1;
+}
+
+static void padApplyTestProfile(void) {
+    const TestProfile *tp = tpActive();
+    s32 want[PARTY_SIZE];
+    s32 partner;
+    int i, j, n = 0;
+
+    if (tp == NULL) {
+        return;
+    }
+    if (tp->nParty > 0) {
+        for (i = 0; i < PARTY_SIZE; i++) {
+            want[i] = -1;
+        }
+        for (i = 0; i < tp->nParty; i++) {
+            for (j = 0; j < n && want[j] != tp->party[i].partner; j++) {
+            }
+            if (j < n) {
+                plogLine("test-profile", "party[%d] skipped: partner %d is already in the party\n", i, tp->party[i].partner);
+                continue;
+            }
+            want[n++] = tp->party[i].partner;
+        }
+        for (i = 0; i < PARTY_SIZE && n < PARTY_SIZE; i++) { /* the slots the profile leaves empty keep the party's other members */
+            partner = GAME.funcs.getPartyMember(i);
+            for (j = 0; partner >= 0 && j < n && want[j] != partner; j++) {
+            }
+            if (partner >= 0 && j == n) {
+                want[n++] = partner;
+            }
+        }
+        for (i = 0; i < PARTY_SIZE; i++) {
+            GAME.party[i] = want[i];
+            if (want[i] >= 0) {
+                PC_PARTNER(want[i]).unlocked = want[i] + 3;
+            }
+        }
+        for (i = 0; i < tp->nParty; i++) {
+            const TpMember *m = &tp->party[i];
+            PartnerStats *stats = GAME.funcs.getPartnerStats(m->partner);
+            s32 form = m->form;
+            s16 slots[3];
+
+            padRaisePartnerLevel(m->partner, m->level); /* first: the stat conditions of the digivolutions read the partner's stats */
+            if (m->forms == TP_FORMS_LATEST && padUnlockForms(m->partner, m->level, form)) {
+                form = -2; /* done: the plan holds the current form */
+            }
+            if (form == -1) {
+                GAME.funcs.getPartnerSlots(m->partner, slots);
+                form = slots[0];
+            }
+            if (form >= 3 && !padLevelPartner(m->partner, form, m->level)) {
+                plogLine("test-profile", "party[%d]: partner %d could not take form %d (no room); its level still applies\n", i,
+                         (int)m->partner, (int)form);
+            }
+            stats->stats[STAT_HP] = stats->stats[STAT_MAX_HP];
+            stats->stats[STAT_MP] = stats->stats[STAT_MAX_MP];
+        }
+    }
+    for (i = 0; i < tp->nItems; i++) {
+        PC_ITEM_COUNT(tp->items[i].id) = (s8)tp->items[i].count;
+    }
+    if (tp->money >= 0) {
+        GAME.money = tp->money > MONEY_MAX ? MONEY_MAX : tp->money;
+    }
+    if (tp->progress >= 0) {
+        GAME.progress = tp->progress;
+    }
+    for (i = 0; i < tp->nFlags; i++) {
+        FLAGS_00.applyAction(tp->flags[i], 1);
+    }
+    for (i = 0; i < tp->nVars; i++) {
+        if (pcExtVarSet(tp->vars[i].name, tp->vars[i].value) != 0) {
+            plogLine("test-profile", "modVars.%s could not be set (name too long or the store is full)\n", tp->vars[i].name);
+        }
+    }
+    /* what the game holds now, one line in the log and on stdout (a headless run checks it) */
+    {
+        char line[2048];
+        size_t at = 0;
+
+        at += (size_t)snprintf(line + at, sizeof line - at, "party");
+        for (i = 0; i < PARTY_SIZE; i++) {
+            partner = GAME.funcs.getPartyMember(i);
+            if (partner >= 0 && at < sizeof line) {
+                PartnerEntry entry;
+                s16 slots[3];
+                const char *name = pcPartnerName(partner);
+
+                GAME.funcs.getPartnerSlots(partner, slots);
+                if (GAME.funcs.getPartnerEntry(partner, slots[0], &entry) < 0) {
+                    entry.level = 0;
+                }
+                at += (size_t)snprintf(line + at, sizeof line - at, " [%s form %d level %d form-level %d",
+                                       name != NULL ? name : "?", (int)slots[0], (int)GAME.funcs.getPartnerStats(partner)->stats[STAT_LEVEL],
+                                       (int)entry.level);
+                {
+                    u16 ids[PC_ENTRY_LIST(PARTNER_ENTRY_COUNT)];
+                    int e, count = (int)GAME.funcs.listPartnerEntries(partner, ids);
+
+                    /* every form the partner holds with its level: "forms 12@20 14@40" */
+                    at += (size_t)snprintf(line + at, sizeof line - at, " forms");
+                    for (e = 0; e < count && at < sizeof line; e++) {
+                        PartnerEntry held;
+
+                        if (GAME.funcs.getPartnerEntry(partner, ids[e], &held) >= 0) {
+                            at += (size_t)snprintf(line + at, sizeof line - at, " %d@%d", (int)ids[e], (int)held.level);
+                        }
+                    }
+                    at += (size_t)snprintf(line + at, sizeof line - at, "]");
+                }
+            }
+        }
+        at += (size_t)snprintf(line + at, sizeof line - at, "; items");
+        for (i = 0; i < tp->nItems && at < sizeof line; i++) {
+            at += (size_t)snprintf(line + at, sizeof line - at, " %d=%d", tp->items[i].id, (int)PC_ITEM_COUNT(tp->items[i].id));
+        }
+        at += (size_t)snprintf(line + at, sizeof line - at, "; money %d; progress %d; flags", (int)GAME.money, (int)GAME.progress);
+        for (i = 0; i < tp->nFlags && at < sizeof line; i++) {
+            at += (size_t)snprintf(line + at, sizeof line - at, " 0x%04X=%d", tp->flags[i], (int)FLAGS_00.checkCondition((u16)tp->flags[i], 1));
+        }
+        at += (size_t)snprintf(line + at, sizeof line - at, "; modVars");
+        for (i = 0; i < tp->nVars && at < sizeof line; i++) {
+            at += (size_t)snprintf(line + at, sizeof line - at, " %s=%d", tp->vars[i].name, pcExtVarGet(tp->vars[i].name));
+        }
+        PLOG("test-profile", PLOG_MODS, "applied: %s\n", line);
+        printf("boot: test-profile: %s\n", line);
+    }
+    tpSetActive(NULL); /* once */
+}
+
 static void padWarpFire(int frame) {
     s32 mode = GAME.funcs.getMode();
     const PadWarpStage *warp = NULL;
@@ -993,6 +1273,7 @@ static void padWarpFire(int frame) {
        and the skipped opening movie is what reloads it in a real run */
     FONT.load();
     padBattleFireFrame = frame; /* a `battle@` press list rides the warp too */
+    padApplyTestProfile();
     GAME.funcs.requestMode(warp->mode, 0);
     printf("pad: warp fired: stage %d, mode 0x%X, progress %d, from mode 0x%X\n",
            (int)warp->stage, (int)warp->mode, (int)GAME.progress, (int)mode);
@@ -1125,6 +1406,7 @@ static void padModeFire(int frame) {
         padModeArg = 0;
     }
     padSeedPartner();
+    padApplyTestProfile();
     padBattleFireFrame = frame; /* the key schedule rides this fire too */
     GAME.funcs.requestMode(padModeValue, padModeArg);
     printf("pad: mode fired: mode 0x%X, modeArg %d, from mode 0x%X\n",

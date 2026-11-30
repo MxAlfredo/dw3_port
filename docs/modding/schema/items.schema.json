@@ -29,7 +29,7 @@
           "base": {
             "type": "string",
             "pattern": "^(dw3:item/[0-9]+|[A-Za-z0-9._-]+:[a-z0-9_-]+)$",
-            "description": "The record the entry starts from: dw3:item/<id> (1..402) or another content mod's <mod>:<key>."
+            "description": "The record the entry starts from: dw3:item/<id> (1..402) or another content mod's <mod>:<key>. The item takes its base's kind and type, so the Studio lists it in its base's group."
           },
           "name": {
             "type": "object",

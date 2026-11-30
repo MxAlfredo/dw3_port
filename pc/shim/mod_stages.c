@@ -11,7 +11,7 @@
 #include "mod_stages.h"
 #include "port_fs.h"
 #include "port_log.h"
-#include "stage_codes.h"
+#include "../core/stage_codes.h"
 
 /* sorted by key; the index is the mode's offset from MS_MODE_FIRST once sealed */
 static MsStage *sStages[MS_MODE_COUNT];
@@ -28,6 +28,8 @@ void msReset(void) {
     int i;
 
     for (i = 0; i < sCount; i++) {
+        free(sStages[i]->spawns);
+        free(sStages[i]->objects);
         free(sStages[i]);
         sStages[i] = NULL;
     }
@@ -198,6 +200,20 @@ int msSetFiles(MsStage *s, const uint8_t *layers, size_t layersLen, const uint8_
     }
     s->layerFile = layerFile;
     s->packFile = packFile;
+    return 0;
+}
+
+int msSetLayersOnly(MsStage *s, const uint8_t *layers, size_t layersLen) {
+    int layerFile;
+
+    if (s == NULL || layers == NULL || layersLen == 0) {
+        return -1;
+    }
+    layerFile = pfsAddVirtualFile(layers, layersLen);
+    if (layerFile < 0) {
+        return -1;
+    }
+    s->layerFile = layerFile;
     return 0;
 }
 

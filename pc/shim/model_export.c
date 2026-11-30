@@ -1767,10 +1767,13 @@ typedef struct Fighter {
     int id, enemy;
     uint32_t model, motions, effects;
     int distance, height;
+    int cameraCount; /* an enemy's FighterInfoEnemy.cameraCount (0x44), -1 for a partner */
+    int camPos[12][3], camRef[12][3], camProj[12], cams; /* the camera table: 12 rows for a partner, 3 for an enemy */
 } Fighter;
 
 static int findFighter(Ex *x, Sp d, int fid, Fighter *f) {
     size_t ents = rd32(x, d, 4), partners = rd32(x, d, 8), enemies = rd32(x, d, 12), o = ents;
+    int c, a;
     for (;;) {
         int id = rd16(x, d, o);
         unsigned idx = rd8(x, d, o + 2), kind = rd8(x, d, o + 3);
@@ -1784,6 +1787,15 @@ static int findFighter(Ex *x, Sp d, int fid, Fighter *f) {
             f->effects = rd32(x, d, p + 8);
             f->distance = rd16(x, d, p + 0x10);
             f->height = rd16(x, d, p + 0x18);
+            f->cams = f->enemy ? 3 : 12;
+            f->cameraCount = f->enemy ? rd16(x, d, p + 0x44) : -1;
+            for (c = 0; c < f->cams; c++) {
+                for (a = 0; a < 3; a++) {
+                    f->camPos[c][a] = rd16(x, d, p + 0x1A + (size_t)c * 6 + (size_t)a * 2);
+                    f->camRef[c][a] = rd16(x, d, p + 0x1A + (size_t)f->cams * 6 + (size_t)c * 6 + (size_t)a * 2);
+                }
+                f->camProj[c] = rd16(x, d, p + 0x1A + (size_t)f->cams * 12 + (size_t)c * 2);
+            }
             return 1;
         }
         o += 4;
@@ -1818,6 +1830,7 @@ void modelExportFree(ModelExportOut *o) {
     free(o->bin);
     free(o->png);
     free(o->json);
+    free(o->cameras);
     memset(o, 0, sizeof *o);
 }
 
@@ -1829,9 +1842,22 @@ static void detach(Ex *x, Buf *b, uint8_t **out, size_t *len) {
     *len = b->n;
 }
 
+/* cameras.json: the fighter's camera table as FighterInfo / FighterInfoEnemy keep it (raw values; docs/formats.md 5b says which row the battle uses and how the
+   game turns a row into a view). The model viewer of the Studio reads it; nothing else does. */
+static void buildCameras(Ex *x, const Fighter *f, Buf *b) {
+    int c;
+    bpf(x, b, "{\n  \"format\": \"model-cameras-v1\",\n  \"side\": \"%s\",\n  \"distance\": %d,\n  \"height\": %d,\n", f->enemy ? "enemy" : "partner", f->distance, f->height);
+    if (f->enemy) bpf(x, b, "  \"cameraCount\": %d,\n", f->cameraCount);
+    bs(x, b, "  \"cameras\": [\n");
+    for (c = 0; c < f->cams; c++)
+        bpf(x, b, "    {\"pos\": [%d, %d, %d], \"ref\": [%d, %d, %d], \"proj\": %d}%s\n", f->camPos[c][0], f->camPos[c][1], f->camPos[c][2], f->camRef[c][0], f->camRef[c][1],
+            f->camRef[c][2], f->camProj[c], c + 1 < f->cams ? "," : "");
+    bs(x, b, "  ]\n}\n");
+}
+
 int modelExportBuild(const ModelExportIo *io, int fighterId, double us, ModelExportOut *out, char *err, size_t errCap) {
     Ex x;
-    Buf json, png, mj;
+    Buf json, png, mj, cj;
     Gb g;
     char name[32];
 
@@ -1883,6 +1909,9 @@ int modelExportBuild(const ModelExportIo *io, int fighterId, double us, ModelExp
         detach(&x, &g.bin, &out->bin, &out->binLen);
         detach(&x, &png, &out->png, &out->pngLen);
         detach(&x, &mj, &out->json, &out->jsonLen);
+        binit(&x, &cj);
+        buildCameras(&x, &f, &cj);
+        detach(&x, &cj, &out->cameras, &out->camerasLen);
         out->bones = model.nb;
         out->anims = nAnims;
         out->tris = nTris;
@@ -1925,12 +1954,12 @@ static void writeGenerated(const char *rel, const void *want, size_t len) {
     expPut(&sink, rel, want, len);
 }
 
-static const char *const kModelFiles[4] = {"model.gltf", "model.bin", "model.png", "model.json"};
+static const char *const kModelFiles[5] = {"model.gltf", "model.bin", "model.png", "model.json", "cameras.json"};
 
 /* the manifest header's `exporter` holds, under "<id>", the version that wrote the fighter's files (a manifest without it: old, rebuild) */
 static void versionKey(int id, char *rel, size_t cap) { fighterKey(id, rel, cap); }
 
-/* written by this version and all four files there: nothing to build. An edited file still counts as present */
+/* written by this version and all five files there (a folder an older export wrote has no cameras.json: it is built again, once): nothing to build. An edited file still counts as present */
 static int upToDate(int id) {
     char rel[96], path[1300];
     int i;
@@ -1938,7 +1967,7 @@ static int upToDate(int id) {
     manifestLoad();
     versionKey(id, rel, sizeof rel);
     if (!expManIsCurrent(&sMan, rel, MODEL_EXPORT_VERSION)) return 0;
-    for (i = 0; i < 4; i++) {
+    for (i = 0; i < 5; i++) {
         snprintf(path, sizeof path, "%s/digimon/%s/model/%s", sDataDir, rel, kModelFiles[i]);
         if (!expFileExists(path)) return 0;
     }
@@ -1950,8 +1979,8 @@ static int exportOneIo(const ModelExportIo *io, int id, int force) {
     ModelExportOut o;
     char err[256], rel[96], ident[48];
     int i;
-    const uint8_t *data[4];
-    size_t len[4];
+    const uint8_t *data[5];
+    size_t len[5];
 
     if (!force && sDataDir[0] && upToDate(id)) return EXP_JOB_SKIPPED;
     if (modelExportBuild(io, id, MODEL_EXPORT_UNIT_SCALE, &o, err, sizeof err) != 0) {
@@ -1963,7 +1992,8 @@ static int exportOneIo(const ModelExportIo *io, int id, int force) {
     data[1] = o.bin; len[1] = o.binLen;
     data[2] = o.png; len[2] = o.pngLen;
     data[3] = o.json; len[3] = o.jsonLen;
-    for (i = 0; i < 4; i++) {
+    data[4] = o.cameras; len[4] = o.camerasLen;
+    for (i = 0; i < 5; i++) {
         snprintf(rel, sizeof rel, "d%03d/model/%s", id, kModelFiles[i]);
         writeGenerated(rel, data[i], len[i]);
     }

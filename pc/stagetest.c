@@ -13,8 +13,8 @@
 
 #include "shim/image_data.h"
 #include "shim/mods.h"
-#include "shim/png_read.h"
-#include "shim/png_write.h"
+#include "core/png_read.h"
+#include "core/png_write.h"
 #include "shim/stage_export.h"
 #include "shim/stage_mod.h"
 #include "shim/text_data.h"

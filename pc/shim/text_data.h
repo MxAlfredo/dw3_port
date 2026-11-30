@@ -140,6 +140,11 @@ int tdBuild(const uint8_t *base, size_t baseLen, const char *json, size_t jsonLe
 int tdBuildFile(const char *fileBase, const char *label, const uint8_t *base, size_t baseLen, const char *json,
                 size_t jsonLen, int requireFull, uint8_t **out, size_t *outLen, char *err, size_t errSize);
 
+/* A mod's text file may list only the entries it changes when its "format" is "overlay-v1" (the format of the es-419 overlay files); any other format
+   (text-v1 and the like) is a whole file and must list every entry (tdBuild requireFull). 1 when `json` is an overlay-v1 document, 0 otherwise (also when
+   it cannot be read: the build then reports the error). */
+int tdJsonIsOverlay(const char *json, size_t len);
+
 /* The budgets of localization/layout.json. `metrics` NULL: the game's own glyph tables. Returns 0, or
    -1 (the reflow stays off: bad layout, no metrics). tdStart calls it with the file next to the overlay
    folder; DW3_TEXT_REFLOW=0 keeps it off. */

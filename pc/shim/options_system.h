@@ -59,17 +59,17 @@ void optionsSystemSetArgs(int argc, char **argv);
 void optionsSystemRestartAtExit(void);
 /* Registers the restart's atexit handler: call before PsyCross starts so it runs last */
 void optionsSystemRegisterExit(void);
-/* The "Prepare modding files" row (modding-ux U4): the heavy exporters behind one row. The steps are the exporter types of shim/exp_types.h
-   that have an on-demand job (models, videos, audio, stages today), registered before optionsSystemInit; the row exists only when there
-   is at least one, so the tab builds without the exporters (inputtest). */
-/* Starts the job of the row: the exporter types one after the other, in table order, each skipping what is up to date. 1 started, 0 when
+/* The modding export job (modding-ux U4): the heavy exporters in one job. The steps are the exporter types of shim/exp_types.h that have an
+   on-demand job (models, videos, audio, stages today), registered before optionsSystemInit. The System tab has no row for it any more: the Studio's
+   first-open panel runs `boot <disc> --export-all`, which drives it. */
+/* Starts the job: the exporter types one after the other, in table order, each skipping what is up to date. 1 started, 0 when
    no exporter is registered or the job is already running. The step that runs shows as "Videos 3/14", the end as "Done" or "Done, 2 failed" */
 int optionsSystemPrepStart(void);
 int optionsSystemPrepActive(void);
 /* Items that failed in the last job */
 int optionsSystemPrepFailed(void);
 const char *optionsSystemPrepStatus(void);
-/* The command line's --export-all (no window): runs the job of the row to its end, printing "export-all: <status>" lines to stdout
+/* The command line's --export-all (no window): runs the job to its end, printing "export-all: <status>" lines to stdout
    (a new step at once, the counts of a step twice a second). 0 when everything went through, 1 when any item failed or no exporter exists */
 int optionsSystemExportAllRun(void);
 /* Once per frame (controlsScreenFrame): the exporters' slices and the job's next step */

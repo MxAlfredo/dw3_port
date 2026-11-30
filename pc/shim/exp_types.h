@@ -1,5 +1,5 @@
 /* The one table of exporter types (B3). boot.c lists every exporter once, as an ExpType row; this module is the only place that walks the
-   list: the boot-time settings.ini keys (export_models = all ...), the "Prepare modding files" row of the System tab (and --export-all),
+   list: the boot-time settings.ini keys (export_models = all ...), the Studio's export of the game's data (--export-all),
    the atexit shutdown. Adding an exporter is one row in the table, plus its own module; nothing else names it.
    No SDL and no game: the rows' functions are the exporters' own. */
 #ifndef EXP_TYPES_H
@@ -30,7 +30,7 @@ typedef struct ExpType {
 void expTypesSet(const ExpType *types, int count);
 int expTypeCount(void);
 const ExpType *expTypeAt(int i);
-/* The type has an on-demand job (a step of the "Prepare modding files" row) */
+/* The type has an on-demand job (a step of the modding export job) */
 int expTypeIsJob(const ExpType *t);
 /* How many types have one: the row exists only when this is above 0 */
 int expTypesJobCount(void);
@@ -39,5 +39,11 @@ int expTypesJobCount(void);
 void expTypesSetup(const char *dataDir);
 /* Runs the types whose settings.ini line is present (or that have a default), in table order, then their `after` hooks. No data folder: nothing. */
 void expTypesRunSettings(const char *dataDir);
+
+
+/* `boot <disc> --export-all`: with progress enabled every step (the stage data, each exporter that runs at start, each on-demand job) prints one
+   stdout line "export: <n>/<total> <label>" as it begins; the Studio's first-open panel reads them. Enable it before the first step. */
+void expProgressEnable(void);
+void expProgressStep(const char *label);
 
 #endif

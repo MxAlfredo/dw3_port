@@ -21,7 +21,7 @@
 #include "stage_data.h"
 
 #define SM_FORMAT "stage-patch-v1"
-#define SM_NEW_FORMAT "stage-new-v1" /* a stage a mod adds (new-stages T5): mods/<mod>/stages/<name>/stage.json, shim/stage_new.h */
+#define SM_NEW_FORMAT "stage-v2" /* a stage a mod adds (new-stages T5, ADR-018): mods/<mod>/stages/<name>/stage.json, shim/stage_new.h */
 
 /* A sprite a mod brings (S9): what the host built from mods/<mod>/sprites/<name>/ */
 typedef struct SmSprite {
@@ -30,10 +30,10 @@ typedef struct SmSprite {
     int w, h;   /* the largest frame it plays, in pixels: the VRAM slot it needs */
 } SmSprite;
 
-/* What a stage-new-v1 file defines, for the checks that tie its map to its sections (stage_new.c: a trigger cell names a slot of the table, an area cell a battle area) */
+/* What a stage-v2 file defines, for the checks that tie its map to its sections (stage_new.c: a trigger cell names a slot of the table, an area cell a battle area) */
 typedef struct SmNewInfo {
-    int slots;       /* the slots its "slots.add" gives, in order: the indices a trigger cell may name */
-    int battleAreas; /* the areas its "battles.add" gives, 1..n: the values an area cell may hold */
+    int slots;       /* the slots its "slots" list gives, in order: the indices a trigger cell may name */
+    int battleAreas; /* the areas its "battles" list gives, 1..n: the values an area cell may hold */
 } SmNewInfo;
 
 typedef struct SmHost {
@@ -61,7 +61,7 @@ typedef struct SmHost {
        (NULL when it is not one). NULL stageByName: only numbers are accepted. The number answers stageExists and stageMode like the build's own. */
     int (*stageByName)(const char *name);
     const char *(*stageName)(int number);
-    /* mod stages (new-stages T5): called by smLoad for each stage-new-v1 file that parsed, with what it defines. A nonzero return (with the reason in why) refuses the
+    /* mod stages (new-stages T5): called by smLoad for each stage-v2 file that parsed, with what it defines. A nonzero return (with the reason in why) refuses the
        stage whole. stageRefused is then told the key, so the name stops resolving (stageByName answers -1) and the files that named it are read again. Both NULL: no checks. */
     int (*newCheck)(const char *key, const SmNewInfo *info, char *why, size_t whySize);
     void (*stageRefused)(const char *key);
@@ -78,14 +78,16 @@ typedef struct SmReport {
     int slotsPatched, slotsAdded, slotsRemoved;       /* S8 */
     int eventsPatched, eventsAdded;                   /* S8 */
     int battlesPatched, areasAdded;                   /* S10 */
+    int objectsPatched;                                /* ADR-019: map objects moved or changed by "objects"."patch" */
+    int objectsAdded;                                  /* S8 (W20): static map objects added by "objects"."add" */
     int fishingSet, spotsAdded, prizesSet;            /* T9: gauge slots with results (and the default's cells), hidden spots added, prize lists set */
 } SmReport;
 
 /* Reads mods/<mod>/stages/s<nnn>/stage.json of every active mod (modsCount/modsDirOf, in order). A file that is not valid is refused whole, with
    "[stages] <path> rejected: <reason>" on the log. Forgets what an earlier call loaded. Returns the number of files kept. */
 int smLoad(const SmHost *host);
-/* mods/<mod>/stages/<name>/stage.json (stage-new-v1) of every active mod whose "<mod>:<name>" the host's stageByName knows (nsScan registered it before): the
-   sections actors, slots, events and battles (only "add") are read by the same parser as a stage patch, as the patch of the stage's own number. The file counts in
+/* mods/<mod>/stages/<name>/stage.json (stage-v2) of every active mod whose "<mod>:<name>" the host's stageByName knows (nsScan registered it before): the
+   sections actors, slots, events and battles (plain lists with an "id") are read by the same item parsers as a stage patch's "add", as the patch of the stage's own number. The file counts in
    smPatchCount. A file that is not valid is refused whole ("[stages] <path> rejected: <reason>"). */
 void smUnload(void); /* forgets the patches and the table of mod ops */
 int smPatchCount(void);      /* files kept */
@@ -159,10 +161,10 @@ int pcAskTake(void);
 void pcAskAnswered(int answer);
 int pcAskDone(void);
 
-/* A request to change what the field is doing (the warp, start-battle and run-event actions): the runner posts it, the field's own running frame takes it and
+/* A request to change what the field is doing (the warp, start-battle, run-event and refresh-actors actions): the runner posts it, the field's own running frame takes it and
    asks the game for it (FIELDSTG_leaveField, FIELDSTG_startBattle, FIELDSTG_startEvent), so a talk's actions never change the stage from inside the talk.
-   One request is kept (a later one replaces it). */
-enum { SM_REQ_LEAVE = 0, SM_REQ_BATTLE = 1, SM_REQ_EVENT = 2 };
+   One request is kept (a later one replaces it); a refresh-actors request is kept apart and taken first. */
+enum { SM_REQ_LEAVE = 0, SM_REQ_BATTLE = 1, SM_REQ_EVENT = 2, SM_REQ_REFRESH = 3 };
 typedef struct {
     int kind;
     int mode;   /* leave: the game mode to leave for; battle: the encounter; event: the event id */

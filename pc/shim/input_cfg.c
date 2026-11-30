@@ -324,6 +324,28 @@ static void outPrintf(Out *o, const char *fmt, const char *a, const char *b) {
     o->len += n;
 }
 
+/* The [mods] section as the settings file holds it, with its comments (heap, the caller frees; NULL when memory ran out) */
+static char *modsBlock(void) {
+    static const char head[] = "\n; Mods (folders in the mods/ folder next to this file). The Mods tab of the options menu writes these lines;\n"
+                               "; changes apply the next time the game starts.\n[mods]\n";
+    static const char orderNote[] = "; order: only the mods listed here are on, the last one wins. Without this line every mod is on, in alphabetical order.\norder = ";
+    static const char disabledNote[] = "; disabled: mods turned off, even when listed in order. Mods not listed here are on.\ndisabled = ";
+    size_t cap = sizeof head + sizeof orderNote + sizeof disabledNote + strlen(modsOrderStr()) + strlen(modsDisabledStr()) + 8, n = 0;
+    char *out = (char *)malloc(cap);
+
+    if (out == NULL) {
+        return NULL;
+    }
+    n += (size_t)snprintf(out + n, cap - n, "%s", head);
+    if (modsOrderStr()[0] != '\0') {
+        n += (size_t)snprintf(out + n, cap - n, "%s%s\n", orderNote, modsOrderStr());
+    }
+    if (modsDisabledStr()[0] != '\0') {
+        n += (size_t)snprintf(out + n, cap - n, "%s%s\n", disabledNote, modsDisabledStr());
+    }
+    return out;
+}
+
 int inputCfgFormat(const InputCfg *cfg, char *buf, int cap) {
     Out o;
     InputCfg c = *cfg;
@@ -387,15 +409,13 @@ int inputCfgFormat(const InputCfg *cfg, char *buf, int cap) {
                   "channels = %s%s\n", logChannelsFile, "");
     }
     if ((modsOrderStr()[0] != '\0' || modsDisabledStr()[0] != '\0') && !o.overflow) {
-        outPrintf(&o, "\n; Mods (folders in the mods/ folder next to this file). The Mods tab of the options menu writes these lines;\n"
-                  "; changes apply the next time the game starts.\n[mods]\n", "", "");
-        if (modsOrderStr()[0] != '\0') {
-            outPrintf(&o, "; order: only the mods listed here are on, the last one wins. Without this line every mod is on, in alphabetical order.\n"
-                      "order = %s%s\n", modsOrderStr(), "");
-        }
-        if (modsDisabledStr()[0] != '\0') {
-            outPrintf(&o, "; disabled: mods turned off, even when listed in order. Mods not listed here are on.\n"
-                      "disabled = %s%s\n", modsDisabledStr(), "");
+        char *block = modsBlock();
+
+        if (block == NULL) {
+            o.overflow = 1;
+        } else {
+            outPrintf(&o, "%s%s", block, "");
+            free(block);
         }
     }
     {
@@ -806,6 +826,147 @@ int inputCfgSetMods(const char *order, const char *disabled) {
     free(oldD);
     inputCfgRequestSave();
     return 0;
+}
+
+/* The Studio writes the settings file by section: only the section named `header` ("[mods]") is replaced by `block` (its full text, header
+   included; NULL removes the section), everything else in the file (controls, video, the other sections) stays as it is, because the Studio
+   has not loaded those rows and a full save would reset them. 0 ok, -1 on failure. */
+static int saveSection(const char *header, const char *block) {
+    char path[1024], tmp[1100], *text = NULL, *out = NULL;
+    size_t size = 0, cut0, cut1, n, headerLen = strlen(header);
+    FILE *f;
+    int rc = -1;
+
+    if (!inputCfgResolvePath(path, sizeof path) || snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp) {
+        return -1;
+    }
+    f = fopen(path, "rb");
+    if (f != NULL) {
+        long len;
+
+        fseek(f, 0, SEEK_END);
+        len = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (len < 0 || len > SETTINGS_FILE_MAX || (text = (char *)malloc((size_t)len + 1)) == NULL) {
+            fclose(f);
+            return -1;
+        }
+        size = fread(text, 1, (size_t)len, f);
+        text[size] = '\0';
+        fclose(f);
+    } else {
+        text = strdup("");
+        if (text == NULL) {
+            return -1;
+        }
+    }
+    /* the old section: from its header (and the comment lines right above it) to the next section header or the end */
+    cut0 = cut1 = size;
+    {
+        char *p = text;
+
+        while (p != NULL && *p != '\0') {
+            char *eol = strchr(p, '\n');
+
+            if (strncmp(p, header, headerLen) == 0) {
+                char *q = eol != NULL ? eol + 1 : p + strlen(p);
+
+                cut0 = (size_t)(p - text);
+                while (cut0 > 0) { /* the comment lines (and one blank line) above the header belong to the section */
+                    size_t ls = cut0 - 1;
+
+                    while (ls > 0 && text[ls - 1] != '\n') {
+                        ls--;
+                    }
+                    if (text[ls] == ';' || text[ls] == '\n') {
+                        cut0 = ls;
+                        if (text[ls] == '\n') {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                while (*q != '\0' && *q != '[') {
+                    char *qe = strchr(q, '\n');
+
+                    q = qe != NULL ? qe + 1 : q + strlen(q);
+                }
+                cut1 = (size_t)(q - text);
+                break;
+            }
+            p = eol != NULL ? eol + 1 : NULL;
+        }
+    }
+    out = (char *)malloc(size + (block != NULL ? strlen(block) : 0) + 4);
+    if (out != NULL) {
+        n = 0;
+        memcpy(out, text, cut0);
+        n = cut0;
+        memcpy(out + n, text + cut1, size - cut1);
+        n += size - cut1;
+        if (cut0 == size && n > 0 && out[n - 1] != '\n') {
+            out[n++] = '\n';
+        }
+        if (block != NULL) {
+            n += (size_t)sprintf(out + n, "%s", block);
+        }
+        f = fopen(tmp, "wb");
+        if (f != NULL) {
+            int ok = fwrite(out, 1, n, f) == n;
+
+            ok = fclose(f) == 0 && ok;
+            if (ok) {
+                if (rename(tmp, path) != 0) {
+#ifdef _WIN32
+                    remove(path);
+                    ok = rename(tmp, path) == 0;
+#else
+                    ok = 0;
+#endif
+                }
+            }
+            if (!ok) {
+                remove(tmp);
+            } else {
+                rc = 0;
+            }
+        }
+    }
+    free(text);
+    free(out);
+    return rc;
+}
+
+/* Studio: the same choice, written to the settings file now. Only the [mods] section of the file changes. */
+int inputCfgSaveMods(const char *order, const char *disabled) {
+    int want = (order != NULL && order[0] != '\0') || (disabled != NULL && disabled[0] != '\0');
+    char *block = NULL;
+    int rc;
+
+    if (inputCfgSetMods(order, disabled) != 0) {
+        return -1;
+    }
+    if (want) {
+        block = modsBlock();
+        if (block == NULL) {
+            return -1;
+        }
+    }
+    rc = saveSection("[mods]", block);
+    free(block);
+    return rc;
+}
+
+/* Studio: remembers the disc image the way the game does ([disc] path) and writes only that section of the settings file now. */
+int inputCfgSaveDisc(const char *path) {
+    char block[1200];
+
+    if (path == NULL || path[0] == '\0' || snprintf(block, sizeof block, "\n; The disc image the game starts from (set by the first-run file picker).\n[disc]\npath = %s\n", path) >= (int)sizeof block) {
+        return -1;
+    }
+    inputCfgRememberDisc(path);
+    return saveSection("[disc]", block);
 }
 
 /* One [data] export_* line of the settings file ("" or absent -> 0): which items the exporter writes at start */

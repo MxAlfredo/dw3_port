@@ -28,7 +28,7 @@
 #include "content.h"
 #include "mods.h"
 #include "model_bake.h"
-#include "png_read.h"
+#include "../core/png_read.h"
 #include "port_fs.h"
 #include "port_log.h"
 #include "port_paths.h"
@@ -3852,6 +3852,10 @@ int modelsFile(const char *name) {
     }
     modelBakedFree(&baked);
     return file;
+}
+
+int modelsBakeSource(const char *dir, ModelLogFn log, void *ud, ModelBaked *out, char *err, size_t errCap) {
+    return modelBakeFrom(dir, "model.json", log, ud, NULL, &sOriginals, out, err, errCap);
 }
 
 int modelsSlots(const char *name, uint64_t *mask) {

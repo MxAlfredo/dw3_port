@@ -110,6 +110,19 @@ int audioModTrackActive(int handle);                /* 0 once it stopped or play
 /* Feeds every track's output and finds the ends; the vsync hook calls it */
 void audioModPump(void);
 
+/* What the loader makes of one WAV file, without a mod layer (the Studio checks a file before it copies it into a mod): a sample (isSong 0) is read, mixed down to mono at
+   44100 Hz, given its loop and encoded exactly as audioModVagReplacement does; a song (isSong 1) has its header read as audioModTrackStart does. 1 and *out filled, or 0 with
+   the loader's reason in why (the text of its "rejected:" line). */
+typedef struct AudioModWavCheck {
+    int channels, rate;
+    unsigned long frames;
+    int hasLoop;
+    unsigned long loopStart, loopEnd; /* frames of the file, the end being the last frame of the loop */
+    double seconds;
+    unsigned long adpcmBytes;         /* a sample: the size of its ADPCM */
+} AudioModWavCheck;
+int audioModCheckWav(const char *path, int isSong, AudioModWavCheck *out, char *why, size_t cap);
+
 /* --validate-mod (U5): every audio file of one mod through the loaders above, with a sink that plays nothing. Refusals are logged as
    always (`[audio] <mod>: <file> rejected: <why>`); files the port never reads are logged as ignored. Returns how many files were
    checked. Leaves the module as it found it (the mod list, the sink). */

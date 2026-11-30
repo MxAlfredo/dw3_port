@@ -78,6 +78,7 @@ void sdStageFree(SdStage *s) {
     }
     free(s->events);
     free(s->images);
+    free(s->objects);
     free(s->extra);
     for (i = 0; i < s->nfunctions; i++) free(s->functions[i]);
     free(s->functions);
@@ -244,7 +245,16 @@ char *sdStageToJson(const StageCodeEnv *env, const SdStage *s) {
     scPrintf(&B, "  \"mapFile\": %d, \"sheetEntry\": %d, \"imageEntry\": %d, \"imageFile\": %d,\n", s->mapFile, s->sheetEntry, s->imageEntry, s->imageFile);
     scPrintf(&B, "  \"soundBank\": %d, \"music\": %d,\n", s->soundBank, s->music);
     scPrintf(&B, "  \"start\": {\"x\": %d, \"y\": %d, \"dir\": %d},\n", s->startX, s->startY, s->startDir);
-    scPrintf(&B, "  \"spriteColor\": [%d, %d, %d, %d],\n  \"objects\": %d,\n", s->spriteColor[0], s->spriteColor[1], s->spriteColor[2], s->spriteColor[3], s->nobjects);
+    scPrintf(&B, "  \"spriteColor\": [%d, %d, %d, %d],\n  \"objects\": [", s->spriteColor[0], s->spriteColor[1], s->spriteColor[2], s->spriteColor[3]);
+    for (i = 0; i < s->nobjects; i++) {
+        const SdObject *o = &s->objects[i];
+
+        scPrintf(&B, "%s\n    {\"id\": \"obj-%d\"%s, \"x\": %d, \"y\": %d, \"frame\": %d, \"depth\": %d, \"anim\": %d, \"margin\": %d, \"clutRow\": %d, \"visible\": %d, "
+                      "\"cycle\": %d, \"cycleFirst\": %d, \"cycleLast\": %d, \"cycleDelay\": %d, \"sortY\": %d}",
+                 i ? "," : "", i, o->anim == SD_OBJECT_HIDDEN_SPOT ? ", \"kind\": \"hidden-spot\"" : "", o->x, o->y, o->frame, o->depth, o->anim, o->margin, o->clutRow,
+                 o->visible, o->cycle, o->cycleFirst, o->cycleLast, o->cycleDelay, o->sortY);
+    }
+    scPrintf(&B, "%s],\n", s->nobjects ? "\n  " : "");
     scPrintf(&B, "  \"images\": [");
     for (i = 0; i < s->nimages; i++) {
         const SdImage *m = &s->images[i];
@@ -451,7 +461,30 @@ int sdStageFromJson(const StageCodeEnv *env, const char *text, size_t len, SdSta
     INT(&root, "imageFile", -0x7FFFFFFF, 0x7FFFFFFF, 0, out->imageFile, "stage");
     INT(&root, "soundBank", -0x7FFFFFFF, 0x7FFFFFFF, 0, out->soundBank, "stage");
     INT(&root, "music", -0x7FFFFFFF, 0x7FFFFFFF, 0, out->music, "stage");
-    INT(&root, "objects", 0, 0xFFFFFF, 0, out->nobjects, "stage");
+    if ((j = extJsonGet(&root, "objects")) && j->t == 4 && j->n > 0) {
+        out->objects = (SdObject *)calloc((size_t)j->n, sizeof *out->objects);
+        if (!out->objects) goto bad;
+        out->nobjects = j->n;
+        for (i = 0; i < j->n; i++) {
+            SdObject *m = &out->objects[i];
+            const ExtJson *o = &j->v[i];
+
+            snprintf(where, sizeof where, "object %d", i);
+            INT(o, "x", -32768, 32767, 0, m->x, where);
+            INT(o, "y", -32768, 32767, 0, m->y, where);
+            INT(o, "frame", 0, 255, 0, m->frame, where);
+            INT(o, "depth", 0, 255, 0, m->depth, where);
+            INT(o, "anim", 0, 255, 0, m->anim, where);
+            INT(o, "margin", 0, 255, 0, m->margin, where);
+            INT(o, "clutRow", 0, 255, 0, m->clutRow, where);
+            INT(o, "visible", 0, 255, 0, m->visible, where);
+            INT(o, "cycle", 0, 255, 0, m->cycle, where);
+            INT(o, "cycleFirst", 0, 255, 0, m->cycleFirst, where);
+            INT(o, "cycleLast", 0, 255, 0, m->cycleLast, where);
+            INT(o, "cycleDelay", 0, 255, 0, m->cycleDelay, where);
+            INT(o, "sortY", -32768, 32767, 0, m->sortY, where);
+        }
+    }
     if ((j = extJsonGet(&root, "start")) && j->t == 2) {
         INT(j, "x", -0x7FFFFFFF, 0x7FFFFFFF, 0, out->startX, "start");
         INT(j, "y", -0x7FFFFFFF, 0x7FFFFFFF, 0, out->startY, "start");
@@ -652,6 +685,7 @@ int sdStageEqual(const SdStage *a, const SdStage *b) {
     for (i = 0; i < a->nmodes; i++) {
         if (a->modes[i] != b->modes[i]) return 0;
     }
+    if (a->nobjects > 0 && memcmp(a->objects, b->objects, (size_t)a->nobjects * sizeof *a->objects)) return 0;
     if (memcmp(a->spriteColor, b->spriteColor, sizeof a->spriteColor)) return 0;
     if (a->nimages && memcmp(a->images, b->images, (size_t)a->nimages * sizeof *a->images)) return 0;
     for (i = 0; i < a->nactors; i++) {
@@ -764,19 +798,19 @@ int sdExportUpToDate(const int *numbers, int count) {
 }
 
 /* One file under the manifest rule of ADR-005: an unedited copy is replaced, an edited one stays and the new version goes beside it as <file>.new */
-int sdExportPut(int number, const char *text, SdExportStats *st) {
-    char rel[32], dir[1100], path[1250], np[1300], hex[17], curHex[17] = "";
+int sdExportPutFile(int number, const char *name, const void *bytes, size_t len, SdExportStats *st) {
+    char rel[64], dir[1100], path[1250], np[1300], hex[17], curHex[17] = "";
     uint8_t *cur = NULL;
-    size_t curLen = 0, len = strlen(text);
+    size_t curLen = 0;
     int exists = 0;
     const char *man;
 
     if (!sManLoaded) return -1;
-    snprintf(rel, sizeof rel, "s%03d/stage.json", number);
+    snprintf(rel, sizeof rel, "s%03d/%s", number, name);
     man = tdManifestFind(&sMan, rel);
     snprintf(dir, sizeof dir, "%s/stages/s%03d", sDataDir, number); /* the stage's own folder */
-    snprintf(path, sizeof path, "%s/stage.json", dir);
-    tdHashHex(tdHash(text, len), hex);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    tdHashHex(tdHash(bytes, len), hex);
     if (tdReadFile(path, &cur, &curLen) == 0) {
         exists = 1;
         tdHashHex(tdHash(cur, curLen), curHex);
@@ -789,7 +823,7 @@ int sdExportPut(int number, const char *text, SdExportStats *st) {
     }
     if (exists && tdFileState(1, man, curHex) == TD_FILE_EDITED) {
         snprintf(np, sizeof np, "%s.new", path);
-        if (tdMakeDirs(dir) || tdWriteFileAtomic(np, text, len)) {
+        if (tdMakeDirs(dir) || tdWriteFileAtomic(np, bytes, len)) {
             plogLine("stages", "cannot write %s\n", np);
             st->failed++;
             return -1;
@@ -798,7 +832,7 @@ int sdExportPut(int number, const char *text, SdExportStats *st) {
         plogLine("stages", "%s was edited, kept; the new version is %s.new\n", rel, rel);
         return 0;
     }
-    if (tdMakeDirs(dir) || tdWriteFileAtomic(path, text, len)) {
+    if (tdMakeDirs(dir) || tdWriteFileAtomic(path, bytes, len)) {
         plogLine("stages", "cannot write %s\n", path);
         st->failed++;
         return -1;
@@ -807,6 +841,8 @@ int sdExportPut(int number, const char *text, SdExportStats *st) {
     st->written++;
     return 0;
 }
+
+int sdExportPut(int number, const char *text, SdExportStats *st) { return sdExportPutFile(number, "stage.json", text, strlen(text), st); }
 
 void sdExportEnd(int ok) {
     char path[1200], dir[1100], dec[16];

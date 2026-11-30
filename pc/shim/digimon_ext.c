@@ -432,21 +432,35 @@ static int subIndex(const Field *f, const char *key) {
     return -1;
 }
 
-static void takeValue(DRec *r, const char *path, const Field *f, const char *label, size_t off, const ExtJson *v) {
+/* The loader's check of one value, shared with digimonExtFieldCheck (the Studio form): 1 when `v` is accepted, else 0 and the words of the log line in `why` */
+static int checkValue(int facet, const Field *f, double v, char *why, size_t cap) {
     long n;
 
-    if (v->t != 0 || !extWhole(v->num, f->lo, f->hi)) {
+    if (!extWhole(v, f->lo, f->hi)) {
+        snprintf(why, cap, "a whole number %ld..%ld", f->lo, f->hi);
+        return 0;
+    }
+    n = (long)v;
+    if (f->original && !usedByOriginal(facet, f->off, f->width, n)) {
+        snprintf(why, cap, "%ld is not a value any original %s has (it indexes a game table)", n, facet == FACET_PARTNER ? "partner form" : "enemy");
+        return 0;
+    }
+    return 1;
+}
+
+static void takeValue(DRec *r, const char *path, const Field *f, const char *label, size_t off, const ExtJson *v) {
+    char why[200];
+
+    if (v->t != 0) {
         reject(path, r, label, "a whole number %ld..%ld", f->lo, f->hi);
         return;
     }
-    n = (long)v->num;
-    if (f->original && !usedByOriginal(r->facet, f->off, f->width, n)) {
-        reject(path, r, label, "%ld is not a value any original %s has (it indexes a game table)", n,
-               r->facet == FACET_PARTNER ? "partner form" : "enemy");
+    if (!checkValue(r->facet, f, v->num, why, sizeof why)) {
+        reject(path, r, label, "%s", why);
         return;
     }
-    writeAt(r->val, r->mask, off, f->width, n);
-    note(r, "%s=%ld", label, n);
+    writeAt(r->val, r->mask, off, f->width, (long)v->num);
+    note(r, "%s=%ld", label, (long)v->num);
 }
 
 static void takeField(DRec *r, const char *path, const Field *f, const ExtJson *v) {
@@ -471,6 +485,122 @@ static void takeField(DRec *r, const char *path, const Field *f, const ExtJson *
         }
         takeValue(r, path, f, label, f->off + (size_t)k * (size_t)f->width, &v->v[i]);
     }
+}
+
+/* ---- the fields a form edits (World Editor W3), the same tables the loader reads ---- */
+
+static const Field *facetFields(int partner, int *n) {
+    *n = partner ? NPF : NEF;
+    return partner ? kPartnerFields : kEnemyFields;
+}
+
+/* Flat field i of a facet: sets *f, the sub-key index *k (-1 for a scalar) and, for "skills.N.level", *skill = N */
+static int flatAt(int partner, int i, Field *f, int *k, int *skill, char *name, size_t cap) {
+    int n, g;
+    const Field *fields = facetFields(partner, &n);
+
+    *skill = 0;
+    for (g = 0; g < n; g++) {
+        int count = fields[g].count == 0 ? 1 : fields[g].count;
+
+        if (i < count) {
+            *f = fields[g];
+            *k = fields[g].count == 0 ? -1 : i;
+            if (*k < 0) snprintf(name, cap, "%s", fields[g].name);
+            else if (fields[g].keys != NULL) snprintf(name, cap, "%s.%s", fields[g].name, fields[g].keys[i]);
+            else snprintf(name, cap, "%s.%d", fields[g].name, i);
+            return 1;
+        }
+        i -= count;
+    }
+    if (partner && i >= 0 && i < 6) {
+        memset(f, 0, sizeof *f);
+        f->name = "skills";
+        f->off = PO(skillLevels) + (size_t)i;
+        f->width = 1;
+        f->lo = 1;
+        f->hi = 99;
+        *k = -1;
+        *skill = i + 1;
+        snprintf(name, cap, "skills.%d.level", i + 1);
+        return 1;
+    }
+    return 0;
+}
+
+int digimonExtFieldCount(int partner) {
+    int n, g, total = partner ? 6 : 0;
+    const Field *fields = facetFields(partner, &n);
+
+    for (g = 0; g < n; g++) total += fields[g].count == 0 ? 1 : fields[g].count;
+    return total;
+}
+
+int digimonExtFieldAt(int partner, int i, DigimonExtFieldInfo *out) {
+    static char names[2][64][40]; /* the names of the two facets (a form keeps the pointers) */
+    Field f;
+    int k, skill;
+
+    if (i < 0 || i >= digimonExtFieldCount(partner) || i >= 64 || !flatAt(partner, i, &f, &k, &skill, names[partner != 0][i], sizeof names[0][0])) return 0;
+    out->name = names[partner != 0][i];
+    out->lo = f.lo;
+    out->hi = f.hi;
+    out->onlyOriginalValues = f.original;
+    return 1;
+}
+
+static int flatFind(int partner, const char *name, Field *f, int *k, int *skill) {
+    char buf[40];
+    int i, total = digimonExtFieldCount(partner);
+
+    for (i = 0; i < total; i++) {
+        if (flatAt(partner, i, f, k, skill, buf, sizeof buf) && !strcmp(buf, name)) return 1;
+    }
+    return 0;
+}
+
+int digimonExtFieldCheck(int partner, const char *name, double value, char *why, size_t cap) {
+    Field f;
+    int k, skill;
+
+    if (!flatFind(partner, name, &f, &k, &skill)) {
+        snprintf(why, cap, "unknown field");
+        return 0;
+    }
+    return checkValue(partner ? FACET_PARTNER : FACET_ENEMY, &f, value, why, cap);
+}
+
+int digimonExtFieldValues(int partner, const char *name, long *out, int cap) {
+    Field f;
+    int k, skill, i, n = 0, rows = partner ? REAL_ROWS : sEnemyCount;
+    size_t off;
+
+    if (!flatFind(partner, name, &f, &k, &skill)) return 0;
+    off = f.off + (k > 0 ? (size_t)k * (size_t)f.width : 0);
+    for (i = 0; i < rows; i++) {
+        long v = readAt(partner ? (const void *)originalRow(i) : (const void *)sEnemyOrig[i], off, f.width);
+        int j = 0, at;
+
+        while (j < n && out[j] < v) j++;
+        if (j < n && out[j] == v) continue;
+        if (n >= cap) break;
+        for (at = n; at > j; at--) out[at] = out[at - 1];
+        out[j] = v;
+        n++;
+    }
+    return n;
+}
+
+int digimonExtFieldOf(int id, const char *name, long *out) {
+    int row = rowOf(id), partner = row >= 0 && row < REAL_ROWS;
+    const unsigned char *e = partner ? NULL : enemyOf(id);
+    Field f;
+    int k, skill;
+
+    if (!partner && e == NULL) return 0;
+    if (!flatFind(partner, name, &f, &k, &skill)) return 0;
+    *out = readAt(partner ? (const void *)originalRow(row) : (const void *)e, f.off + (k > 0 ? (size_t)k * (size_t)f.width : 0), f.width);
+    return 1;
 }
 
 /* partner "skills": {"1".."6": {"tech": .., "level": 1..99}} */

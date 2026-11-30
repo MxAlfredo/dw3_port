@@ -12,6 +12,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,7 @@
 #include "shim/mods.h"
 #include "shim/model_bake.h"
 #include "shim/model_export.h"
+#include "shim/model_view.h"
 #include "shim/port_fs.h"
 #include "shim/port_paths.h"
 
@@ -503,6 +505,16 @@ static void makeFighters(unsigned char *f /* 0x12C */) {
         r[0x10] = (unsigned char)(-1500 & 0xFF); r[0x11] = (unsigned char)((-1500 >> 8) & 0xFF);
         r[0x18] = (unsigned char)(321 & 0xFF); r[0x19] = (unsigned char)(321 >> 8);
     }
+    /* cameras: the partner's camera 8 (camPos at 0x1A, camRef at 0x62, camProj at 0xAA, 6, 6 and 2 bytes a row) and the enemy's camera 0 and 2 (camRef at 0x2C,
+       camProj at 0x3E, cameraCount at 0x44) */
+    f[32 + 0x4A] = 111; f[32 + 0x4C] = 0xDE; f[32 + 0x4D] = 0xFF; f[32 + 0x4E] = 0xB3; f[32 + 0x4F] = 0xFE; /* (111, -34, -333) */
+    f[32 + 0x92] = 1; f[32 + 0x94] = 2; f[32 + 0x96] = 3;
+    f[32 + 0xBA] = 0x2B; f[32 + 0xBB] = 0x02; /* 555 */
+    f[0xE4 + 0x1A] = 9; f[0xE4 + 0x1C] = 8; f[0xE4 + 0x1E] = 7;
+    f[0xE4 + 0x2C] = 6; f[0xE4 + 0x2E] = 5; f[0xE4 + 0x30] = 4;
+    f[0xE4 + 0x3E] = 0x20; f[0xE4 + 0x3F] = 0x03; /* 800 */
+    f[0xE4 + 0x42] = 0xB3; f[0xE4 + 0x43] = 0xFF; /* camera 2's proj: -77 */
+    f[0xE4 + 0x44] = 4;
 }
 
 static void testExport(const char *robot, const char *xparity) {
@@ -532,6 +544,13 @@ static void testExport(const char *robot, const char *xparity) {
     CHECK(o.bones == b.bones + 0 || o.bones > 1);
     CHECK(o.gltfLen > 1000 && o.binLen > 100 && o.pngLen > 60 && o.anims > 0 && o.tris > 0);
     CHECK(o.json != NULL && strstr((char *)o.json, "\"scale\": 1000") != NULL && strstr((char *)o.json, "\"distance\": -1500") != NULL);
+    /* cameras.json: the partner's 12 rows and the enemy's 3 and its cameraCount, raw (the Studio's battle camera reads them) */
+    CHECK(o.cameras != NULL && strstr((char *)o.cameras, "\"side\": \"partner\"") != NULL && strstr((char *)o.cameras, "\"distance\": -1500") != NULL);
+    CHECK(strstr((char *)o.cameras, "{\"pos\": [111, -34, -333], \"ref\": [1, 2, 3], \"proj\": 555}") != NULL && strstr((char *)o.cameras, "cameraCount") == NULL);
+    modelExportFree(&o);
+    CHECK(modelExportBuild(&io, 101, MODEL_EXPORT_UNIT_SCALE, &o, err, sizeof err) == 0);
+    CHECK(o.cameras != NULL && strstr((char *)o.cameras, "\"side\": \"enemy\"") != NULL && strstr((char *)o.cameras, "\"cameraCount\": 4") != NULL);
+    CHECK(strstr((char *)o.cameras, "{\"pos\": [9, 8, 7], \"ref\": [6, 5, 4], \"proj\": 800}") != NULL && strstr((char *)o.cameras, "\"proj\": -77}") != NULL);
     modelExportFree(&o);
     CHECK(modelExportBuild(&io, 999, MODEL_EXPORT_UNIT_SCALE, &o, err, sizeof err) != 0 && strstr(err, "no fighter") != NULL);
     /* export, then bake the exported source back: the same bones and polygons (the scale is undone by model.json) */
@@ -879,6 +898,259 @@ static void testFrom(const char *robot) {
     modelBakedFree(&mot);
 }
 
+
+/* ---- the viewer's reader (model_view.h): what the baker wrote reads back as the same bones, polygons, motions and texture ---- */
+static void testView(const char *robot) {
+    ModelBaked b;
+    ModelView mv;
+    char err[320], big[900];
+    double R[64][9], T[64][3];
+    uint8_t vis[64];
+    int frames[4000], loopFrom = 0, n, i, k, polys = 0, opaque = 0;
+    static uint8_t rgba[MV_TEX * MV_TEX * 4];
+    uint8_t *copy;
+
+    CHECK(modelBake(robot, "model.json", NULL, NULL, NULL, &b, err, sizeof err) == 0);
+    CHECK(modelViewParse(b.blob, b.len, &mv, err, sizeof err) == 0);
+    CHECK(mv.nbones == b.bones && mv.nbones > 1 && mv.nbones <= 64);
+    for (i = 1; i < mv.nbones; i++) polys += mv.bones[i].np;
+    CHECK(polys == b.polys);
+    CHECK(mv.bones[0].parent == -1 && mv.bones[1].parent == 0);
+    for (i = 1; i < mv.nbones; i++) {
+        const MvBone *bn = &mv.bones[i];
+        CHECK(bn->parent < i);
+        CHECK(bn->nk[0] >= 1 && bn->nk[1] >= 1 && bn->nk[2] >= 1);
+        CHECK(bn->k[0][bn->nk[0] - 1].f == 30000);
+        for (k = 0; k < bn->np; k++) {
+            CHECK(bn->p[k].idx[0] < bn->nv && bn->p[k].idx[1] < bn->nv && bn->p[k].idx[2] < bn->nv);
+            CHECK(bn->p[k].nrm[0] < bn->nn);
+        }
+    }
+    CHECK(mv.nsteps[0] > 0 && mv.nsteps[1] > 0 && mv.nsteps[5] > 0); /* "fill" gives every unmapped slot the idle */
+    n = modelViewMotion(&mv, 0, frames, 4000, &loopFrom);
+    CHECK(n > 1 && loopFrom >= 0 && loopFrom < n);
+    CHECK(modelViewMotion(&mv, 61, frames, 4000, &loopFrom) == 0 || mv.nsteps[61] > 0);
+    modelViewPose(&mv, frames[0], R, T, vis);
+    {
+        double top = 0, bottom = 0;
+        int seen = 0;
+        for (i = 1; i < mv.nbones; i++) {
+            const MvBone *bn = &mv.bones[i];
+            for (k = 0; k < bn->nv; k++) {
+                double y = R[i][3] * bn->v[k][0] + R[i][4] * bn->v[k][1] + R[i][5] * bn->v[k][2] + T[i][1];
+                if (!seen || y < top) top = y;
+                if (!seen || y > bottom) bottom = y;
+                seen = 1;
+            }
+        }
+        CHECK(seen && bottom - top > 1000 && bottom - top < 4000); /* fitHeight 1800 (game y points down) */
+    }
+    CHECK(mv.hasTexture);
+    modelViewTexture(&mv, rgba);
+    for (i = 0; i < MV_TEX * MV_TEX; i++) opaque += rgba[i * 4 + 3] == 255;
+    CHECK(opaque > 100);
+    modelViewFree(&mv);
+    /* a truncated or damaged blob is an error, never a crash */
+    copy = (uint8_t *)malloc(b.len);
+    for (n = 0; n < 300; n++) {
+        size_t cut = (size_t)rand() % b.len;
+        memcpy(copy, b.blob, b.len);
+        if (n % 2) copy[(size_t)rand() % b.len] ^= (uint8_t)(1 + rand() % 255);
+        if (modelViewParse(copy, n % 2 ? b.len : cut, &mv, err, sizeof err) == 0) {
+            modelViewPose(&mv, 10, R, T, vis);
+            modelViewTexture(&mv, rgba);
+            modelViewMotion(&mv, 0, frames, 4000, &loopFrom);
+            modelViewFree(&mv);
+        }
+    }
+    CHECK(modelViewParse(b.blob, 5, &mv, err, sizeof err) != 0 && strlen(err) > 3);
+    (void)big;
+    free(copy);
+    modelBakedFree(&b);
+}
+
+/* ---- modelsBakeSource: what the Studio's Save shows (the registry's own bake, no cache, its lines collected) ---- */
+static int gLines, gWarnings;
+static char gLine0[300];
+static void collectLog(void *ud, int warning, const char *msg) {
+    (void)ud;
+    if (gLines++ == 0) snprintf(gLine0, sizeof gLine0, "%s", msg);
+    gWarnings += warning;
+}
+
+static void testBakeSource(const char *robot) {
+    ModelBaked b;
+    char err[320], dir[900];
+    gLines = gWarnings = 0;
+    gLine0[0] = 0;
+    CHECK(modelsBakeSource(robot, collectLog, NULL, &b, err, sizeof err) == 0);
+    CHECK(b.bones > 1 && b.polys > 0 && !b.cached);
+    CHECK(gLines > 0 && gLine0[0] != 0);
+    modelBakedFree(&b);
+    snprintf(dir, sizeof dir, "%s/bs", gRoot);
+    sh("mkdir -p '%s'", dir);
+    snprintf(dir, sizeof dir, "%s/bs/model.json", gRoot);
+    spits(dir, "{\"format\":\"model-src-v1\",\"from\":\"dw3:model/383\"}");
+    snprintf(dir, sizeof dir, "%s/bs", gRoot);
+    modelsSetOriginals(NULL);
+    CHECK(modelsBakeSource(dir, collectLog, NULL, &b, err, sizeof err) != 0);
+    CHECK(strstr(err, "need the disc") != NULL);
+    snprintf(dir, sizeof dir, "%s/nothing-here", gRoot);
+    CHECK(modelsBakeSource(dir, collectLog, NULL, &b, err, sizeof err) != 0 && err[0] != 0);
+}
+
+
+/* ---- the game's blends and its battle camera (model_view.h): a synthetic two-bone model, the numbers worked out by hand from model_mesh.c and GsSetRefView2 ---- */
+static MvKey gPosKeys[5] = {{0, 0, 0, 0}, {100, 0, 0, 1}, {400, 0, 0, 10}, {800, 0, 0, 11}, {800, 0, 0, 30000}};
+static MvKey gRotKeys[1] = {{0, 0, 0, 30000}};
+static MvKey gSclKeys[3] = {{4096, 4096, 4096, 0}, {0, 0, 0, 10}, {0, 0, 0, 30000}};
+static MvBone gBones[2];
+static MvStep gSteps0[4] = {{0, 2, 0, 1}, {1, 3, 5, 0}, {2, 2, 10, 11}, {3, 0, -32768, 0}};
+static MvStep gSteps1[3] = {{0, 2, 10, 0}, {1, 2, 11, 12}, {2, 0, -32768, 0}};
+static MvStep gSteps2[3] = {{0, 2, 0, 1}, {1, 1, 5, 0}, {2, 0, -1, 0}};
+
+static double blendX(const ModelView *mv, const MvTick *t, int n, int i, uint8_t *visOut) {
+    double R[2][9], T[2][3];
+    uint8_t vis[2];
+    modelViewPoseTick(mv, t, n, i, R, T, vis);
+    if (visOut != NULL) *visOut = vis[1];
+    return T[1][0];
+}
+
+static void testBlendAndCamera(void) {
+    ModelView mv;
+    MvTick t[40];
+    int n, loop = -2;
+    uint8_t vis = 9;
+    double x, y, z, pos[3], rot[9], tr[3], p[3];
+    int yaw;
+    MvCamRow row = {{100, 200, 300}, {10, 20, 30}, 500};
+    MvView v;
+
+    memset(&mv, 0, sizeof mv);
+    memset(gBones, 0, sizeof gBones);
+    gBones[0].parent = -1;
+    gBones[1].parent = 0;
+    gBones[1].nk[0] = 5; gBones[1].k[0] = gPosKeys;
+    gBones[1].nk[1] = 1; gBones[1].k[1] = gRotKeys;
+    gBones[1].nk[2] = 3; gBones[1].k[2] = gSclKeys;
+    mv.nbones = 2;
+    mv.bones = gBones;
+    mv.nsteps[0] = 4; mv.steps[0] = gSteps0;
+    mv.nsteps[1] = 3; mv.steps[1] = gSteps1;
+    mv.nsteps[2] = 3; mv.steps[2] = gSteps2;
+
+    /* slot 0: two plain ticks, a 3 tick blend from the previous step's endFrame (1: x 100) toward the key at the next step's frame (10: x 400), two plain ticks */
+    n = modelViewTicks(&mv, 0, t, 40, &loop);
+    CHECK(n == 7 && loop == 0);
+    CHECK(t[1].weight == -1 && t[2].weight == 1024 && t[3].weight == 2048 && t[4].weight == 3072 && t[5].weight == -1);
+    CHECK(t[2].frame == 10 && t[2].from == 1 && t[2].start == 2 && t[4].start == 2);
+    CHECK(blendX(&mv, t, n, 0, NULL) == 0 && blendX(&mv, t, n, 1, NULL) == 100);
+    CHECK(blendX(&mv, t, n, 2, NULL) == 175); /* 100 + (300 * 1024 >> 12) */
+    CHECK(blendX(&mv, t, n, 3, NULL) == 250);
+    CHECK(blendX(&mv, t, n, 4, NULL) == 325);
+    CHECK(blendX(&mv, t, n, 5, NULL) == 400 && blendX(&mv, t, n, 6, NULL) == 800);
+    /* a bone scaled to zero at the target is not scaled in between: the game copies the key when either scale has a zero (model_mesh.c:75) */
+    blendX(&mv, t, n, 2, &vis);
+    CHECK(vis == 0);
+    blendX(&mv, t, n, 1, &vis);
+    CHECK(vis == 1);
+
+    /* slot 1: a blend with nothing before it (the game's 0xFFFF) starts from the rest pose; every tick of the run starts from that same pose */
+    n = modelViewTicks(&mv, 1, t, 40, &loop);
+    CHECK(n == 4 && t[0].weight == 1365 && t[1].weight == 2730 && t[0].from == -1 && t[1].start == 0 && t[0].frame == 11);
+    CHECK(blendX(&mv, t, n, 0, NULL) == 266); /* 800 * 1365 >> 12 */
+    CHECK(blendX(&mv, t, n, 1, NULL) == 533); /* 800 * 2730 >> 12, from the same start, not from the previous tick's pose */
+    CHECK(blendX(&mv, t, n, 2, NULL) == 800 && blendX(&mv, t, n, 3, NULL) == 800); /* then frames 11 and 12 */
+
+    /* slot 2: a step followed by -1 blends into the idle's first frame (slot 0, step 0: frame 0, x 0) */
+    n = modelViewTicks(&mv, 2, t, 40, &loop);
+    CHECK(n == 3 && loop == -1 && t[2].weight == 2048 && t[2].frame == 0 && t[2].from == 1);
+    CHECK(blendX(&mv, t, n, 2, NULL) == 50); /* 100 + (-100 * 2048 >> 12) */
+
+    /* the camera: FIGHTSTG_getFighterView's row, FIGHTSTG_faceModel's place */
+    modelViewFromRow(&row, &v);
+    CHECK(v.eye[0] == 100 && v.eye[1] == -200 && v.eye[2] == -300 && v.at[0] == 10 && v.at[1] == -20 && v.at[2] == -30 && v.proj == 500);
+    modelViewPlace(1, 384, 64, pos, &yaw);
+    CHECK(pos[0] == 0 && pos[1] == -64 && pos[2] == -(0x1400 + 384) && yaw == 0x800);
+    modelViewPlace(0, 384, 64, pos, &yaw);
+    CHECK(pos[0] == 0 && pos[1] == -64 && pos[2] == 0x1400 + 384 && yaw == 0);
+    /* straight ahead: x * h / z */
+    v.eye[0] = 0; v.eye[1] = 0; v.eye[2] = -1000; v.at[0] = v.at[1] = v.at[2] = 0; v.proj = 500;
+    p[0] = 100; p[1] = 50; p[2] = 0;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x - 50) < 1e-6 && fabs(y - 25) < 1e-6 && fabs(z - 1000) < 1e-6);
+    /* from the side (+x looking at the origin): a point on +z is to the right */
+    v.eye[0] = 1000; v.eye[2] = 0;
+    p[0] = 0; p[1] = 0; p[2] = 100;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x - 50) < 1e-6 && fabs(y) < 1e-6 && fabs(z - 1000) < 1e-6);
+    /* from above (y points down, so above is -y) looking down at the origin: the far side of the origin is higher on the screen */
+    v.eye[0] = 0; v.eye[1] = -1000; v.eye[2] = -1000;
+    p[0] = 0; p[1] = 0; p[2] = 1000;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x) < 1e-6 && fabs(y + 500.0 * 707.1067811865 / 2121.3203435596) < 1e-3 && fabs(z - 2121.3203435596) < 1e-3);
+    p[0] = p[1] = p[2] = 0;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x) < 1e-6 && fabs(y) < 1e-6 && fabs(z - 1414.2135623731) < 1e-3);
+    /* behind the eye, and an eye that is the point it looks at */
+    v.eye[0] = 0; v.eye[1] = 0; v.eye[2] = -1000;
+    p[0] = 0; p[1] = 0; p[2] = -2000;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == -1);
+    modelViewMatrix(&v, rot, tr);
+    CHECK(fabs(rot[0] - 1) < 1e-9 && fabs(rot[4] - 1) < 1e-9 && fabs(rot[8] - 1) < 1e-9 && fabs(tr[2] - 1000) < 1e-9);
+    v.at[2] = -1000;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == -1);
+}
+
+
+/* ---- modelViewCombine: the model of one fighter with the motions of another and "fill", as the game's FighterInfo row combines them ---- */
+static void testCombine(const char *robot) {
+    ModelBaked a, b;
+    ModelView mv, mb;
+    char err[320], dir[900];
+    uint8_t *out = NULL;
+    size_t outLen = 0;
+    int i, polysA = 0, polysC = 0;
+    uint64_t mask;
+
+    CHECK(modelBake(robot, "model.json", NULL, NULL, NULL, &a, err, sizeof err) == 0);
+    /* B: the same robot with motions only in slots 0, 1 and 2 and no fill */
+    snprintf(dir, sizeof dir, "%s/combB", gRoot);
+    sh("mkdir -p '%s'", dir);
+    snprintf(err, sizeof err, "cp -r '%s'/. '%%s'", robot);
+    sh(err, dir);
+    snprintf(err, sizeof err, "%s/combB/model.json", gRoot);
+    spits(err, "{\"format\":\"model-src-v1\",\"name\":\"robot\",\"gltf\":\"m.gltf\",\"fitHeight\":1800,\"effects\":\"dw3:digimon/383\",\"template\":\"dw3:digimon/4\",\"motions\":{\"0\":\"idle\",\"1\":\"idle\",\"2\":\"idle\"}}");
+    CHECK(modelBake(dir, "model.json", NULL, NULL, NULL, &b, err, sizeof err) == 0);
+    CHECK(modelBlobSlots(a.blob, a.len) == (((uint64_t)1 << 62) - 1));
+    CHECK(modelBlobSlots(b.blob, b.len) == 7);
+    /* A's polygons with B's slots, no fill */
+    CHECK(modelViewCombine(a.blob, a.len, b.blob, b.len, -1, &out, &outLen, err, sizeof err) == 0 && out != NULL);
+    CHECK(modelBlobSlots(out, outLen) == 7);
+    CHECK(modelViewParse(a.blob, a.len, &mv, err, sizeof err) == 0);
+    for (i = 1; i < mv.nbones; i++) polysA += mv.bones[i].np;
+    modelViewFree(&mv);
+    CHECK(modelViewParse(out, outLen, &mv, err, sizeof err) == 0);
+    for (i = 1; i < mv.nbones; i++) polysC += mv.bones[i].np;
+    CHECK(polysC == polysA && polysA == a.polys && mv.nsteps[0] > 0 && mv.nsteps[2] > 0 && mv.nsteps[3] == 0);
+    CHECK(modelViewParse(b.blob, b.len, &mb, err, sizeof err) == 0 && mb.nsteps[2] == mv.nsteps[2] && mb.nsteps[0] == mv.nsteps[0]);
+    modelViewFree(&mb);
+    modelViewFree(&mv);
+    free(out);
+    out = NULL;
+    /* "fill": every empty slot plays the fill slot's motion (digimon_ext.c checkMotions copies its offset the same way) */
+    CHECK(modelViewCombine(a.blob, a.len, b.blob, b.len, 0, &out, &outLen, err, sizeof err) == 0);
+    mask = modelBlobSlots(out, outLen);
+    CHECK(mask == (((uint64_t)1 << 62) - 1));
+    CHECK(modelViewParse(out, outLen, &mv, err, sizeof err) == 0 && mv.nsteps[40] == mv.nsteps[0] && mv.nsteps[61] == mv.nsteps[0]);
+    modelViewFree(&mv);
+    free(out);
+    out = NULL;
+    /* a fill slot that is empty, a damaged archive: an error with a reason, nothing allocated */
+    CHECK(modelViewCombine(a.blob, a.len, b.blob, b.len, 9, &out, &outLen, err, sizeof err) != 0 && out == NULL && strlen(err) > 3);
+    CHECK(modelViewCombine(a.blob, a.len, b.blob, 6, -1, &out, &outLen, err, sizeof err) != 0 && out == NULL);
+    CHECK(modelViewCombine(a.blob, a.len, b.blob, b.len, 99, &out, &outLen, err, sizeof err) != 0 && out == NULL);
+    modelBakedFree(&a);
+    modelBakedFree(&b);
+}
+
 int main(int argc, char **argv) {
     if (argc >= 5 && strcmp(argv[1], "--export") == 0) return exportCli(argc, argv);
     if (argc >= 4 && strcmp(argv[1], "--bake") == 0) {
@@ -913,6 +1185,10 @@ int main(int argc, char **argv) {
         testRegistry(robot);
         testExport(robot, argc >= 4 ? argv[3] : NULL);
         testFrom(robot);
+        testView(robot);
+        testCombine(robot);
+        testBlendAndCamera();
+        testBakeSource(robot);
     }
     sh("rm -rf '%s'", gRoot);
     if (failures) {

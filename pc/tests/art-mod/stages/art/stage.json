@@ -1,0 +1,64 @@
+{
+ "format": "stage-v2",
+ "spawns": [
+  {
+   "id": "start",
+   "x": 256,
+   "y": 300,
+   "dir": 0
+  }
+ ],
+ "backgroundParts": [
+  {
+   "stage": 330,
+   "from": [
+    200,
+    100,
+    200,
+    150
+   ],
+   "to": [
+    40,
+    40
+   ]
+  },
+  {
+   "stage": 200,
+   "from": [
+    300,
+    200,
+    64,
+    64
+   ],
+   "to": [
+    300,
+    60
+   ],
+   "mask": "round.png"
+  }
+ ],
+ "objectSheet": 330,
+ "objects": [
+  {
+   "id": "palm",
+   "x": 120,
+   "y": 330,
+   "frame": 9,
+   "depth": 2,
+   "margin": 64,
+   "cycle": 1,
+   "cycleFirst": 9,
+   "cycleLast": 14,
+   "cycleDelay": 8
+  },
+  {
+   "id": "post",
+   "x": 380,
+   "y": 330,
+   "frame": 16,
+   "depth": 2,
+   "margin": 64,
+   "sheet": 200
+  }
+ ]
+}

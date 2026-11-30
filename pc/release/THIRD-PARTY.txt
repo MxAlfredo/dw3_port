@@ -28,6 +28,17 @@ SDL2 2.32.10, Simple DirectMedia Layer: https://www.libsdl.org/
   2.32.10 source release, zlib License, headers kept in the files); the
   build downloads it pinned and sha256-checked, it is not copied into git.
 
+Dear ImGui 1.92.9b (docking), the DW3 Mod Studio's interface (desktop only):
+  https://github.com/ocornut/imgui
+  MIT License, Copyright (c) 2014-2026 Omar Cornut (licenses/DearImGui-MIT.txt).
+  Built into the executable.
+
+Lucide icons 0.468.0, the DW3 Mod Studio's icons (desktop only): https://lucide.dev
+  ISC License (licenses/Lucide-ISC.txt). A 13 KB subset of its icon font, built into the executable.
+
+Inter 4.1, the DW3 Mod Studio's text font (desktop only): https://rsms.me/inter
+  SIL Open Font License 1.1 (licenses/Inter-OFL.txt). A 24 KB Latin subset, built into the executable.
+
 tinyfiledialogs, the file dialogs: https://sourceforge.net/projects/tinyfiledialogs/
   zlib License (licenses/tinyfiledialogs-zlib.txt). Built into the executable.
 

@@ -28,6 +28,58 @@ void partnerExtSetHooks(const PartnerExtHooks *hooks) {
     else memset(&sHooks, 0, sizeof sHooks);
 }
 
+/* ---- the numbers a partner.json holds (World Editor W4): the loader's own ranges, seen flat by the Studio ---- */
+
+typedef struct PartnerField {
+    const char *name;
+    long lo, hi;
+} PartnerField;
+
+enum { PF_EVO_VALUE, PF_NEED_LEVEL, PF_SET_BONUS, PF_EVO_STAT, PF_COUNT };
+
+static const PartnerField kFields[PF_COUNT] = {
+    {"evolution.value", 0, 32767},
+    {"evolution.needs.level", 1, 99},
+    {"equipSet.bonus", -999, 999},
+    {"evolution.stat", 1, 14},
+};
+
+int partnerExtFieldCount(void) {
+    return PF_COUNT;
+}
+
+int partnerExtFieldAt(int i, PartnerExtFieldInfo *out) {
+    if (i < 0 || i >= PF_COUNT || out == NULL) return 0;
+    out->name = kFields[i].name;
+    out->lo = kFields[i].lo;
+    out->hi = kFields[i].hi;
+    return 1;
+}
+
+static int fieldIndex(const char *name) {
+    int i;
+
+    for (i = 0; i < PF_COUNT; i++) if (!strcmp(kFields[i].name, name)) return i;
+    return -1;
+}
+
+/* the loader's check of one number: the same call takeOneEvolution and takeEquipSet make */
+static int fieldOk(int f, double v) {
+    return extWhole(v, kFields[f].lo, kFields[f].hi);
+}
+
+int partnerExtFieldCheck(const char *name, double value, char *why, size_t cap) {
+    int f = name != NULL ? fieldIndex(name) : -1;
+
+    if (f < 0) {
+        if (why != NULL && cap > 0) snprintf(why, cap, "no such field");
+        return 0;
+    }
+    if (fieldOk(f, value)) return 1;
+    if (why != NULL && cap > 0) snprintf(why, cap, "a whole number %ld..%ld", kFields[f].lo, kFields[f].hi);
+    return 0;
+}
+
 /* ---- partners ---- */
 
 /* one declared way to learn a form: an Evolution of the partner's list with the Digimon still by name (they resolve in publish) */
@@ -205,7 +257,7 @@ static void takeEquipSet(const ContentEntry *e, PartnerRec *r, const ExtJson *v)
         }
     }
     for (i = 0; i < 6; i++) {
-        if (bonuses->v[i].t != 0 || !extWhole(bonuses->v[i].num, -999, 999)) {
+        if (bonuses->v[i].t != 0 || !fieldOk(PF_SET_BONUS, bonuses->v[i].num)) {
             plogLine("partners", "%s partner \"%s\" equipSet bonus %d rejected: a whole number -999..999\n", e->path, e->name, i + 1);
             ok = 0;
         } else {
@@ -222,7 +274,7 @@ static int evoStat(const ExtJson *v) {
     static const char *const names[7] = {"strength", "defense", "spirit", "wisdom", "speed", "charisma", "level"};
     int i;
 
-    if (v->t == 0 && extWhole(v->num, 1, 14)) return (int)v->num;
+    if (v->t == 0 && fieldOk(PF_EVO_STAT, v->num)) return (int)v->num;
     if (v->t == 1 && v->str != NULL) for (i = 0; i < 7; i++) if (!strcmp(v->str, names[i])) return i + 1;
     return -1;
 }
@@ -258,7 +310,7 @@ static void takeOneEvolution(const ContentEntry *e, PartnerRec *r, const ExtJson
                 ok = 0;
             }
         } else if (!strcmp(k, "value")) {
-            if (v->t != 0 || !extWhole(v->num, 0, 32767)) {
+            if (v->t != 0 || !fieldOk(PF_EVO_VALUE, v->num)) {
                 plogLine("partners", "%s partner \"%s\" evolution \"value\" rejected: 0..32767\n", e->path, e->name);
                 ok = 0;
             } else {
@@ -276,7 +328,7 @@ static void takeOneEvolution(const ContentEntry *e, PartnerRec *r, const ExtJson
                 const ExtJson *q = v->t == 2 ? v : &v->v[j], *dg = extJsonGet(q, "digimon"), *lv = extJsonGet(q, "level");
 
                 if (q->t != 2 || dg == NULL || dg->t != 1 || dg->str == NULL || strlen(dg->str) >= NAME_MAX_LEN ||
-                    (lv != NULL && (lv->t != 0 || !extWhole(lv->num, 1, 99)))) {
+                    (lv != NULL && (lv->t != 0 || !fieldOk(PF_NEED_LEVEL, lv->num)))) {
                     plogLine("partners", "%s partner \"%s\" evolution need %d rejected: {\"digimon\": \"dw3:digimon/<id>\" or \"<mod>:<key>\", \"level\": 1..99}\n",
                              e->path, e->name, j + 1);
                     ok = 0;

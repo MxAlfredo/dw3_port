@@ -18,7 +18,7 @@
 #include "shim/menu_export.h"
 #include "shim/menu_pack.h"
 #include "shim/mods.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/text_data.h"
 
 static int failures;

@@ -692,12 +692,12 @@ static void testManifestAndDecisions(void)
     CHECK(tdKvSet(&m2.inputs, "overlay", "o1") == 0 && tdManifestSet(&m2, "extra.json", hex) == 0 && tdManifestSameRun(&m, &m2));
     CHECK_STR(tdManifestFind(&m2, "spa/SSAMTMAP.json"), hex2);
     CHECK(tdManifestFind(&m2, "eng/none.json") == NULL);
-    CHECK(tdManifestSet(&m2, "380.json", hex) == 0 && tdManifestSet(&m2, "s380/stage.json", hex) == 0 && m2.count == 4);
-    CHECK(tdManifestDrop(&m2, dropOldStage) == 1 && m2.count == 3 && tdManifestFind(&m2, "380.json") == NULL); /* the order and the index of the rest hold */
+    CHECK(tdManifestSet(&m2, "380.json", hex) == 0 && tdManifestSet(&m2, "s380/stage.json", hex) == 0 && m2.count == 5);
+    CHECK(tdManifestDrop(&m2, dropOldStage) == 1 && m2.count == 4 && tdManifestFind(&m2, "380.json") == NULL); /* the order and the index of the rest hold */
     CHECK_STR(tdManifestFind(&m2, "s380/stage.json"), hex);
     CHECK_STR(tdManifestFind(&m2, "spa/SSAMTMAP.json"), hex2);
-    CHECK(strcmp(m2.files[0].path, "spa/SSAMTMAP.json") == 0 && strcmp(m2.files[2].path, "s380/stage.json") == 0);
-    CHECK(tdManifestDrop(&m2, dropOldStage) == 0 && tdManifestSet(&m2, "380.json", hex2) == 0 && m2.count == 4);
+    CHECK(strcmp(m2.files[0].path, "spa/SSAMTMAP.json") == 0 && strcmp(m2.files[3].path, "s380/stage.json") == 0); /* extra.json sits at 2 */
+    CHECK(tdManifestDrop(&m2, dropOldStage) == 0 && tdManifestSet(&m2, "380.json", hex2) == 0 && m2.count == 5);
     tdManifestFree(&m2);
     free(text);
     {
@@ -735,6 +735,31 @@ static void testManifestAndDecisions(void)
         CHECK(tdSourceOrder(0, TD_FILE_PRISTINE, 1, o) == 1 && o[0] == TD_SRC_ES419);
         CHECK(tdSourceOrder(1, TD_FILE_EDITED, 1, o) == 3 && o[2] == TD_SRC_ES419);
     }
+}
+
+/* A mod's text file in the overlay-v1 format lists only what it changes (the Studio writes it so); any other format must be whole */
+static void testOverlayModFile(void)
+{
+    static const char *const base[] = {"Hola", "Adi\xc3\xb3s", "Gracias"};
+    const char *overlay = "{\"file\":\"X.BIN\",\"format\":\"overlay-v1\",\"strings\":[{\"index\":1,\"text\":\"Solo\"}]}";
+    const char *whole = "{\"file\":\"X.BIN\",\"format\":\"text-v1\",\"strings\":[{\"index\":1,\"text\":\"Solo\"}]}";
+    const char *noFormat = "{\"strings\":[{\"index\":1,\"text\":\"Solo\"}]}";
+    Bytes b;
+    uint8_t *out;
+    size_t n;
+    char err[200];
+
+    CHECK(tdJsonIsOverlay(overlay, strlen(overlay)) == 1);
+    CHECK(tdJsonIsOverlay(whole, strlen(whole)) == 0);
+    CHECK(tdJsonIsOverlay(noFormat, strlen(noFormat)) == 0);
+    CHECK(tdJsonIsOverlay("{broken", 7) == 0);
+    CHECK(tdJsonIsOverlay("", 0) == 0);
+    /* what tryBuild does with it: an overlay builds with requireFull 0, a whole-file format with 1 (and is refused when it lists one entry of three) */
+    makeLang(&b, 3, base);
+    CHECK(tdBuild(b.d, b.n, overlay, strlen(overlay), !tdJsonIsOverlay(overlay, strlen(overlay)), &out, &n, err, sizeof err) == 0);
+    free(out);
+    CHECK(tdBuild(b.d, b.n, whole, strlen(whole), !tdJsonIsOverlay(whole, strlen(whole)), &out, &n, err, sizeof err) != 0);
+    CHECK(strstr(err, "count") != NULL);
 }
 
 static void testBuildValidation(void)
@@ -1493,6 +1518,7 @@ int main(int argc, char **argv)
     testManifestAndDecisions();
     testBigManifest();
     testBuildValidation();
+    testOverlayModFile();
     testModTextPaths();
     testReflow();
     testTalkBoxWide();

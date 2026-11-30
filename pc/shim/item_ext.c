@@ -63,12 +63,62 @@ static int copyBase(int baseId, void *rec) {
     return 1;
 }
 
+/* the fields of an item and their ranges: one table for the loader and for the Studio's form */
+typedef struct ItemField {
+    const char *name; /* as the file writes it; "effect.amount" is amount inside "effect" */
+    long lo, hi;
+} ItemField;
+
+static const ItemField kItemFields[] = {
+    {"price", 0, 65535},
+    {"sellPrice", 0, 65535},
+    {"effect.amount", 0, 65535},
+    {"effect.kind", 1, 17},
+    {"effect.flags", 0, 7},
+};
+
+static const ItemField *itemField(const char *name) {
+    size_t i;
+
+    for (i = 0; i < sizeof kItemFields / sizeof kItemFields[0]; i++) {
+        if (!strcmp(name, kItemFields[i].name)) return &kItemFields[i];
+    }
+    return NULL;
+}
+
+int itemExtFieldCount(void) {
+    return (int)(sizeof kItemFields / sizeof kItemFields[0]);
+}
+
+int itemExtFieldAt(int i, const char **name, long *lo, long *hi) {
+    if (i < 0 || i >= itemExtFieldCount()) return 0;
+    if (name != NULL) *name = kItemFields[i].name;
+    if (lo != NULL) *lo = kItemFields[i].lo;
+    if (hi != NULL) *hi = kItemFields[i].hi;
+    return 1;
+}
+
+int itemExtFieldCheck(const char *name, double value, char *why, size_t cap) {
+    const ItemField *f = itemField(name);
+
+    if (f == NULL) {
+        snprintf(why, cap, "unknown field");
+        return 0;
+    }
+    if (!extWhole(value, f->lo, f->hi)) {
+        snprintf(why, cap, "a whole number %ld..%ld", f->lo, f->hi);
+        return 0;
+    }
+    return 1;
+}
+
 static int takeField(const ContentEntry *e, const char *k, const ExtJson *v) {
     ItemRec *it = e->rec;
     const char *path = e->path, *full = e->name;
 
     if (!strcmp(k, "price") || !strcmp(k, "sellPrice")) {
-        if (v->t != 0 || !extWhole(v->num, 0, 65535)) {
+        char why[64];
+        if (v->t != 0 || !itemExtFieldCheck(k, v->num, why, sizeof why)) {
             plogLine("items", "%s item \"%s\" field \"%s\" rejected: a whole number 0..65535\n", path, full, k);
         } else if (k[0] == 'p') {
             it->info.price = (u16)v->num;
@@ -84,15 +134,16 @@ static int takeField(const ContentEntry *e, const char *k, const ExtJson *v) {
         for (j = 0; j < v->n; j++) {
             const char *ek = v->keys[j];
             const ExtJson *ev = &v->v[j];
-            long lo = 0, hi = 65535;
-            if (!strcmp(ek, "kind")) { lo = 1; hi = 17; }
-            else if (!strcmp(ek, "flags")) hi = 7;
-            else if (strcmp(ek, "amount")) {
+            char fname[32], why[64];
+            const ItemField *f;
+            snprintf(fname, sizeof fname, "effect.%s", ek);
+            f = itemField(fname);
+            if (f == NULL) {
                 plogLine("items", "%s item \"%s\" effect field \"%s\" rejected: unknown (amount, kind, flags)\n", path, full, ek);
                 continue;
             }
-            if (ev->t != 0 || !extWhole(ev->num, lo, hi)) {
-                plogLine("items", "%s item \"%s\" effect field \"%s\" rejected: a whole number %ld..%ld\n", path, full, ek, lo, hi);
+            if (ev->t != 0 || !itemExtFieldCheck(fname, ev->num, why, sizeof why)) {
+                plogLine("items", "%s item \"%s\" effect field \"%s\" rejected: a whole number %ld..%ld\n", path, full, ek, f->lo, f->hi);
             } else if (ek[0] == 'k') it->effect.kind = (u8)ev->num;
             else if (ek[0] == 'f') it->effect.flags = (u8)ev->num;
             else it->effect.amount = (u16)ev->num;
@@ -119,6 +170,25 @@ static int describe(int id, char *out, size_t cap) {
 
 const ContentType *itemExtType(void) {
     return &kItem;
+}
+
+int itemExtFieldOf(int id, const char *name, long *out) {
+    const ItemInfo *it;
+
+    if (id < 1 || id >= PC_ITEM_ORIG_COUNT + contentCount(&sSet)) return 0;
+    it = id >= PC_ITEM_ORIG_COUNT ? extGetC(id) : (sInstalled ? sOrig.get(id) : ITEM_FUNCS.get(id));
+    if (it == NULL) return 0;
+    if (!strcmp(name, "price")) *out = it->price;
+    else if (!strcmp(name, "sellPrice")) *out = it->sellPrice;
+    else if (!strcmp(name, "kind")) *out = it->kind; /* read-only: ITEM_KIND_*, the Studio groups the items by it */
+    else if (!strcmp(name, "type")) *out = it->type; /* read-only: ItemInfo.type */
+    else if (!strcmp(name, "equipKind")) { /* read-only: EQUIP_KIND_* of a piece of equipment (WeaponData.kind, ArmorData.kind and AccessoryData.kind share offset 2), else 0 */
+        *out = it->kind >= ITEM_KIND_WEAPON && it->kind <= ITEM_KIND_ACCESSORY && it->data.record != NULL ? it->data.record->weapon.kind : 0;
+    } else if (it->kind == ITEM_KIND_USABLE && it->data.effect != NULL && !strcmp(name, "effect.amount")) *out = it->data.effect->amount;
+    else if (it->kind == ITEM_KIND_USABLE && it->data.effect != NULL && !strcmp(name, "effect.kind")) *out = it->data.effect->kind;
+    else if (it->kind == ITEM_KIND_USABLE && it->data.effect != NULL && !strcmp(name, "effect.flags")) *out = it->data.effect->flags;
+    else return 0;
+    return 1;
 }
 
 static ItemInfo *extGet(s32 id) {
@@ -195,6 +265,10 @@ int itemExtLoad(void) {
     itemExtReset();
     sOrig = ITEM_FUNCS;
     return contentLoad(&sSet);
+}
+
+int itemExtOriginalMax(void) {
+    return PC_ITEM_ORIG_COUNT - 1;
 }
 
 int itemExtCount(void) {

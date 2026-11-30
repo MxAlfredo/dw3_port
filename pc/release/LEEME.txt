@@ -1,4 +1,4 @@
-DW3 Port 2.0.0
+DW3 Port 2.1.0
 ==============
 
 Descargas, versiones nuevas y código fuente: https://github.com/MxAlfredo/dw3_port/releases
@@ -16,11 +16,11 @@ par .cue + .bin o como un solo .bin.
 Para empezar
 ------------
 
-Las descargas de la versión 2.0.0 se llaman:
-  DW3Port-2.0.0-Setup.exe               instalador de Windows
-  DW3Port-2.0.0-windows-portable.zip    Windows, portátil
-  DW3Port-2.0.0-x86_64.AppImage         Linux
-  DW3Port-2.0.0-android.apk             Android
+Las descargas de la versión 2.1.0 se llaman:
+  DW3Port-2.1.0-Setup.exe               instalador de Windows
+  DW3Port-2.1.0-windows-portable.zip    Windows, portátil
+  DW3Port-2.1.0-x86_64.AppImage         Linux
+  DW3Port-2.1.0-android.apk             Android
 
 Windows, instalador (DW3Port-...-Setup.exe)
   Ejecútalo. En la página "Tu juego", elige la imagen de tu disco y, si quieres
@@ -58,6 +58,32 @@ También funcionan los mandos (Xbox, PlayStation y la mayoría de los demás).
 F1 (o Select en el mando) abre las opciones: controles, video (con la
 velocidad de batalla), pantalla, audio e idioma. En la lista de idiomas está
 "Espanol Latam".
+
+
+Novedades de 2.1.0
+------------------
+
+Tus partidas, ajustes y mods de 2.0.0 cargan tal cual. El juego actualiza solo su carpeta
+data la primera vez que lo abres (una exportación corta de lo nuevo).
+
+Mod Studio (solo escritorio: abre el juego con --studio):
+  - Editor de mundos: los escenarios se editan por modos (Terreno, Objetos, Personajes y
+    eventos, Historia, Probar) con árbol de escena, Inspector, paneles y barra flotante.
+  - Arte por referencia: pinta escenarios con las texturas de los originales, tus propios
+    materiales y piezas (escaleras, puentes, cornisas, edificios) cuya colisión se copia
+    exacta del original; cada objeto de los 294 escenarios originales, y las escaleras y
+    caídas encontradas en ellos, se colocan con su colisión.
+  - Los parches de escenarios originales ahora agregan objetos, salidas, eventos, árboles
+    para patear y zonas de combate.
+  - Emotes propios: los mods agregan emotes de globo desde imágenes o GIF animados, que se
+    ven en el globo del propio juego.
+  - 3D: el modelo de un Digimon (propio o de un original) en su ficha, sus animaciones con
+    el nombre de su uso en el juego, un panel 3D acoplable con pestaña de técnicas, la
+    cámara de batalla y "Jugar en el juego" para ver la animación completa de una técnica.
+  - Todo se lee con palabras: especiales, comandos de guion, campos de técnica, ataques y
+    técnicas en listas separadas, tablas con notas en español y las evoluciones de los ocho
+    compañeros originales editables en su ficha.
+  - El ejemplo training-field trae su propio material de arcilla y un emote de corazón.
 
 
 Novedades de 2.0.0
@@ -138,7 +164,7 @@ más chicos), así que puede tardar un poco más esa vez.
   - Carga más rápida entre zonas.
   - Nueva pestaña Opciones > Mods: activa o desactiva mods, cambia su orden y
     reinicia para aplicar.
-  - Opciones > System > "Prepare modding files" reemplaza las cuatro
+  - El Studio (Archivo > Exportar los datos del juego...) reemplaza las cuatro
     filas de exportación anteriores y exporta todo de una vez.
   - Todo lo que hay en el disco ya se puede exportar a data\ para modificarlo:
     videos, música y sonidos, arte de cartas, arte de escenarios, tablas del
@@ -244,7 +270,7 @@ muestre Android/data. Los ajustes y las partidas son los mismos archivos que
 en la PC, así que puedes copiar saves\default de la PC a la del aparato.
 
 Mods: se crean y se instalan en una PC (ver la guía de modding del
-repositorio; los ejemplos (training-field, sample-model y betamon-pack) se instalan en la PC con
+repositorio; los ejemplos (training-field y betamon-pack) se instalan en la PC con
 pc/examples/install_examples.sh del repositorio).
 Después copia la carpeta mods\ de la PC (sin `_template`) a la carpeta mods de
 arriba, abre Opciones > Mods para activarlos y reinicia el juego. El juego solo lee los mods al

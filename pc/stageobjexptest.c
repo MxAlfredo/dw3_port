@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 #include "shim/exp_core.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/stage_obj_export.h"
 #include "shim/text_data.h"
 

@@ -114,6 +114,70 @@
         }
       }
     },
+    "objects": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The map's objects (trees, signs: the StageTile table of the stage's setup), by their place in the table (\"obj-<n>\" of data/stages/s<nnn>/stage.json). Move them or change their piece; a table the game compiled is never written: the port patches a copy. \"add\" appends static objects of the stage's own sheet after the table's (no collision).",
+      "properties": {
+        "patch": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/objectPatch"
+          }
+        },
+        "add": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "x",
+              "y",
+              "frame"
+            ],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A name of your own for the object (the Studio's id)."
+              },
+              "x": {
+                "type": "integer",
+                "minimum": -32768,
+                "maximum": 32767
+              },
+              "y": {
+                "type": "integer",
+                "minimum": -32768,
+                "maximum": 32767
+              },
+              "frame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "description": "A frame of the stage's own object sheet."
+              },
+              "depth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255,
+                "default": 4,
+                "description": "Draw layer; 4 is the stage's standing objects, 2 is under the background."
+              },
+              "sorted": {
+                "type": "boolean",
+                "default": false,
+                "description": "Draw it sorted at its own y with the player."
+              },
+              "about": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
     "fishing": {
       "type": "object",
       "additionalProperties": false,
@@ -355,6 +419,10 @@
           "items": {
             "$ref": "#/$defs/talk"
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       },
       "oneOf": [
@@ -444,6 +512,10 @@
         },
         "talks": {
           "$ref": "#/$defs/lastTalkHasNoConditions"
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -576,6 +648,10 @@
               "description": "The direction the player must face; without it, any."
             }
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -707,6 +783,10 @@
               "description": "The direction the player must face; without it, any."
             }
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -749,6 +829,10 @@
               "maximum": 65534
             }
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -790,6 +874,10 @@
               "maximum": 65534
             }
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -849,6 +937,10 @@
           "minimum": 0,
           "maximum": 2147483647,
           "description": "BATTLE_SETUP.music, a SOUND value as the exported file shows it."
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -912,6 +1004,10 @@
               }
             }
           }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
         }
       }
     },
@@ -981,6 +1077,48 @@
           }
         }
       ]
+    },
+    "objectPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "index"
+      ],
+      "description": "Changes one map object; name at least one of x, y, frame, depth. A sorted object (drawn at its own y) keeps its offset when y changes.",
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4095,
+          "description": "The object's place in the stage's table."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Which piece of the stage's sprite sheet it draws."
+        },
+        "depth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "Drawing layer."
+        },
+        "about": {
+          "type": "string",
+          "description": "Free text for people; the game does not read it."
+        }
+      }
     }
   }
 }

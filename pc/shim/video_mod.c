@@ -462,3 +462,27 @@ int videoModValidate(const char *modDir, const char *modName) {
     closedir(d);
     return n;
 }
+
+int videoModCheckAvi(const char *path, VideoModCheck *out, char *why, size_t cap) {
+    char err[200];
+    long videoEnd;
+
+    memset(out, 0, sizeof *out);
+    if (why != NULL && cap > 0) why[0] = '\0';
+    videoModStop();
+    err[0] = '\0';
+    if (!openReplacement(path, "", "", err, sizeof err)) {
+        if (why != NULL && cap > 0) snprintf(why, cap, "%s", err[0] ? err : "unusable file");
+        return 0;
+    }
+    out->width = vm.info.width;
+    out->height = vm.info.height;
+    out->rate = vm.info.rate;
+    out->scale = vm.info.scale;
+    out->frames = vm.info.videoFrames;
+    out->hasAudio = vm.info.hasAudio;
+    videoEnd = (long)framesToSamples(vm.frames);
+    out->seconds = (double)(vm.srcOut > videoEnd ? vm.srcOut : videoEnd) / (double)VIDEO_MOD_RATE;
+    videoModStop();
+    return 1;
+}

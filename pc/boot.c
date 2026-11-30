@@ -81,14 +81,17 @@
 #include "menus/field_menu.h"
 #include "menus/gym.h" /* content-export E5e: the layouts game_tables.c mirrors */
 #include "shim/ext_state.h"
+#include "shim/test_profile.h"
 #include "shim/game_tables.h"
 #include "shim/item_ext.h"
 #include "shim/card_ext.h"
 #include "shim/mod_tools.h"
+#include "shim/emote_mods.h"
 #include "shim/mods.h"
 #include "shim/save_view.h"
 #include "shim/tech_ext.h"
 #include "shim/digimon_ext.h"
+#include "shim/battle_preview.h"
 #include "shim/partner_ext.h"
 #include "shim/partner_art.h"
 #include "shim/field_ext.h"
@@ -96,6 +99,7 @@
 #include "shim/text_data.h"
 #include "shim/host.h"
 #include "shim/options_system.h"
+#include "shim/exp_core.h"
 #include "shim/exp_types.h"
 #include "shim/host_memcard.h"
 #include "shim/model_bake.h"
@@ -107,6 +111,9 @@
 #include "shim/stage_export.h"
 #include "shim/stage_mod.h"
 #include "shim/stage_data.h"
+#include "core/map_layers.h"
+#include "core/map_pack.h"
+#include "core/png_write.h"
 #include "shim/stage_mods.h"
 #include "shim/stage_new.h"
 #include "shim/mod_stages.h"
@@ -143,6 +150,9 @@
 #include <signal.h>
 #include <ctype.h>
 #include <stdio.h>
+#ifdef DW3_STUDIO
+#include "studio/studio.h" /* ADR-017: the DW3 Mod Studio, desktop builds only */
+#endif
 
 /*
  * The other harnesses take exit by hand: the game's engine/game.h clashes
@@ -172,6 +182,7 @@ extern void *malloc(size_t size);
 extern void *memset(void *s, int c, size_t n);
 extern char *strrchr(const char *s, int c);
 extern unsigned char *pcCdReadDiscFile(int file, size_t *len); /* shim/host_cd.c: the disc bytes of a file number */
+extern int pcCdOpenFilesOnly(const char *image);              /* shim/host_cd.c: the disc files only (the Studio) */
 /* U7: the [mods] order/disabled text as a heap string (no length limit; NULL when absent), freed by the caller */
 extern char *inputCfgReadModsOrderAlloc(void);
 extern int inputCfgTakeFlag(int *argc, char **argv, const char *flag); /* shim/input_cfg.c */
@@ -190,6 +201,8 @@ extern void pcConfigLoad(const char *dataDir);
  */
 extern int atexit(void (*function)(void));
 extern int strcmp(const char *a, const char *b); /* see above: <string.h> is not usable here */
+extern char *strchr(const char *s, int c);
+extern int strncmp(const char *a, const char *b, size_t n);
 
 /* extended-state T2, test harness only: DW3_ITEM_DUMP=1 prints every non-zero item count (bag and
    extension) when the run ends, so a save/load round trip can be compared between two processes */
@@ -892,11 +905,39 @@ static void pcStageReadActors(const FieldState *st, SdStage *s, int withText, in
     }
 }
 
+/* the map objects (StageTile table, up to the first margin 0) into the model, in table order: "obj-<n>" of the export and the "index" of "objects"."patch" */
+static void pcStageReadObjects(const FieldState *st, SdStage *s) {
+    const StageTile *tile;
+    int i;
+
+    for (tile = st->objects, i = 0; tile != NULL && tile->margin != 0 && i < 4096; tile++, i++) {
+    }
+    if (i > 0) {
+        s->objects = (SdObject *)malloc((size_t)i * sizeof *s->objects);
+    }
+    for (tile = st->objects, i = 0; s->objects != NULL && tile != NULL && tile->margin != 0 && i < 4096; tile++, i++) {
+        SdObject *o = &s->objects[s->nobjects++];
+
+        o->x = tile->x;
+        o->y = tile->y;
+        o->frame = tile->frame;
+        o->depth = tile->depth;
+        o->anim = tile->anim;
+        o->margin = tile->margin;
+        o->clutRow = tile->clutRow;
+        o->visible = tile->visible;
+        o->cycle = tile->cycle;
+        o->cycleFirst = tile->cycleFirst;
+        o->cycleLast = tile->cycleLast;
+        o->cycleDelay = tile->cycleDelay;
+        o->sortY = tile->sortY;
+    }
+}
+
 /* FIELDSTG_state, as the stage just set it up, into the model */
 static void pcStageReadState(const SdSetup *su, SdStage *s) {
     const FieldState *st = &FIELDSTG_state;
     int i, maxImage = 1, language = (int)LANGUAGE;
-    const StageTile *tile;
 
     s->textFile = st->textFile != 0 ? st->textFile - language : -1;
     s->mapFile = st->mapFile;
@@ -912,9 +953,7 @@ static void pcStageReadState(const SdSetup *su, SdStage *s) {
     s->spriteColor[1] = st->spriteColor.g;
     s->spriteColor[2] = st->spriteColor.b;
     s->spriteColor[3] = st->spriteColor.cd;
-    for (tile = st->objects, i = 0; tile != NULL && tile->margin != 0 && i < 4096; tile++, i++) {
-        s->nobjects++;
-    }
+    pcStageReadObjects(st, s);
     pcStageReadActors(st, s, 1, &maxImage);
     if (st->images.actors != NULL) {
         for (i = 2; i <= maxImage && i < 64; i++) {
@@ -1059,6 +1098,120 @@ static size_t pcStaticsWalk(char *copy, int restore, size_t *changed) {
     return at;
 }
 
+/* The raw bytes of a file of the disc by its file number (malloc'ed, whole sectors), or NULL. Never a mod's or the es-419 copy: the export is of the player's own disc. */
+static uint8_t *pcStageDiscFile(int file, size_t *len) {
+    int sectors, first, i;
+    unsigned char frame[2352];
+    uint8_t *buf;
+
+    if (file <= 0 || !FILE_TABLE.exists(file)) {
+        return NULL;
+    }
+    sectors = (int)FILE_TABLE.getSectorCount(file);
+    first = (int)FILE_TABLE.getSector(file);
+    if (sectors <= 0 || sectors > 65536 || first <= 0) {
+        return NULL;
+    }
+    buf = (uint8_t *)malloc((size_t)sectors * 2048);
+    for (i = 0; buf != NULL && i < sectors; i++) {
+        if (!pcStageRead(NULL, (long)first + i, frame)) {
+            free(buf);
+            return NULL;
+        }
+        memcpy(buf + (size_t)i * 2048, frame + 24, 2048);
+    }
+    if (buf != NULL) {
+        *len = (size_t)sectors * 2048;
+    }
+    return buf;
+}
+
+/* ADR-019 section 1: the map layers (floor, floor1 when the stage sets it, areas, triggers: indexed PNG, the values are the layer's, the colours are false) and the background assembled from the
+   stage's PACK (indexed when its colours fit 256, else truecolour), written beside stage.json. What setupStage set in FIELDSTG_map names each layer
+   (file << 16 | entry of the TMPK); a stage without one just has no such file. The PACK (shared by up to a few stages) is cached by file number. */
+static int sStageBgFile = -1;
+static uint8_t *sStageBgPng;
+static size_t sStageBgLen;
+
+static void pcStageBgDrop(void) {
+    free(sStageBgPng);
+    sStageBgPng = NULL;
+    sStageBgLen = 0;
+    sStageBgFile = -1;
+}
+
+static void pcStageExportMaps(const SdSetup *su, const SdStage *s, SdExportStats *st) {
+    static const struct {
+        int index;
+        const char *name;
+    } layers[4] = {{FIELD_MAP_FLOOR0, "floor.png"}, {FIELD_MAP_FLOOR1, "floor1.png"}, {FIELD_MAP_AREAS, "areas.png"}, {FIELD_MAP_TRIGGERS, "triggers.png"}};
+    uint8_t pal[256 * 3];
+    int i;
+
+    mlFalsePalette(pal);
+    for (i = 0; i < 4; i++) {
+        int ref = FIELDSTG_map.files[layers[i].index];
+        size_t len = 0, size = 0;
+        uint8_t *file, *png = NULL;
+        const uint8_t *entry = NULL;
+        size_t pngLen = 0;
+        MlImage img;
+
+        if (ref == 0) {
+            continue;
+        }
+        file = pcStageDiscFile(ref >> 16, &len);
+        if (file == NULL) {
+            plogLine("stages", "%s: %s: file %d of the disc could not be read\n", su->name, layers[i].name, ref >> 16);
+            st->failed++;
+            continue;
+        }
+        if (mlArchiveEntry(file, len, ref & 0xFFFF, &entry, &size) == ML_OK && entry != NULL && mlDecode(entry, size, &img) == ML_OK) {
+            if (pngWriteIndexed(img.v, img.w, img.h, 8, pal, 256, NULL, 0, &png, &pngLen) == 0) {
+                sdExportPutFile(su->number, layers[i].name, png, pngLen, st);
+                free(png);
+            } else {
+                st->failed++;
+            }
+            mlImageFree(&img);
+        } else {
+            plogLine("stages", "%s: %s: entry %d of file %d is not a layer\n", su->name, layers[i].name, ref & 0xFFFF, ref >> 16);
+        }
+        free(file);
+    }
+    if (s->mapFile > 0) {
+        if (s->mapFile != sStageBgFile) {
+            size_t len = 0, outLen = 0;
+            uint8_t *pack = pcStageDiscFile(s->mapFile, &len), *rgb = NULL, *px = NULL, *png = NULL;
+            int w = 0, h = 0, bad = 0, n = 0;
+
+            pcStageBgDrop();
+            if (pack != NULL && mpAssembleBackground(pack, len, &w, &h, &rgb, &bad) == MP_OK) {
+                px = (uint8_t *)malloc((size_t)w * (size_t)h);
+                if (px != NULL && mpRgbToIndexed(rgb, w, h, px, pal, &n) == MP_OK) {
+                    pngWriteIndexed(px, w, h, 8, pal, n, NULL, 0, &png, &outLen);
+                } else {
+                    pngWriteRgb(rgb, w, h, &png, &outLen);
+                }
+                if (bad > 0) {
+                    plogLine("stages", "%s: background: %d damaged tile(s) skipped\n", su->name, bad);
+                }
+                sStageBgPng = png;
+                sStageBgLen = outLen;
+            }
+            sStageBgFile = s->mapFile;
+            free(px);
+            free(rgb);
+            free(pack);
+        }
+        if (sStageBgPng != NULL) {
+            sdExportPutFile(su->number, "background.png", sStageBgPng, sStageBgLen, st);
+        } else {
+            plogLine("stages", "%s: background: PACK file %d could not be assembled\n", su->name, s->mapFile);
+        }
+    }
+}
+
 static void pcExportStageData(const char *dataDir) {
     static const StageCodeEnv env = {NULL, NULL, pcSpecialRow, NULL};
     static FieldState savedState;
@@ -1077,6 +1230,7 @@ static void pcExportStageData(const char *dataDir) {
     if (dataDir == NULL) {
         return;
     }
+    expProgressStep("Stage data"); /* --export-all: the first step line */
     sdExportSetup(dataDir);
     for (su = SD_SETUPS; su->name != NULL && count < 512; su++) {
         numbers[count++] = su->number;
@@ -1179,12 +1333,21 @@ static void pcExportStageData(const char *dataDir) {
             if (sdExportPut(su->number, json, &st) != 0) {
                 failed++;
             }
+            if (setup != NULL) {
+                int before = st.failed;
+
+                pcStageExportMaps(su, &s, &st); /* FIELDSTG_map is what this stage's progress-0 setup left */
+                if (st.failed > before) {
+                    failed++;
+                }
+            }
             free(json);
         }
         done++;
         sdStageFree(&s);
     }
     pcStageTextDrop();
+    pcStageBgDrop();
     if (statics.buf != NULL) {
         pcStaticsWalk(statics.buf, 1, &staticsChanged);
         free(statics.buf);
@@ -1510,24 +1673,50 @@ s32 pcSpotPrize(s32 rare) {
     return 1;
 }
 
-/* the map objects with the hidden spots a patch added: the stage's own table, then a spot (animation 0xFF, as the game's: wstag330.c) for each, then the end */
-static int pcSpotsInstall(const SdStage *s, PcStageBuf *b) {
+/* A port-owned copy of the stage's map objects for a stage whose patches moved objects or added hidden spots (ADR-019 section 4): the table the setup left in
+   FIELDSTG_state.objects (const data compiled in src/field/stages, never written), up to its first margin 0 -- the same count pcStageReadObjects gave the model, so
+   "index" is the same -- with x, y, frame and depth of the objects a patch changed, then a hidden spot (animation 0xFF, as the game's: wstag330.c) for each spot the
+   patches added, then the end. The caller keeps it in the PcStageBuf and points FIELDSTG_state.objects at it. */
+static int pcObjectsInstall(const SdStage *s, PcStageBuf *b) {
     const StageTile *src = FIELDSTG_state.objects;
-    int n = 0, i;
+    int n = 0, i, total;
 
     if (src != NULL) {
-        for (; src[n].margin != 0 || src[n].y != 0; n++) {
+        for (; src[n].margin != 0 && n < 4096; n++) {
         }
     }
-    b->objects = (StageTile *)pcZalloc((size_t)(n + s->nspots) + 1, sizeof *b->objects);
+    total = s->nobjects > n ? s->nobjects : n; /* the objects "objects"."add" appended (S8) are the model's entries after the table's n */
+    b->objects = (StageTile *)pcZalloc((size_t)(total + s->nspots) + 1, sizeof *b->objects);
     if (b->objects == NULL) {
         return 0;
     }
     if (n > 0) {
         memcpy(b->objects, src, (size_t)n * sizeof *b->objects);
     }
+    for (i = 0; i < n && i < s->nobjects; i++) {
+        const SdObject *o = &s->objects[i];
+
+        b->objects[i].x = (s16)o->x;
+        b->objects[i].y = (s16)o->y;
+        b->objects[i].sortY = (s16)o->sortY;
+        b->objects[i].frame = (u8)o->frame;
+        b->objects[i].depth = (u8)o->depth;
+    }
+    for (i = n; i < s->nobjects; i++) { /* animation 0, no cycle: a static frame of the stage's own sheet */
+        const SdObject *o = &s->objects[i];
+        StageTile *t = &b->objects[i];
+
+        t->visible = 1;
+        t->anim = 0;
+        t->margin = (u8)(o->margin > 0 ? o->margin : 64);
+        t->depth = (u8)o->depth;
+        t->frame = (u8)o->frame;
+        t->x = (s16)o->x;
+        t->y = (s16)o->y;
+        t->sortY = (s16)o->sortY;
+    }
     for (i = 0; i < s->nspots; i++) {
-        StageTile *t = &b->objects[n + i];
+        StageTile *t = &b->objects[total + i];
 
         t->visible = 1;
         t->anim = 0xFF;
@@ -1866,6 +2055,11 @@ void pcStageWarpPoll(void) {
             pcFieldBattleBegin(key); /* dw3:battle-played/<key> and dw3:battle-won/<key> when the field comes back (shim/ext_state.h) */
         }
         FIELDSTG_startBattle(&b);
+    } else if (l.kind == SM_REQ_REFRESH) {
+        s32 made, removed;
+
+        pcFieldRefreshActors(&made, &removed);
+        PLOG("stages", PLOG_TRACE, "actors refreshed in place: %d made, %d removed\n", (int)made, (int)removed);
     } else if (l.kind == SM_REQ_EVENT) {
         FieldTask *field = (FieldTask *)TASK_REGISTRY.funcs.find(FIELD_TASK_FIELD, -1, -1);
 
@@ -1945,6 +2139,13 @@ static void pcActRun(int kind, const int *a) {
         smPostRequest(&l);
         break;
     }
+    case SC_ACT_REFRESH_ACTORS: {
+        SmRequest l = {SM_REQ_REFRESH, 0, 0, 0, 0, 0};
+
+        PLOG("stages", PLOG_TRACE, "action refresh-actors\n");
+        smPostRequest(&l); /* from the field's frame, like the others: the actors are tasks and the talk that ran this is one of them */
+        break;
+    }
     case SC_ACT_SOUND:
         if (a[0] >= 0 && a[0] < SC_SOUND_COUNT) {
             PLOG("stages", PLOG_TRACE, "action sound %s\n", scSoundName(a[0]));
@@ -1964,6 +2165,7 @@ static void pcInstallStageMods(void) {
     SmHost host;
 
     memset(&host, 0, sizeof host);
+    emModsLoad(); /* the balloons a mod brings: the stage scripts name them (emote-v1) */
     host.env = &env;
     host.stageExists = pcStageExists;
     host.stageMode = pcStageModeOf;
@@ -2174,6 +2376,8 @@ static int pcFollowerSprite(int partner) {
     return name != NULL && sBankFile >= 0 ? smSpriteFind(name) : -1;
 }
 
+void pcEmotesAlloc(SprVram *v); /* shim/emote_vram.c */
+
 static void pcFollowersBuild(SprVram *v) {
     int p, i;
 
@@ -2202,6 +2406,7 @@ static void pcFollowersBuild(SprVram *v) {
         PLOG("stages", PLOG_MODS, "follower sprite %s: character %d at VRAM (%d, %d), frames up to %dx%d\n", smSpriteName(c), c, sl.imageX, sl.imageY, fw, fh);
         sFollowCount++;
     }
+    pcEmotesAlloc(v); /* then the mods' own balloons (emote_vram.c): the same places whatever the stage */
     sFollowBuilt = 1;
 }
 
@@ -2353,6 +2558,9 @@ void pcStagePatchHook(void) {
     pcStageReadSlots(&FIELDSTG_state, &s);
     pcStageReadEvents(&FIELDSTG_state, &s);
     pcStageReadBattles(&FIELDSTG_state, &s);
+    if (mst == NULL) {
+        pcStageReadObjects(&FIELDSTG_state, &s); /* a patch's "objects" names the original's table by index */
+    }
     s.nimages = maxImage >= 2 ? maxImage - 1 : 0; /* the actor images the stage's own characters use: a patch can reuse those */
     if (smApplyStage(stageNumber, &s, &rep)) {
         PcStageBuf *sb = &sStageBuf[sStageBufNow ^ 1];
@@ -2375,7 +2583,7 @@ void pcStagePatchHook(void) {
             }
             pcApplyTalkHook(stageName, &sActorBuf[sActorBufNow], s.nactors);
         }
-        if (others > 0) {
+        if (others > 0 || rep.objectsPatched > 0 || rep.objectsAdded > 0) {
             pcStageBufFree(sb);
             if (rep.slotsPatched + rep.slotsAdded + rep.slotsRemoved > 0 && pcSlotsInstall(&s, sb)) {
                 FIELDSTG_state.slots = sb->slots;
@@ -2386,13 +2594,16 @@ void pcStagePatchHook(void) {
             if (rep.battlesPatched + rep.areasAdded > 0 && pcBattlesInstall(&s, sb)) {
                 FIELDSTG_state.battles = sb->battles;
             }
-            if (rep.spotsAdded > 0 && pcSpotsInstall(&s, sb)) {
+            if ((rep.spotsAdded > 0 || rep.objectsPatched > 0 || rep.objectsAdded > 0) && pcObjectsInstall(&s, sb)) {
                 FIELDSTG_state.objects = sb->objects;
             }
             sStageBufNow ^= 1;
         }
         PLOG("stages", PLOG_MODS, "%s: %d character(s) patched, %d added, %d removed, %d skipped, %d conflict(s); %d in the list now%s\n", stageName, rep.patched,
              rep.added, rep.removed, rep.skipped, rep.conflicts, s.nactors, rep.texts > 0 ? "; named texts resolved" : "");
+        if (rep.objectsPatched > 0 || rep.objectsAdded > 0) {
+            PLOG("stages", PLOG_MODS, "%s: %d map object(s) patched, %d added\n", stageName, rep.objectsPatched, rep.objectsAdded);
+        }
         if (others > 0) {
             PLOG("stages", PLOG_MODS, "%s: slots %d patched, %d added, %d removed; events %d patched, %d added; battles %d patched, %d area(s) added; fishing %d set, hidden spots %d added, %d prize list(s)\n", stageName,
                  rep.slotsPatched, rep.slotsAdded, rep.slotsRemoved, rep.eventsPatched, rep.eventsAdded, rep.battlesPatched, rep.areasAdded, rep.fishingSet,
@@ -2426,6 +2637,11 @@ static void pcModStageUpdate(PcModStageTask *task) {
     }
 }
 
+/* the loader of the mod stages (shim/stage_new.c) builds the objects table with MsTile, which has to be the game's StageTile byte for byte */
+_Static_assert(sizeof(MsTile) == sizeof(StageTile) && offsetof(MsTile, margin) == offsetof(StageTile, margin) && offsetof(MsTile, frame) == offsetof(StageTile, frame) &&
+                   offsetof(MsTile, clutRow) == offsetof(StageTile, clutRow) && offsetof(MsTile, x) == offsetof(StageTile, x) && offsetof(MsTile, cycleTime) == offsetof(StageTile, cycleTime),
+               "MsTile is StageTile");
+
 /* the end markers the field reads up to: a map object with margin 0 (commands.c, map_objects.c), a slot of type 0 (field.c), an event with id -1 (event.c:256) */
 static StageTile sModNoObjects[1];
 static StageSlot sModNoSlots[1];
@@ -2438,9 +2654,12 @@ static ActorImage sModNoImages[2 + SD_IMAGE_EXTRA_FIRST];
 /* A setupStage (wstag345.c:32-62 is the simplest) from the registry: FieldState, then the three map layers (entries 1-3 of the TMPK archive, entry 0 the
    object sheet) and the first map. A field the stage left at 0 takes the neutral value the field accepts (no music, no battles, no characters). */
 static void pcModStageSetup(const MsStage *ms) {
+    if ((ms->bgStage != 0 && ms->packFile == 0) || (ms->sheetStage != 0 && ms->sheetRef == 0)) {
+        nsResolveRefs((MsStage *)ms); /* the original's files, from its exported data (it may have been written after the stages were installed) */
+    }
     FIELDSTG_state.textFile = ms->textFile > 0 ? LANGUAGE + ms->textFile : 0;
-    FIELDSTG_state.mapFile = ms->packFile;
-    FIELDSTG_state.sheetEntry = msLayerRef(ms, 0);
+    FIELDSTG_state.mapFile = ms->packFile; /* the stage's own PACK, or the original's file named by "background" */
+    FIELDSTG_state.sheetEntry = ms->sheetStage != 0 ? ms->sheetRef : msLayerRef(ms, 0); /* the objects' sheet: the original's named by "objectSheet" */
     FIELDSTG_state.objects = ms->objects != NULL ? (StageTile *)ms->objects : sModNoObjects;
     FIELDSTG_state.slots = ms->slots != NULL ? (StageSlot *)ms->slots : sModNoSlots;
     FIELDSTG_state.imageEntry = ms->imageEntry;
@@ -2465,6 +2684,9 @@ static void pcModStageSetup(const MsStage *ms) {
     FIELDSTG_map.setFile(FIELD_MAP_FLOOR0, msLayerRef(ms, 1));
     FIELDSTG_map.setFile(FIELD_MAP_TRIGGERS, msLayerRef(ms, 2));
     FIELDSTG_map.setFile(FIELD_MAP_AREAS, msLayerRef(ms, 3));
+    if (ms->hasFloor1) {
+        FIELDSTG_map.setFile(FIELD_MAP_FLOOR1, msLayerRef(ms, 4)); /* the second floor, as wstag540 does */
+    }
     FIELDSTG_map.setFirstMap(0);
     if (ms->packFile == 0 || ms->layerFile == 0) {
         plogLine("stages", "the stage %s has no map files yet (pack %d, layers %d): the field will not draw it\n", ms->key, ms->packFile, ms->layerFile);
@@ -2661,6 +2883,11 @@ static void pcSetupRaw(const char *dataDir) {
 
 /* readable-assets A3: one bundle per original partner in data/partners (shim/partner_export.c). The file list and the sector reader are raw_export's:
    the disc directory of port_fs and a handle of its own. */
+static int pcPartnerFormId(void *ud, int partner) {
+    (void)ud;
+    return PC_DIGIMON(partner).id;
+}
+
 static void pcSetupPartners(const char *dataDir) {
     PartnerExportIo io;
 
@@ -2669,6 +2896,7 @@ static void pcSetupPartners(const char *dataDir) {
     }
     io.list = pcRawList;
     io.read = pcRawRead;
+    io.formId = pcPartnerFormId;
     io.ud = NULL;
     partnerExportSetup(dataDir, &io);
 }
@@ -2725,8 +2953,19 @@ static void pcSetupCards(const char *dataDir) {
 }
 
 /* readable-assets A7.5: the original field sprites in data/sprites/<name> (shim/sprite_export.c), through the same file list and sector reader. */
+static int pcCharacterEntry(int character) {
+    return character >= 0 && character < (int)FIELDSTG_fileEntryCount ? (int)FIELDSTG_fileEntries[character] : 0;
+}
+
+static int pcCharacterFileName(int file, char *path, size_t cap) {
+    return pcStageObjFileName(NULL, file, path, cap);
+}
+
 static void pcSetupSprites(const char *dataDir) {
     MenuExportIo io;
+    SpriteCharacterSource src = {0, pcCharacterEntry, pcCharacterFileName}; /* data/sprites/characters.json: FIELDSTG_fileEntries names each character's sprite file */
+
+    src.count = (int)FIELDSTG_fileEntryCount;
 
     if (dataDir == NULL) {
         return;
@@ -2735,6 +2974,7 @@ static void pcSetupSprites(const char *dataDir) {
     io.read = pcRawRead;
     io.ud = NULL;
     spriteExportSetup(dataDir, &io);
+    spriteExportSetCharacters(&src);
 }
 
 static void pcRawAfter(void) {
@@ -2841,7 +3081,7 @@ static void pcSetupAudio(const char *dataDir) {
     audioExportSetup(dataDir, &io);
 }
 
-/* B3: every exporter, once. The order is the System tab's "Prepare modding files" row and the order the settings.ini keys run in. A new
+/* B3: every exporter, once. The order is the export job's and the order the settings.ini keys run in. A new
    exporter is one row here (plus its own module): the keys, the row, --export-all and the shutdown at exit all walk this table. */
 #define EXP_JOB_FNS(p) p##ExportStart, p##ExportPump, p##ExportActive, p##ExportCounts, p##ExportStatus, p##ExportShutdown
 static const ExpType kExporters[] = {
@@ -4556,11 +4796,132 @@ static int pcValidateMods(const char *target, const char *dataDir) {
     layers.partnerOriginal = pcValidatePartnerOriginal;
     layers.partnerTraining = pcValidatePartnerTraining;
     layers.partnerDataEdited = pcValidatePartnerDataEdited;
-    layers.covered = "config,content,cards,digimon,tables,images,menus,partners,audio,video,stages,sprites";
+    layers.covered = "config,content,cards,digimon,tables,images,menus,partners,audio,video,stages,sprites,emotes";
     layers.ud = (void *)dataDir;
     fflush(stdout);
     return modToolsValidate(target, &layers, stdout);
 }
+
+#ifdef DW3_STUDIO
+/* The Studio's list of the original stages shows the place's name where the game has one: the entries of the stage's area name banner (FIELDSTG_areaNames, by mode)
+   in the STAREA and STNAME text files, which the data export wrote (data/text/<language>/<x>stname.json). A stage can run in several modes: the first with a name. */
+static int pcStudioPlaceLookup(int stage, int *area, int *place) {
+    const SdSetup *su;
+    SdStage s;
+    int i, k;
+
+    for (su = SD_SETUPS; su->name != NULL; su++) {
+        if (su->number != stage) {
+            continue;
+        }
+        memset(&s, 0, sizeof s);
+        pcStageModes(su, &s);
+        for (i = 0; i < s.nmodes; i++) {
+            for (k = 0; FIELDSTG_areaNames[k].mode != 0; k++) {
+                if (FIELDSTG_areaNames[k].mode == s.modes[i]) {
+                    *area = FIELDSTG_areaNames[k].area;
+                    *place = FIELDSTG_areaNames[k].place;
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* The Studio's first-open panel asks whether the modding data it reads is there and as new as the exporters: the same mark the exporters themselves skip by (ADR-005:
+   the `exporter` header of each manifest.json holds the version that wrote the folder, and an exporter whose mark is not its current version writes the folder
+   again). The families `--export-all` writes that the Studio reads: the stage data and its objects, the field sprites and the partners (and the tables/ files, which --export-all writes by registering the tables, so they are not part of this check). The disc is not
+   compared (the Studio has none): a data folder of another disc is rebuilt by the game's next start. 1 when all of them are current. */
+static int pcManifestCurrent(const char *dataDir, const char *rel, const char *key, unsigned version) {
+    char path[1200], dec[16];
+    const char *have;
+    TdManifest m;
+    int ok;
+
+    snprintf(path, sizeof path, "%s/%s", dataDir, rel);
+    if (!expManRead("studio", path, &m)) {
+        return 0;
+    }
+    have = tdKvFind(&m.exporter, key);
+    snprintf(dec, sizeof dec, "%u", version);
+    ok = have != NULL && strcmp(have, dec) == 0;
+    tdManifestFree(&m);
+    return ok;
+}
+
+static int pcStudioDataCurrent(const char *dataDir) {
+    if (dataDir == NULL || dataDir[0] == '\0') {
+        return 0;
+    }
+    return pcManifestCurrent(dataDir, "stages/manifest.json", "stage-data", (unsigned)SD_EXPORT_VERSION) &&
+           pcManifestCurrent(dataDir, "stages/manifest.json", "stage-objects", (unsigned)STAGE_OBJ_EXPORT_VERSION) &&
+           pcManifestCurrent(dataDir, "sprites/manifest.json", "sprites", (unsigned)SPRITE_EXPORT_VERSION) &&
+           pcManifestCurrent(dataDir, "partners/manifest.json", "partners", (unsigned)PARTNER_EXPORT_VERSION);
+}
+
+/* World Editor W3: the Studio's Digimon form runs the game's own loader, which reads the battle table and the fighters file of the disc (the Studio needs no disc
+   for anything else). Opens the disc the Studio was given (or the one the game remembers) for its files and hands the loader what pcInstallDigimon does:
+   1 when the loader has them, 0 when there is no disc (the form then says what it could not check). Once: later calls answer the same. */
+static int pcStudioDigimonBase(const char *discArg) {
+    static int done = -1;
+    char bin[1024];
+    size_t len = 0;
+    unsigned char *file;
+
+    if (done >= 0) {
+        return done;
+    }
+    done = 0;
+    if (!dpToolDisc(discArg, bin, (int)sizeof bin) || pcCdOpenFilesOnly(bin) != 0) {
+        return 0;
+    }
+    digimonExtSetDiscReader(pcCdReadDiscFile);
+    file = pcCdReadDiscFile(FILE_BATTLE_TABLE, &len);
+    digimonExtSetEnemyTable(file, len);
+    free(file);
+    file = pcCdReadDiscFile(FILE_FIGHTERS, &len);
+    digimonExtSetFighters(file, len);
+    free(file);
+    pcInstallModelOriginals(); /* W7: a model that says "from" bakes in the Studio's model editor the way the game bakes it */
+    done = 1;
+    return 1;
+}
+
+/* The Studio made a mod: read the mods folder again, the way the Studio started (the order of settings.ini) */
+static void pcStudioRescanMods(void) {
+    char modsDir[1024];
+    char *order;
+
+    if (!portPath(PP_MODS, modsDir, (int)sizeof(modsDir))) {
+        return;
+    }
+    order = inputCfgReadModsOrderAlloc();
+    modsInit(modsDir, order);
+    free(order);
+}
+
+/* ADR-017: --studio opens the DW3 Mod Studio instead of the game; like the mod tools it needs no disc */
+static int pcRunStudio(StudioOptions opt) {
+    char modsDir[1024];
+    char *order;
+
+    if (!portPath(PP_MODS, modsDir, (int)sizeof(modsDir))) {
+        modsDir[0] = '\0';
+    }
+    order = inputCfgReadModsOrderAlloc();
+    modsInit(modsDir[0] ? modsDir : NULL, order);
+    free(order);
+    opt.modsDir = modsDir[0] ? modsDir : NULL;
+    opt.rescanMods = pcStudioRescanMods;
+    opt.placeLookup = pcStudioPlaceLookup;
+    opt.digimonBase = pcStudioDigimonBase;
+    opt.characterOk = pcCharacterOk;
+    opt.dataCurrent = pcStudioDataCurrent;
+    return studioRun(&opt);
+}
+#endif
 
 /* U5: --list-mods and --new-mod need no disc: they run before anything else and exit */
 static int pcRunModTool(const ModToolsCmd *c) {
@@ -4580,6 +4941,222 @@ static int pcRunModTool(const ModToolsCmd *c) {
     free(order);
     modToolsCaptureEnd();
     return modToolsList(modsDir, stdout);
+}
+
+/* --start-stage <mod>:<stage>[@<spawn-id>] | original:sNNN: the scripted pad's own lanes, built from the name. A stage of a mod is entered by the `mode:<hex>`
+   token (the session mode msSeal gave it; padModeFire puts the player at the stage's start, which is where the chosen spawn goes), an original stage by the
+   `warp:<number>` token. Both start a fresh game like the harness runs (a party and a deck are given there, the same state as a direct mode start) and
+   `stay`, so the game keeps running until the window is closed. After pcInstallStageMods: the registry is sealed. 1 with the tokens in out, 0 with the
+   reason on stderr. */
+static int pcStartStageKeys(const char *spec, const char *extra, char *out, size_t cap) {
+    char key[MS_KEY_MAX + 1];
+    const char *at = strchr(spec, '@');
+    size_t keyLen = at != NULL ? (size_t)(at - spec) : strlen(spec);
+
+    if (keyLen == 0 || keyLen > MS_KEY_MAX || strchr(spec, ':') == NULL || (at != NULL && at[1] == '\0')) {
+        fprintf(stderr, "boot: --start-stage wants <mod>:<stage>[@<spawn-id>] or original:s<number>, got '%s'\n", spec);
+        return 0;
+    }
+    memcpy(key, spec, keyLen);
+    key[keyLen] = '\0';
+    if (strncmp(key, "original:s", 10) == 0 && key[10] >= '0' && key[10] <= '9') {
+        const char *n;
+
+        for (n = key + 10; *n >= '0' && *n <= '9'; n++) {
+        }
+        if (*n != '\0' || at != NULL) {
+            fprintf(stderr, "boot: --start-stage original:s<number> takes a stage number and no spawn, got '%s'\n", spec);
+            return 0;
+        }
+        /* the warp token reads what follows its comma as the story progress, so it goes last */
+        snprintf(out, cap, "stay%s%s,warp:%s", extra != NULL ? "," : "", extra != NULL ? extra : "", key + 10);
+        printf("boot: --start-stage %s: the original stage %s (warp)\n", spec, key + 10);
+        return 1;
+    }
+    {
+        MsStage *ms = msByKey(key);
+        int i;
+
+        if (ms == NULL) {
+            fprintf(stderr, "boot: --start-stage: there is no installed stage '%s' (%d installed", key, msCount());
+            for (i = 0; i < msCount() && i < 8; i++) {
+                fprintf(stderr, "%s %s", i == 0 ? ":" : ",", msAt(i)->key);
+            }
+            fprintf(stderr, ")\n");
+            return 0;
+        }
+        if (at != NULL) {
+            const MsSpawn *sp = NULL;
+
+            for (i = 0; i < ms->nSpawns; i++) {
+                if (strcmp(ms->spawns[i].id, at + 1) == 0) {
+                    sp = &ms->spawns[i];
+                }
+            }
+            if (sp == NULL) {
+                fprintf(stderr, "boot: --start-stage: the stage %s has no spawn '%s'", key, at + 1);
+                for (i = 0; i < ms->nSpawns; i++) {
+                    fprintf(stderr, "%s %s", i == 0 ? " (its spawns:" : ",", ms->spawns[i].id);
+                }
+                fprintf(stderr, "%s\n", ms->nSpawns > 0 ? ")" : "");
+                return 0;
+            }
+            /* the start of this run only: the registry is never saved, and padModeFire reads the stage's start as the place a field entered from a boot mode begins at */
+            ms->startX = sp->x;
+            ms->startY = sp->y;
+            ms->startDir = sp->dir;
+        }
+        snprintf(out, cap, "mode:%X,stay%s%s", (unsigned)ms->mode, extra != NULL ? "," : "", extra != NULL ? extra : ""); /* a script given as well follows the start */
+        printf("boot: --start-stage %s: mode 0x%X at (%d, %d) facing %d%s%s\n", spec, (unsigned)ms->mode, ms->startX, ms->startY, ms->startDir,
+               at != NULL ? ", spawn " : "", at != NULL ? at + 1 : "");
+    }
+    return 1;
+}
+
+/* Takes "--start-stage <value>" out of argv; NULL when it is not there */
+static const char *pcTakeStartStage(int *argc, char **argv) {
+    const char *value = NULL;
+    int i, out = 1;
+
+    for (i = 1; i < *argc; i++) {
+        if (strcmp(argv[i], "--start-stage") == 0 && i + 1 < *argc) {
+            value = argv[++i];
+        } else {
+            argv[out++] = argv[i];
+        }
+    }
+    *argc = out;
+    argv[out] = NULL;
+    return value;
+}
+
+/* Takes "--test-profile <file>" out of argv; NULL when it is not there */
+static const char *pcTakeTestProfile(int *argc, char **argv) {
+    const char *value = NULL;
+    int i, out = 1;
+
+    for (i = 1; i < *argc; i++) {
+        if (strcmp(argv[i], "--test-profile") == 0 && i + 1 < *argc) {
+            value = argv[++i];
+        } else {
+            argv[out++] = argv[i];
+        }
+    }
+    *argc = out;
+    argv[out] = NULL;
+    return value;
+}
+
+/* The names a test profile uses, resolved with the registries the run has loaded (the same lookups the mods' own names use) */
+static int pcProfileId(const char *name, const char *prefix, long lo, long hi) {
+    size_t n = strlen(prefix);
+    char *end;
+    long v;
+
+    if (strncmp(name, prefix, n) != 0) {
+        return -2; /* not an original name */
+    }
+    v = strtol(name + n, &end, 10);
+    return (name[n] != '\0' && *end == '\0' && v >= lo && v <= hi) ? (int)v : -1;
+}
+
+static int pcProfilePartner(const char *name) {
+    return pcPartnerFind(name); /* "dw3:partner/<n>" and "<mod>:<key>" */
+}
+
+static int pcProfileItem(const char *name) {
+    int id = pcProfileId(name, "dw3:item/", 1, 0x1FF);
+
+    if (id == -2) {
+        id = itemExtIdOf(name);
+    }
+    return id >= 1 && itemExtIdOk(id) ? id : -1;
+}
+
+static int pcProfileForm(const char *name) {
+    int id = pcProfileId(name, "dw3:digimon/", 3, 0xFFFF);
+
+    if (id == -2) {
+        id = digimonExtNewId(name);
+        if (id >= 0 && !digimonExtIsPartner(id)) {
+            id = -1;
+        }
+    }
+    return id >= 0 && findDigimon(id) >= 0 ? id : -1;
+}
+
+/* The technique preview's names (shim/preview_args.h): a Digimon is the fighter of the same number, a mod's by its "<mod>:<key>" */
+static int pcPreviewFighter(const char *name) {
+    int id = pcProfileId(name, "dw3:digimon/", 1, 0xFFFF);
+
+    if (id == -2) {
+        char *end;
+        long v = strtol(name, &end, 10);
+
+        id = name[0] != '\0' && *end == '\0' && v >= 1 && v <= 0xFFFF ? (int)v : digimonExtNewId(name);
+    }
+    return id >= 1 ? id : -1; /* that the battle has a fighter of that number is checked when it starts (shim/battle_preview.c) */
+}
+
+static int pcPreviewTech(const char *name, PreviewTech *out) {
+    int id = pcProfileId(name, "dw3:tech/", 1, PC_TECH_ORIG_COUNT);
+    const TechData *t;
+
+    if (id == -2) {
+        char *end;
+        long v = strtol(name, &end, 10);
+
+        id = name[0] != '\0' && *end == '\0' && v >= 1 && v <= PC_TECH_ORIG_COUNT ? (int)v : techExtIdOf(name);
+    }
+    if (id < 1) {
+        return 0;
+    }
+    t = &PC_TECH(id - 1);
+    out->script = t->script;
+    out->effect = t->scriptEffect;
+    out->sound = t->scriptSound;
+    /* the stage effect the battle gives a technique with an element or a family (WFIGHTMN_startTech), else none */
+    out->stage = t->element >= ELEMENT_FIRST || t->family >= FAMILY_FIRST ? (int)t->scriptStage : -1;
+    return 1;
+}
+
+static const char *pcPreviewEnv(const char *name) {
+    return getenv(name);
+}
+
+/* Reads the DW3_PREVIEW_* variables once the mods are loaded and arms the preview; 1 armed, 0 with the reason on stderr */
+static int pcArmPreview(void) {
+    static const PreviewHost host = {pcPreviewFighter, pcPreviewTech};
+    PreviewArgs args;
+    char err[240];
+    int r = previewParse(pcPreviewEnv, &host, &args, err, sizeof err);
+
+    if (r < 0) {
+        fprintf(stderr, "boot: --preview-technique: %s\n", err);
+        return 0;
+    }
+    if (r == 0) {
+        fprintf(stderr, "boot: --preview-technique needs DW3_PREVIEW_FIGHTER and DW3_PREVIEW_SCRIPT or DW3_PREVIEW_TECH (shim/preview_args.h)\n");
+        return 0;
+    }
+    battlePreviewArm(&args);
+    return 1;
+}
+
+/* Reads the --test-profile file once the mods are loaded (the names resolve against them); 1 with the profile armed, 0 with the reason on stderr */
+static int pcLoadTestProfile(const char *path) {
+    static const TpHost host = {pcProfilePartner, pcProfileItem, pcProfileForm};
+    static TestProfile profile;
+    char err[200];
+
+    if (tpLoad(path, &host, &profile, err, sizeof err) != 0) {
+        fprintf(stderr, "boot: --test-profile %s: %s\n", path, err);
+        return 0;
+    }
+    tpSetActive(&profile);
+    printf("boot: --test-profile %s: %d partner(s), %d item(s), %d flag(s), %d mod variable(s)\n", path, profile.nParty, profile.nItems, profile.nFlags,
+           profile.nVars);
+    return 1;
 }
 
 int main(int argc, char **argv) {
@@ -4602,6 +5179,10 @@ int main(int argc, char **argv) {
     int haveTool;
     char toolRoot[1024], toolName[300];
     const char *validateName = NULL;
+    const char *startStage = NULL;
+    const char *testProfile = NULL;
+    int previewTech;
+    char startKeys[400];
 
 
 #ifdef __ANDROID__
@@ -4624,9 +5205,35 @@ int main(int argc, char **argv) {
     }
     crashKind = faultReportTakeCrashArg(&argc, argv); /* R1: --crash-test[=segv|abort|fpe|bus|ill] forces a fault once the log is open (a test of the report) */
     exportAll = inputCfgTakeFlag(&argc, argv, "--export-all"); /* U4: export the heavy files and exit; the rest of the command line is as before */
+    previewTech = inputCfgTakeFlag(&argc, argv, "--preview-technique"); /* the Studio's "Play in the game": the battle test plays one script (DW3_PREVIEW_*) */
     toolRoot[0] = '\0';
+    startStage = pcTakeStartStage(&argc, argv); /* the Studio's Test button: straight into a stage; the rest of the command line is as before */
+    testProfile = pcTakeTestProfile(&argc, argv); /* the Studio's Test run: the state --start-stage starts from (shim/test_profile.h) */
+    if (testProfile != NULL && startStage == NULL) {
+        fprintf(stderr, "boot: --test-profile needs --start-stage: boot <disc> --start-stage <mod>:<stage> --test-profile <file>\n");
+        return 2;
+    }
+    if (testProfile != NULL) {
+        FILE *probe = fopen(testProfile, "rb");
+
+        if (probe == NULL) {
+            fprintf(stderr, "boot: --test-profile %s: cannot read it\n", testProfile);
+            return 2;
+        }
+        fclose(probe);
+    }
     haveTool = modToolsTakeArgs(&argc, argv, &tool); /* U5: --list-mods, --new-mod, --validate-mod(s): no game */
     portPathsEnsureTree(); /* the user folder's tree (shim/port_paths.h): saves, import, mods, data, logs */
+#ifdef DW3_STUDIO
+    {
+        StudioOptions studioOpt;
+
+        if (studioTakeArgs(&argc, argv, &studioOpt)) {
+            studioOpt.disc = argc >= 2 && argv[1][0] != '-' ? argv[1] : NULL; /* "boot <disc> --studio ...": the disc a Test launch is given */
+            return pcRunStudio(studioOpt);
+        }
+    }
+#endif
 #ifdef __ANDROID__
     if (argc > 1) {
         char harnessLog[PP_CAP];
@@ -4696,6 +5303,9 @@ int main(int argc, char **argv) {
         fprintf(stderr,
                 "usage: %s <disc.bin> [frames] [screenshot.png] [art-frame] [keys] "
                 "[capture-list] [art-regions]\n"
+                "      --start-stage <mod>:<stage>[@<spawn>] | original:s<number>: straight into a stage\n"
+                "      --test-profile <file>: with --start-stage, the state the run starts from\n"
+                "              (test-profile-v1: party, levels, items, money, progress, flags, mod variables)\n"
                 "      <frames>: the number of presented frames; 0 keeps the default 300\n"
                 "      <keys>: the scripted pad's tokens (pc/shim/host_pad.c): key names,\n"
                 "              barriers ('wait', 'field', ...), 'battle@<frame>:<keys>',\n"
@@ -4717,6 +5327,9 @@ int main(int argc, char **argv) {
         if (frames <= 0) {
             frames = DEFAULT_FRAMES;
         }
+    }
+    if ((startStage != NULL || previewTech) && argc <= 2) {
+        frames = 2000000000; /* no frame count given: a game to play, until the window is closed */
     }
     withShot = argc > 3;
     if (argc > 4) {
@@ -4799,6 +5412,9 @@ int main(int argc, char **argv) {
         pcExportContentReference();
         expTypesSet(kExporters, (int)(sizeof kExporters / sizeof kExporters[0])); /* the System tab's row; before its rows are added */
         expTypesSetup(haveData ? dataDir : NULL);
+        if (exportAll) {
+            expProgressEnable(); /* "export: <n>/<total> <name>" per step on stdout (the Studio's first-open panel reads them) */
+        }
         pcInstallModStageStatus();
         gameTablesRegisterEvents(); /* S3: the condition tables (the executable's data, patched once) and the mods' own special conditions, which the patches below name */
         pcInstallStageMods();
@@ -4811,6 +5427,8 @@ int main(int argc, char **argv) {
             return pcValidateMods(validateName, haveData ? dataDir : NULL);
         }
         if (exportAll) {
+            /* the data tables (tables/*.json) are written by registering them: the game does that at its first start, so do it here too (no window, as --validate-mod) */
+            pcRegisterStateScopes();
             /* U4: no window; the exporters' worker threads and the progress lines are in shim/options_system.c */
             return haveData ? optionsSystemExportAllRun() : 1;
         }
@@ -4868,6 +5486,21 @@ int main(int argc, char **argv) {
     /* T17: arm the scripted key sequence (NULL: the keyboard path is wired
        anyway and the owner presses keys himself). After PsyX_Initialise, so
        the window the keys are aimed at exists. */
+    if (startStage != NULL) {
+        if (!pcStartStageKeys(startStage, keys, startKeys, sizeof startKeys)) {
+            return 2;
+        }
+        keys = startKeys;
+        if (testProfile != NULL && !pcLoadTestProfile(testProfile)) {
+            return 2;
+        }
+    }
+    if (previewTech) {
+        if (!pcArmPreview()) {
+            return 2;
+        }
+        keys = "battle:1,stay"; /* the battle test (WFIGHTTS), for as long as the window stays open */
+    }
     pcBootPadInit(keys);
 
     printf("boot: the game's own main(), %dx%d window, %d frames\n", width, height, (int)frames);

@@ -1,13 +1,13 @@
 {
   "$schema": "../../../../../../docs/modding/schema/stage-patch.schema.json",
   "format": "stage-patch-v1",
-  "about": "Central Park: Betamon's DDNA quest, shaped like the game's own partner quests (wstag375/wstag450 and the like). A fisher (character 43, image 6, the ones the stage's own DDNA givers use) shows up in the story window of the stage's own givers (special 0x24 = progress 14-38) and asks for the DDNA only while the party's levels add up to 45-74 (the same two thresholds as the stage's Patamon and Renamon givers). The request line re-enters the stage (warp) so the actors are made again, and then a river Digimon (its own sprite, sprites/river-digimon) appears while the request stands and the DDNA is not yours yet: talk -> event battle against MegaSeadramon (encounter betamon-pack:megaseadramon) -> talk again after winning -> the DDNA with the item-received signal (special 0x13). With the DDNA the fisher unlocks Betamon (special_conditions row give-betamon) and keeps it in the bag, like the originals.",
+  "about": "Central Park: Betamon's DDNA quest, shaped like the game's own partner quests (wstag375/wstag450 and the like). A fisher (character 43, the one the stage's own DDNA givers use, with a slot of its own: sharing image 6 with the stage's Kazuki made both draw each other's frames) shows up in the story window of the stage's own givers (special 0x24 = progress 14-38) and asks for the DDNA only while the party's levels add up to 45-74 (the same two thresholds as the stage's Patamon and Renamon givers). The request line ends with refresh-actors, which makes the actors again in place (no stage load), and then a river Digimon (its own sprite, sprites/river-digimon) appears while the request stands and the DDNA is not yours yet: talk -> event battle against MegaSeadramon (encounter betamon-pack:megaseadramon) -> talk again after winning -> the DDNA with the item-received signal (special 0x13). With the DDNA the fisher unlocks Betamon (special_conditions row give-betamon) and keeps it in the bag, like the originals.",
   "actors": {
     "add": [
       {
         "key": "fisher",
+        "about": "The fisher who starts the Betamon DDNA quest: he asks for the DDNA only in the story window and while the party levels fit, then hands Betamon over once you bring it.",
         "character": 43,
-        "image": 6,
         "x": 900,
         "y": 960,
         "dir": 0,
@@ -38,7 +38,7 @@
           {
             "text": "betamon-pack:request",
             "conditions": [["mod-flag", "betamon-pack:quest", 0]],
-            "actions": [["mod-flag", "betamon-pack:quest", 1], ["warp", 330, 900, 985, 4]]
+            "actions": [["mod-flag", "betamon-pack:quest", 1], ["refresh-actors"]]
           },
           {
             "text": "betamon-pack:request"
@@ -47,6 +47,7 @@
       },
       {
         "key": "river-digimon",
+        "about": "The river Digimon that appears while the quest stands and the DDNA is not yours yet: talk to it to fight MegaSeadramon and win the DDNA.",
         "sprite": "river-digimon",
         "x": 1010,
         "y": 1012,

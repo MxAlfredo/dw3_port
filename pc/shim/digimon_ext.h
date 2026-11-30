@@ -54,8 +54,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef PC_EXT_PLAIN /* the Studio (C++, no game headers) reads the field API only: it defines PC_EXT_PLAIN */
 #include "content.h"
 #include "engine/game_state.h"
+#endif
 
 /* sizeof(BattleTableEntry): boot.c asserts it, so this unit can read the table without the game headers */
 #define PC_BATTLE_ROW_SIZE 70
@@ -77,8 +79,10 @@ void digimonExtReset(void);
 /* 1 when digimon/<key>/ is original fighter <nnn>'s folder (d<nnn>: "d" and three digits): a change of that fighter, never a new Digimon */
 int digimonExtKeyIsOriginal(const char *key);
 
+#ifndef PC_EXT_PLAIN
 /* The Digimon type of the content core (reference export: contentReferenceText); ids 3..470 */
 const ContentType *digimonExtType(void);
+#endif
 
 /* DIGNAM entry of fighter `id` (a partner's or an enemy's nameId), or -1 when no such fighter */
 int digimonExtNameId(int id);
@@ -120,10 +124,34 @@ int digimonExtPlaceCount(void);
 void digimonExtPlaceTarget(int i, int *encounter, int *slot);   /* the encounter's index and the slot 0..2 of placement i */
 /* The BattleEnemy row of placement i (lives until digimonExtReset), the values it leaves out taken from `orig`, the row the
    slot has now (may be NULL); NULL when a needed value is missing. The host points Encounter.enemies[slot] at it. */
+#ifndef PC_EXT_PLAIN
 BattleEnemy *digimonExtPlaceRow(int i, const BattleEnemy *orig);
+#endif
 
 /* Applies the enemy patches to a battle table read buffer (BattleTableEntry records). Cheap when none. */
 void digimonExtPatchBattleTable(uint8_t *buf, size_t len);
 int digimonExtEnemyPatchCount(void);
+
+
+/* ---- the fields a form edits (World Editor W3): the loader's own table, seen flat ---- */
+
+/* Field i of a facet (partner 1: a DigimonData row, partner 0: an enemy's battle table row), named as the form writes it: "hp", "family", "itemChance",
+   or a member of a group with a dot ("stats.strength", "resistances.3", "statusResists.sleep", "statGrowth.speed", "knownLevels.0") and, for a partner form,
+   "skills.1.level" .. "skills.6.level". The techniques of "skills" / "techs" and an enemy's "item" are references, not numbers: they have no field here.
+   onlyOriginalValues: only a value some original row of the facet has is accepted (the field indexes a game table; digimonExtFieldValues lists them).
+   digimonExtFieldCheck: 1 when the loader accepts `value`, else 0 and the reason in `why` (the words after "rejected:" in its log line). */
+typedef struct DigimonExtFieldInfo {
+    const char *name;
+    long lo, hi;
+    int onlyOriginalValues;
+} DigimonExtFieldInfo;
+int digimonExtFieldCount(int partner);
+int digimonExtFieldAt(int partner, int i, DigimonExtFieldInfo *out);
+int digimonExtFieldCheck(int partner, const char *name, double value, char *why, size_t cap);
+/* The distinct values the original rows of the facet have in a field, ascending (at most cap); needs the battle table for an enemy. */
+int digimonExtFieldValues(int partner, const char *name, long *out, int cap);
+/* The value of a field of original fighter `id` (a partner form's DigimonData row, or an enemy's battle table row): 1 and the value in *out; 0 when there is
+   no such field or fighter (an enemy needs the battle table, digimonExtSetEnemyTable). */
+int digimonExtFieldOf(int id, const char *name, long *out);
 
 #endif

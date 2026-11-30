@@ -21,9 +21,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "stage_codes.h"
+#include "../core/stage_codes.h"
 
-#define SD_EXPORT_VERSION 4
+#define SD_EXPORT_VERSION 6
 #define SD_FORMAT "stage-v1"
 
 typedef struct SdList {
@@ -132,6 +132,16 @@ typedef struct SdSpot {
     int x, y;
 } SdSpot;
 
+/* A map object (StageTile, include/field/field_map.h): a tree, a sign, an animated piece, or a hidden spot (anim SD_OBJECT_HIDDEN_SPOT). The `id` the file shows
+   is "obj-<n>" by its place in the table; the loader reads it from the order. cycleTime is runtime state and not kept. */
+#define SD_OBJECT_HIDDEN_SPOT 0xFF
+typedef struct SdObject {
+    int x, y;
+    int frame, depth, anim, margin, clutRow, visible;
+    int cycle, cycleFirst, cycleLast, cycleDelay;
+    int sortY;
+} SdObject;
+
 typedef struct SdImage {
     int x, y, imageX, imageY, u, v, clutX, clutY;
 } SdImage;
@@ -151,7 +161,8 @@ typedef struct SdStage {
     int soundBank, music;
     int startX, startY, startDir; /* as the game keeps them (pixels * 256) */
     int spriteColor[4];
-    int nobjects;     /* map objects (StageTile) */
+    SdObject *objects; /* the map objects (StageTile) in table order */
+    int nobjects;
     SdImage *images;  /* the ActorImages from index 2 on, as many as the actors use */
     int nimages;
     int *extra;       /* S9: the character each extra actor image (SD_IMAGE_EXTRA_FIRST + k) is for; only smApplyStage fills it */
@@ -239,6 +250,8 @@ void sdExportSetup(const char *dataDir);
 int sdExportUpToDate(const int *numbers, int count);
 /* Writes <data>/stages/s<nnn>/stage.json under the manifest rule. 0, or -1 on a failure. */
 int sdExportPut(int number, const char *text, SdExportStats *st);
+/* The same rule for any file of the stage's folder (floor.png, background.png...): `name` is relative to data/stages/s<nnn>/ */
+int sdExportPutFile(int number, const char *name, const void *bytes, size_t len, SdExportStats *st);
 /* Stamps the exporter version (when nothing failed) and saves the manifest. */
 void sdExportEnd(int ok);
 

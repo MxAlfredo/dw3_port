@@ -16,7 +16,7 @@
 #include "shim/partner_art.h"
 #include "shim/partner_bundle.h"
 #include "shim/partner_export.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/sprite_data.h"
 #include "shim/text_data.h"
 

@@ -911,7 +911,7 @@ static void partnerJson(Sb *b, int p, const char *key, const char *title, const 
     sbf(b, " \"title\": \"%s\",\n", title);
     sbf(b, " \"disc\": { \"id\": \"dw3:partner/%d\", \"files\": [\"DAT/FIELD/SPRT/%s.BIN\", \"DAT/MCARD/STMCRDCS.BIN\", \"DAT/MCARD/STMCRDTM.BIN\"] },\n", p,
         lay->fieldFile);
-    sbf(b, " \"firstForm\": \"dw3:digimon/%d\",\n", p);
+    if (sIo.formId != NULL) sbf(b, " \"firstForm\": \"dw3:digimon/%d\",\n", sIo.formId(sIo.ud, p));
     sbf(b, " \"portrait\": { \"file\": \"portrait.png\", \"cell\": [32, 32], \"cells\": %d, \"animation\": [", lay->portraitCells);
     for (c = 0; c < lay->portraitCells; c++) sbf(b, "%s%d", c ? ", " : "", c);
     for (c = lay->portraitCells - 2; c > 0; c--) sbf(b, ", %d", c);

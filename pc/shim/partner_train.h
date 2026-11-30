@@ -22,7 +22,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "png_read.h"
+#include "../core/png_read.h"
 #include "pc/train_set.h"
 
 #define PT_TRAININGS 12 /* the training files (rows 1..12 of STGTRAIN_files; rows 13..24 repeat them) */

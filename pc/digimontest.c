@@ -327,6 +327,54 @@ static void testNoMods(void) {
     unloadAll();
 }
 
+/* World Editor W3: the flat field API the Studio's Digimon form reads (the loader's own table) */
+static void testFields(void) {
+    DigimonExtFieldInfo info;
+    char why[200];
+    long v, vals[16];
+    int i, n, seenSkill = 0, seenStat = 0;
+
+    loadAll();
+    CHECK(digimonExtFieldCount(1) == 49 && digimonExtFieldCount(0) == 19);
+    for (i = 0; i < digimonExtFieldCount(1); i++) {
+        CHECK(digimonExtFieldAt(1, i, &info));
+        seenSkill += strcmp(info.name, "skills.6.level") == 0;
+        seenStat += strcmp(info.name, "stats.charisma") == 0;
+    }
+    CHECK(seenSkill == 1 && seenStat == 1 && !digimonExtFieldAt(1, 49, &info) && !digimonExtFieldAt(0, 19, &info));
+    CHECK(digimonExtFieldAt(0, 0, &info) && strcmp(info.name, "family") == 0 && info.onlyOriginalValues == 1);
+    /* the loader's own ranges and messages */
+    CHECK(digimonExtFieldCheck(1, "hp", 255, why, sizeof why) == 1);
+    CHECK(digimonExtFieldCheck(1, "hp", 256, why, sizeof why) == 0 && strstr(why, "0..255") != NULL);
+    CHECK(digimonExtFieldCheck(1, "stats.strength", 999, why, sizeof why) == 1 && digimonExtFieldCheck(1, "stats.strength", 1000, why, sizeof why) == 0);
+    CHECK(digimonExtFieldCheck(1, "resistGrowth.0", 0, why, sizeof why) == 0 && strstr(why, "1..5") != NULL);
+    CHECK(digimonExtFieldCheck(1, "skills.2.level", 100, why, sizeof why) == 0 && strstr(why, "1..99") != NULL);
+    CHECK(digimonExtFieldCheck(1, "skills.2.level", 99, why, sizeof why) == 1);
+    CHECK(digimonExtFieldCheck(0, "itemChance", 1023, why, sizeof why) == 1 && digimonExtFieldCheck(0, "itemChance", 1024, why, sizeof why) == 0);
+    CHECK(digimonExtFieldCheck(0, "stats.attack", 32767, why, sizeof why) == 1 && digimonExtFieldCheck(0, "stats.charisma", 1, why, sizeof why) == 0);
+    CHECK(digimonExtFieldCheck(1, "family", 99, why, sizeof why) == 0 && strstr(why, "any original partner form") != NULL);
+    CHECK(digimonExtFieldCheck(1, "family", 2, why, sizeof why) == 1);
+    CHECK(digimonExtFieldCheck(0, "family", 7, why, sizeof why) == 0 && strstr(why, "any original enemy") != NULL);
+    CHECK(digimonExtFieldCheck(0, "family", 3, why, sizeof why) == 1);
+    CHECK(digimonExtFieldCheck(1, "nope", 1, why, sizeof why) == 0 && strcmp(why, "unknown field") == 0);
+    /* the values an original uses */
+    n = digimonExtFieldValues(1, "family", vals, 16);
+    CHECK(n == 3 && vals[0] == 1 && vals[1] == 2 && vals[2] == 3);
+    n = digimonExtFieldValues(0, "family", vals, 16);
+    CHECK(n == 3 && vals[0] == 2 && vals[1] == 3 && vals[2] == 4);
+    /* the originals' own values: a partner row and an enemy row */
+    CHECK(digimonExtFieldOf(3, "hp", &v) && v == 10);
+    CHECK(digimonExtFieldOf(3, "stats.strength", &v) && v == 100);
+    CHECK(digimonExtFieldOf(3, "resistances.2", &v) && v == 30);
+    CHECK(digimonExtFieldOf(3, "skills.2.level", &v) && v == 20);
+    CHECK(digimonExtFieldOf(206, "itemChance", &v) && v == 10);
+    CHECK(digimonExtFieldOf(206, "stats.attack", &v) && v == 100);
+    CHECK(digimonExtFieldOf(207, "stats.wisdom", &v) && v == 131);
+    CHECK(digimonExtFieldOf(206, "family", &v) && v == 2);
+    CHECK(!digimonExtFieldOf(206, "hp", &v) && !digimonExtFieldOf(3, "itemChance", &v) && !digimonExtFieldOf(9999, "hp", &v));
+    unloadAll();
+}
+
 static void testChanges(void) {
     DigimonData snap[55];
     unsigned char buf[sizeof gTable], orig[sizeof gTable];
@@ -1549,6 +1597,7 @@ int main(void) {
         if (system(cmd)) return 2;
     }
     testNoMods();
+    testFields();
     testChanges();
     snprintf(cmd, sizeof cmd, "rm -rf '%s/mods'", gRoot);
     if (system(cmd)) {}

@@ -26,7 +26,7 @@ pc/android/.gradle/
 *.bin
 settings.ini
 # the only .bin files in the repository are synthetic test models
-!/pc/examples/mods/sample-model/content/models/robot/robot.bin
+!/pc/test_fixtures/studio_models/model-fixture/digimon/boxbot/model/robot.bin
 !/pc/test_fixtures/model/robot/*.bin
 
 # signing keys and local build settings

@@ -17,8 +17,16 @@
  * accommodation, not a fix to the game, the same pattern as
  * pc/field/file_loader.c (T22).
  *
- * Keep this file in sync with the upstream unit: apart from the guard (and
- * this comment), its body is copied verbatim from
+ * Second host difference: FIELDSTG_balloonCommand also reads the command
+ * 1024 + n (n = 2..10) as "balloon animation n" (W9 U4), so a mod's script can
+ * show every picture row of FIELDSTG_triggerAnims; no original script sends it.
+ *
+ * Third: a mod's own balloon kinds (emote-v1, shim/emote_mods.h): the command SC_EMOTE_COMMAND_BASE (1035) + n puts the n-th emote over the actor, key2 is
+ * then BALLOON_EMOTE_FIRST + n and the picture is a frame of the mod's own PNGs (drawn by shim/emote_vram.c from the port's VRAM band) instead of a row of
+ * FIELDSTG_triggerAnims. The pop-up bubble is still the game's own.
+ *
+ * Keep this file in sync with the upstream unit: apart from the guard, that
+ * addition (and this comment), its body is copied verbatim from
  * src/field/field_mode/balloon.c. pc/Makefile drops that upstream unit from
  * the field-mode glob and compiles this one in its place.
  */
@@ -40,6 +48,25 @@ s32 FIELDSTG_stepBalloonAnim(Balloon *task) {
     return FIELDSTG_triggerAnims[task->key2][task->frame];
 }
 
+/* A mod's own balloon kind (shim/emote_mods.h, shim/emote_vram.c): its balloon style is BALLOON_EMOTE_FIRST + its index */
+#define BALLOON_ANIM_COUNT 11
+#define BALLOON_EMOTE_FIRST BALLOON_ANIM_COUNT
+extern int pcEmoteFrames(int index);
+extern int pcEmoteTime(int index, int frame);
+extern void pcEmoteDraw(SpriteDrawer *sprite, int index, int frame, s32 x, s32 y);
+
+/* Steps a mod balloon's animation: task->frame is the picture and task->time what is left of it (set when the balloon is told its kind) */
+static s32 stepEmote(Balloon *task, int index) {
+    int count = pcEmoteFrames(index);
+
+    task->time -= GFX.funcs.getFrameTime();
+    if (count > 0 && task->time < 0) {
+        task->frame = task->frame + 1 >= count ? 0 : task->frame + 1;
+        task->time = pcEmoteTime(index, task->frame);
+    }
+    return task->frame;
+}
+
 /* Draws a balloon over its actor: its frame, and once open, its animation */
 void FIELDSTG_drawBalloon(Balloon *task) {
     SpriteDrawer sprite;
@@ -56,8 +83,13 @@ void FIELDSTG_drawBalloon(Balloon *task) {
     sprite.setLayerId(FIELD_LAYER_MAP, 1);
     sprite.setTexture(FIELD_SPRITES_X, FIELD_SPRITES_Y);
     if (task->substate == 2) {
-        frame = FIELDSTG_stepBalloonAnim(task);
-        sprite.draw(FILE_CACHE.getEntry(FIELD_SPRITES_FILE << 16), frame, pos.x, pos.y - 0x1B);
+        if (task->key2 >= BALLOON_EMOTE_FIRST) {
+            frame = stepEmote(task, task->key2 - BALLOON_EMOTE_FIRST);
+            pcEmoteDraw(&sprite, task->key2 - BALLOON_EMOTE_FIRST, frame, pos.x, pos.y - 0x1B);
+        } else {
+            frame = FIELDSTG_stepBalloonAnim(task);
+            sprite.draw(FILE_CACHE.getEntry(FIELD_SPRITES_FILE << 16), frame, pos.x, pos.y - 0x1B);
+        }
     }
     sprite.draw(FILE_CACHE.getEntry(FIELD_SPRITES_FILE << 16), task->pop >> 2, pos.x, pos.y - 0x1B);
 }
@@ -138,10 +170,18 @@ void FIELDSTG_createPlayerBalloon(s32 id) {
     FIELDSTG_createBalloon(0, 0, id);
 }
 
+/* The port's addition to the balloon's script commands (stage_vocab.h, "balloon" style 2..10): the command 1024 + n (n = 2..10) puts the balloon over
+   the actor id with animation n, a row of FIELDSTG_triggerAnims the game's own prompts use (ladder, drop, gauge, exits). The game's handler ignores every
+   command but 0x325, 0x326 and 0x327, so no original script is affected. */
+#define BALLOON_COMMAND_ANIM_BASE 1024
+#define BALLOON_EMOTE_COMMAND_BASE (BALLOON_COMMAND_ANIM_BASE + BALLOON_ANIM_COUNT) /* = SC_EMOTE_COMMAND_BASE (core/stage_codes.h) */
+
 /* A balloon's script commands: 0x325 and 0x327 put it over the actor id with
    animation 0 or 1, 0x326 pops it shut */
 void FIELDSTG_balloonCommand(Balloon *task, s32 command, s32 id) {
     if (task != NULL) {
+        s32 anim = -1;
+
         switch (command) {
         case 0x325:
             task->key2 = 0;
@@ -152,8 +192,27 @@ void FIELDSTG_balloonCommand(Balloon *task, s32 command, s32 id) {
         case 0x326:
             task->setState(task, TASK_DONE);
             break;
+        default:
+            /* host addition: the other animations of the sheet (see above) */
+            if (command >= BALLOON_COMMAND_ANIM_BASE + 2 && command < BALLOON_COMMAND_ANIM_BASE + BALLOON_ANIM_COUNT) {
+                anim = command - BALLOON_COMMAND_ANIM_BASE;
+                if (task->key2 != anim) {
+                    task->frame = 0; /* start the new row at its first picture */
+                    task->time = 0;
+                }
+                task->key2 = anim;
+            } else if (command >= BALLOON_EMOTE_COMMAND_BASE && pcEmoteFrames(command - BALLOON_EMOTE_COMMAND_BASE) > 0) {
+                /* a mod's own balloon: starts at its first picture */
+                anim = command - BALLOON_EMOTE_COMMAND_BASE + BALLOON_EMOTE_FIRST;
+                if (task->key2 != anim) {
+                    task->frame = 0;
+                    task->time = pcEmoteTime(anim - BALLOON_EMOTE_FIRST, 0);
+                }
+                task->key2 = anim;
+            }
+            break;
         }
-        if (command == 0x325 || command == 0x327) {
+        if (command == 0x325 || command == 0x327 || anim >= 0) {
             task->actor = TASK_REGISTRY.funcs.find(FIELD_TASK_ACTOR, id, -1);
         }
     }

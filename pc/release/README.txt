@@ -1,4 +1,4 @@
-DW3 Port 2.0.0
+DW3 Port 2.1.0
 ==============
 
 Downloads, new versions and the source: https://github.com/MxAlfredo/dw3_port/releases
@@ -15,11 +15,11 @@ Italian (often named "Digimon World 2003 (Europe) (En,Fr,De,Es,It)"), as a
 Getting started
 ---------------
 
-The downloads of version 2.0.0 are named:
-  DW3Port-2.0.0-Setup.exe               Windows installer
-  DW3Port-2.0.0-windows-portable.zip    Windows, portable
-  DW3Port-2.0.0-x86_64.AppImage         Linux
-  DW3Port-2.0.0-android.apk             Android
+The downloads of version 2.1.0 are named:
+  DW3Port-2.1.0-Setup.exe               Windows installer
+  DW3Port-2.1.0-windows-portable.zip    Windows, portable
+  DW3Port-2.1.0-x86_64.AppImage         Linux
+  DW3Port-2.1.0-android.apk             Android
 
 Windows, installer (DW3Port-...-Setup.exe)
   Run it. On the "Your game" page, choose your disc image and, if you want to
@@ -55,6 +55,32 @@ Controllers work too (Xbox, PlayStation and most others).
 F1 (or Select on the controller) opens the options: controls, video (with the
 battle speed), display, audio and language. The language list includes
 "Espanol Latam".
+
+
+What's new in 2.1.0
+-------------------
+
+Your saves, settings and 2.0.0 mods load as they are. The game updates its data folder by
+itself the first time you start (a short export of what is new).
+
+Mod Studio (desktop only: run the game with --studio):
+  - World editor: stages are edited by modes (Terrain, Objects, Characters & events,
+    Story, Test) with a scene tree, an Inspector, docks and a floating toolbar.
+  - Art by reference: paint stages with the textures of the original stages, your own
+    materials, and pieces (stairs, bridges, ledges, buildings) whose collision is
+    copied exactly from the original; every object of the 294 original stages, and the
+    ladders and drops found in them, can be placed with their collision.
+  - Patches of original stages can now add objects, exits, events, kick trees and
+    battle zones.
+  - Own emotes: mods can add balloon emotes from pictures or animated GIFs, shown in
+    the game's own bubble.
+  - 3D: the model of a Digimon (own or borrowed from an original) in its form, its
+    motions named as the game uses them, a docked 3D panel with a techniques tab, the
+    battle camera, and "Play in the game" to see a technique's whole animation.
+  - Everything reads as words: specials, script commands, technique fields, attacks
+    and techniques in separate lists, tables with Spanish notes, and the evolutions of
+    the eight original partners editable in their form.
+  - The training-field example has its own clay material and a heart emote.
 
 
 What's new in 2.0.0
@@ -133,7 +159,7 @@ a little longer one time.
   - Faster loading between areas.
   - New Options > Mods tab: turn mods on or off, change their order, and
     restart to apply.
-  - Options > System > "Prepare modding files" replaces the four old export
+  - The Studio (File > Export the game's data...) replaces the four old export
     rows and exports everything in one go.
   - Everything on the disc can now be exported to data\ for modding: movies,
     music and sounds, card art, stage art, game tables and the raw files.
@@ -232,7 +258,7 @@ file manager that shows Android/data can see it. Saves and settings are the same
 files as on the PC, so you can copy saves\default from the PC to the device.
 
 Mods: they are made and installed on a PC (see the modding guide in the project
-repository; the examples (training-field, sample-model and betamon-pack) are installed on the PC with
+repository; the examples (training-field and betamon-pack) are installed on the PC with
 pc/examples/install_examples.sh from the repository). Then
 copy the PC's mods\ folder (without `_template`) into the mods folder above,
 turn them on in Options > Mods and restart the game. The game only reads mods at

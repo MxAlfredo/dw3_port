@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "shim/map_pack.h"
+#include "core/map_pack.h"
 
 static int failures;
 
@@ -72,6 +72,12 @@ static void testRlen(void) {
     for (n = 1; n < 400; n += 3) { /* no equal neighbours: literals split at 127 */
         for (i = 0; i < n; i++) {
             buf[i] = (uint8_t)(i & 1 ? 9 : 4);
+        }
+        CHECK(rlenRound(buf, n));
+    }
+    for (n = 3; n <= 999; n += 3) { /* the worst case: one lone byte then a pair, 4 bytes out for every 3 in (a stage tile with a masked piece) */
+        for (i = 0; i < n; i++) {
+            buf[i] = (uint8_t)(i % 3 == 0 ? 0x11 + (i / 3 & 1) : 0x22);
         }
         CHECK(rlenRound(buf, n));
     }

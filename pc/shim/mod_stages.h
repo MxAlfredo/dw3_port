@@ -38,6 +38,19 @@
 #define MS_DEFAULT_FALLBACK_Y 1000
 #define MS_DEFAULT_FALLBACK_DIR 0
 
+/* A place where a player appears (stage-v2 "spawns"). The game starts at the first; the others are for other players or entries. */
+typedef struct MsSpawn {
+    char id[49]; /* the spawn's id: 1 to 48 characters */
+    int x, y, dir; /* pixels and a direction 0-7 */
+} MsSpawn;
+
+/* An object of the map in the layout of the game's StageTile (include/field/field_map.h, 0x12 bytes); pc/boot.c checks the two match. A stage's table is
+   MsTile[] up to the first margin 0 (the table's end marker, which the loader writes after the last object). */
+typedef struct MsTile {
+    uint8_t visible, anim, margin, depth, frame, cycle, cycleFirst, cycleLast, cycleDelay, clutRow;
+    int16_t x, y, sortY, cycleTime;
+} MsTile;
+
 /* What the stage's setup tells FIELDSTG (FieldState, include/field/field_map.h), without a game header. Pointers are owned by the loader
    and stay valid for the run; NULL takes the empty table of the generic start (an end marker only), or for `images` the field's own. */
 typedef struct MsStage {
@@ -48,16 +61,22 @@ typedef struct MsStage {
     int fallbackX, fallbackY, fallbackDir; /* where to put the player there, in pixels (used when fallbackMode is set) */
 
     int textFile;   /* the stage's text file counted without the language (file = LANGUAGE + textFile), -1 or 0 for none */
-    int packFile;   /* FieldState.mapFile: the file of the background tiles (a virtual file made by msSetFiles) */
-    int layerFile;  /* the TMPK archive: entry 0 the object sheet (FieldState.sheetEntry), 1 floor, 2 triggers, 3 areas (msSetFiles) */
+    int packFile;   /* FieldState.mapFile: the file of the background tiles (a virtual file made by msSetFiles, or an original stage's own PACK file: bgStage) */
+    int bgStage;    /* the original stage whose PACK file is the map's picture (stage-v2 "background": {"stage": n}), 0 when the stage ships background.png; packFile is that stage's own file */
+    int sheetStage; /* the original stage whose sprite sheet draws the objects (stage-v2 "objectSheet"), 0 for none */
+    int sheetRef;   /* FieldState.sheetEntry: that stage's sheet reference (file << 16 | entry); 0 until nsResolveRefs found it, then the TMPK's own entry 0 is not used */
+    int layerFile;  /* the TMPK archive: entry 0 the object sheet (FieldState.sheetEntry), 1 floor, 2 triggers, 3 areas (msSetFiles); entry 4 is the second floor when hasFloor1 */
+    int hasFloor1;  /* the TMPK's entry 4 is floor1.png: the stage sets FIELD_MAP_FLOOR1 to it */
     int imageEntry, imageFile;
     int soundBank, music;
-    int startX, startY, startDir; /* pixels and a direction 0-7 */
+    int startX, startY, startDir; /* pixels and a direction 0-7: the first spawn */
+    MsSpawn *spawns;              /* every spawn of the stage (the first is the start); owned by the registry, freed by msReset */
+    int nSpawns;
     int spriteColor[4];           /* r, g, b, cd; cd 0 leaves the sprites uncoloured */
     char bannerArea[MS_KEY_MAX + 1], bannerPlace[MS_KEY_MAX + 1]; /* the area name banner: names "<mod>:<text>" of the two lines, "" for none */
     int bannerAreaEntry, bannerPlaceEntry; /* their entries in the area-name (STAREA) and place-name (STNAME) text files once smLoad appended them, else 0 */
 
-    void *objects;  /* StageTile[], up to the first margin 0 */
+    void *objects;  /* StageTile[], up to the first margin 0 (MsTile[] of the stage-v2 "objects", with the end marker; the registry owns it, msReset frees it) */
     void *slots;    /* StageSlot[], up to the first type 0 */
     void *battles;  /* FieldBattles * */
     void *events;   /* FieldEvent[], up to the first id -1 */
@@ -101,6 +120,8 @@ void msFallbackOf(const MsStage *s, int *mode, int *x, int *y, int *dir);
 /* Adds the stage's two files as virtual files (port_fs.h; pfsInit must have run), TMPK archive first then PACK, and keeps their numbers in
    layerFile and packFile. The bytes are copied. 0, or -1 when a file could not be added (nothing is kept then). */
 int msSetFiles(MsStage *s, const uint8_t *layers, size_t layersLen, const uint8_t *pack, size_t packLen);
+/* The same for a stage that names an original's background (bgStage): only the TMPK is a virtual file; packFile is set by the loader (stage_new.h nsResolveRefs) to the game's own PACK file. */
+int msSetLayersOnly(MsStage *s, const uint8_t *layers, size_t layersLen);
 /* A reference into the stage's TMPK archive, (layerFile << 16) | entry: FieldMap.setFile's and FieldState.sheetEntry's form */
 int msLayerRef(const MsStage *s, int entry);
 

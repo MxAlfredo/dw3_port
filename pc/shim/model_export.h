@@ -43,14 +43,14 @@ typedef struct ModelExportIo {
 } ModelExportIo;
 
 typedef struct ModelExportOut {
-    uint8_t *gltf, *bin, *png, *json; /* malloc'ed */
-    size_t gltfLen, binLen, pngLen, jsonLen;
+    uint8_t *gltf, *bin, *png, *json, *cameras; /* malloc'ed */
+    size_t gltfLen, binLen, pngLen, jsonLen, camerasLen;
     int bones, anims, tris;
 } ModelExportOut;
 
 /* The fighter ids of the fighters file, in its order; returns how many (up to cap), -1 when the file cannot be read */
 int modelExportIds(const ModelExportIo *io, int *ids, int cap);
-/* One fighter's four files in memory. 0, or -1 with the reason in err. unitScale is 1/1000 unless a test says otherwise */
+/* One fighter's four files in memory (plus `cameras`, the fighter's camera table as cameras.json, docs/formats.md 5b: not part of the model, so not in the parity with model_export.py). 0, or -1 with the reason in err. unitScale is 1/1000 unless a test says otherwise */
 int modelExportBuild(const ModelExportIo *io, int fighterId, double unitScale, ModelExportOut *out, char *err, size_t errCap);
 void modelExportFree(ModelExportOut *o);
 

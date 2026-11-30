@@ -53,10 +53,13 @@ decomp_license=deps/dw3_decomp/LICENSE  # the public repo's dependency checkout;
 [ -f "$decomp_license" ] || decomp_license=LICENSE
 cp "$decomp_license" "$appdir/usr/share/doc/dw3port/dw3_decomp-MIT.txt"
 cp external/psycross/LICENSE "$appdir/usr/share/doc/dw3port/PsyCross-MIT.txt"
+cp external/imgui/LICENSE.txt "$appdir/usr/share/doc/dw3port/DearImGui-MIT.txt"
 cp pc/win/licenses/SDL2-zlib.txt "$appdir/usr/share/doc/dw3port/"
 tar -xjf "$cache/dl/openal-soft-1.24.3.tar.bz2" -O openal-soft-1.24.3/COPYING \
     > "$appdir/usr/share/doc/dw3port/OpenAL-Soft-LGPL.txt"
 cp third_party/tinyfiledialogs/LICENSE.txt "$appdir/usr/share/doc/dw3port/tinyfiledialogs-zlib.txt"
+cp third_party/lucide/LICENSE.txt "$appdir/usr/share/doc/dw3port/Lucide-ISC.txt"
+cp third_party/inter/LICENSE.txt "$appdir/usr/share/doc/dw3port/Inter-OFL.txt"
 
 python3 -c "from PIL import Image; Image.open('pc/win/installer.png').convert('RGB').resize((256, 256), Image.LANCZOS).save('$appdir/usr/share/icons/hicolor/256x256/apps/dw3port.png')"
 cp "$appdir/usr/share/icons/hicolor/256x256/apps/dw3port.png" "$appdir/dw3port.png"

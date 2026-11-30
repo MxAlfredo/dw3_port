@@ -127,32 +127,106 @@ static int usedByOriginal(const TField *f, long v, long *max) {
 
 /* ---- loading ---- */
 
-static void takeField(const ContentEntry *e, const TField *f, const ExtJson *v) {
-    TechRec *t = e->rec;
+/* Checks one value of a field: 1 when the loader accepts it, else 0 and the reason in `why` (the words of the log line, "rejected: <why>") */
+static int checkField(const TField *f, double d, char *why, size_t cap) {
     long max = 0, n;
-    int ok;
 
-    if (v->t != 0 || !extWhole(v->num, 0, f->hi)) {
-        plogLine("techs", "%s tech \"%s\" field \"%s\" rejected: a whole number 0..%ld\n", e->path, e->name, f->name, f->hi);
-        return;
+    if (!extWhole(d, 0, f->hi)) {
+        snprintf(why, cap, "a whole number 0..%ld", f->hi);
+        return 0;
     }
-    n = (long)v->num;
+    n = (long)d;
     if (f->mode == F_ORIGINAL) {
-        ok = usedByOriginal(f, n, NULL);
-        if (!ok) {
-            plogLine("techs", "%s tech \"%s\" field \"%s\" rejected: %ld is not a value any original technique uses (it indexes a game table)\n",
-                     e->path, e->name, f->name, n);
-            return;
+        if (!usedByOriginal(f, n, NULL)) {
+            snprintf(why, cap, "%ld is not a value any original technique uses (it indexes a game table)", n);
+            return 0;
         }
     } else if (f->mode == F_MAXORIG) {
         usedByOriginal(f, n, &max);
         if (n > max) {
-            plogLine("techs", "%s tech \"%s\" field \"%s\" rejected: 0..%ld (the most an original technique has)\n", e->path, e->name,
-                     f->name, max);
-            return;
+            snprintf(why, cap, "0..%ld (the most an original technique has)", max);
+            return 0;
         }
     }
-    setField(&t->data, f, n);
+    return 1;
+}
+
+static void takeField(const ContentEntry *e, const TField *f, const ExtJson *v) {
+    char why[160];
+
+    if (v->t != 0) {
+        snprintf(why, sizeof why, "a whole number 0..%ld", f->hi);
+    } else if (checkField(f, v->num, why, sizeof why)) {
+        setField(&((TechRec *)e->rec)->data, f, (long)v->num);
+        return;
+    }
+    plogLine("techs", "%s tech \"%s\" field \"%s\" rejected: %s\n", e->path, e->name, f->name, why);
+}
+
+/* ---- the fields as the Studio's forms see them: the same table and the same checks the loader uses ---- */
+
+int techExtFieldCount(void) {
+    return (int)(sizeof kFields / sizeof kFields[0]);
+}
+
+int techExtFieldAt(int i, TechExtFieldInfo *out) {
+    long max = 0;
+
+    if (i < 0 || i >= techExtFieldCount() || out == NULL) return 0;
+    out->name = kFields[i].name;
+    out->lo = 0;
+    out->hi = kFields[i].hi;
+    out->onlyOriginalValues = kFields[i].mode == F_ORIGINAL;
+    if (kFields[i].mode == F_MAXORIG) {
+        usedByOriginal(&kFields[i], 0, &max);
+        out->hi = max;
+    }
+    return 1;
+}
+
+int techExtFieldCheck(const char *name, double value, char *why, size_t cap) {
+    int j;
+
+    for (j = 0; j < techExtFieldCount(); j++) {
+        if (!strcmp(name, kFields[j].name)) return checkField(&kFields[j], value, why, cap);
+    }
+    snprintf(why, cap, "unknown field");
+    return 0;
+}
+
+int techExtFieldOf(int id, const char *name, long *out) {
+    int j;
+
+    if (id < 1 || (id > PC_TECH_ORIG_COUNT && id - PC_TECH_FIRST_EXT_ID >= techExtCount())) return 0;
+    for (j = 0; j < techExtFieldCount(); j++) {
+        if (!strcmp(name, kFields[j].name)) {
+            *out = fieldValue(&PC_TECH(id - 1), &kFields[j]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int techExtFieldValues(const char *name, long *out, int cap) {
+    int j, i, n = 0;
+
+    for (j = 0; j < techExtFieldCount(); j++) {
+        if (strcmp(name, kFields[j].name) != 0) continue;
+        for (i = 0; i < PC_TECH_ORIG_COUNT; i++) {
+            long x = fieldValue(&PC_TECH(i), &kFields[j]);
+            int k, seen = 0;
+            for (k = 0; k < n; k++) seen |= out[k] == x;
+            if (!seen && n < cap) out[n++] = x;
+        }
+        for (i = 1; i < n; i++) { /* insertion sort: ascending */
+            long x = out[i];
+            int k = i - 1;
+            while (k >= 0 && out[k] > x) { out[k + 1] = out[k]; k--; }
+            out[k + 1] = x;
+        }
+        return n;
+    }
+    return 0;
 }
 
 /* the "learnedBy" object: Digimon id -> {slot, level}; what can be checked without the table */
@@ -394,6 +468,10 @@ void techExtReset(void) {
 int techExtLoad(void) {
     techExtReset();
     return contentLoad(&sSet);
+}
+
+int techExtOriginalMax(void) {
+    return PC_TECH_ORIG_COUNT;
 }
 
 int techExtCount(void) {

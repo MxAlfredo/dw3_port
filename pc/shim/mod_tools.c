@@ -154,6 +154,7 @@ static const char kReadme[] =
     "config/              tiempos y banner (stage_banner.json, transitions.json); solo las claves que cambias.\n"
     "text/<idioma>/       textos del juego, un JSON por archivo de texto.\n"
     "sprites/<nombre>/    personajes del campo: el nombre de una original (p001play, el de su archivo del disco) reemplaza sus cuadros con NNN.png;\n                    otro nombre es un sprite nuevo (sprite.json y un PNG por cuadro, hasta 16 colores).\n"
+    "emotes/<nombre>/    un globo propio sobre la cabeza: emote.json (emote-v1: nombre, cuadros y tiempos) y un PNG indexado de exactamente 24x24 px por cuadro (hasta 16 colores).\n"
     "images/              imagenes PNG indexadas, con el mismo tamano que la original.\n"
     "audio/<BANCO>/       efectos (vag_NNN.wav) y musica (seq_P_RR.wav) en WAV de 16 bits.\n"
     "video/<NOMBRE>.avi   peliculas AVI con MJPEG.\n"
@@ -434,7 +435,7 @@ static int mentions(const char *text, const ModsReport *r)
 static int looksLikeProblem(const char *m)
 {
     static const char *const words[] = {" rejected", " disabled", " refused", " ignored", " not registered", " dropped", "cannot ", " skipped",
-                                       " invalid", " unknown ", "failed", " has no animation"};
+                                       " invalid", " unknown ", "failed", " has no animation", " covers the bubble"};
     size_t i;
     for (i = 0; i < sizeof words / sizeof words[0]; i++) {
         if (!strstr(m, words[i])) continue;
@@ -478,7 +479,7 @@ static void classifyLog(const char *log, const char *only)
                 if (!strncmp(shown, r->name, strlen(r->name)) && shown[strlen(r->name)] == ':' && shown[strlen(r->name) + 1] == ' ')
                     memmove(shown, shown + strlen(r->name) + 2, strlen(shown + strlen(r->name) + 2) + 1); /* "<mod>: " is the mod's own header */
                 if (only && strcmp(only, r->name)) continue;
-                addProblem(owner, strstr(shown, " ignored") || strstr(shown, " skipped") || strstr(shown, " has no animation") ? 1 : 0, "%s", shown);
+                addProblem(owner, strstr(shown, " ignored") || strstr(shown, " skipped") || strstr(shown, " has no animation") || strstr(shown, " covers the bubble") ? 1 : 0, "%s", shown);
             } else if (!only) {
                 addProblem(-1, 1, "%s", line);
             }
@@ -517,7 +518,7 @@ static const char *nearest(const char *word, const char *const *list, int n)
     return pick;
 }
 
-static const char *const kKnownFolders[] = {"config", "content", "cards", "digimon", "tables", "text", "images", "menus", "partners", "files", "video", "audio", "stages", "sprites"};
+static const char *const kKnownFolders[] = {"config", "content", "cards", "digimon", "tables", "text", "images", "menus", "partners", "files", "video", "audio", "stages", "sprites", "emotes", "materials"};
 /* the original cards: ids 1..316 (pcCardBaseImage; PC_CARD_ORIG_COUNT is 317 counting id 0) */
 #define MT_CARD_ORIG_MAX 316
 static const char *const kContentFiles[] = {"items", "techs", "teams", "encounters"};
@@ -862,7 +863,7 @@ static void checkTree(int mi, const ModsReport *r, const ModToolsLayers *L)
         closedir(d);
     }
     /* stages/s<nnn>/: an original stage's folder (stage.json is the stage patch, stage-patch-v1; tiles/ and objects/ the art); any other folder is a new
-       stage (stage-new-v1). The loaders and validators of their parts say what is wrong (their "rejected" and "ignored" lines); a file straight in stages/ is
+       stage (stage-v2). The loaders and validators of their parts say what is wrong (their "rejected" and "ignored" lines); a file straight in stages/ is
        the old place of a patch (stages/<number>.json) or a stray: named here */
     snprintf(path, sizeof path, "%s/stages", r->dir);
     if ((d = opendir(path)) != NULL) {

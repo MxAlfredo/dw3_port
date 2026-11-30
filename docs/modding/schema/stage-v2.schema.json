@@ -1,0 +1,692 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DW3 port stages/<name>/stage.json (a stage a mod adds, stage-v2)",
+  "description": "A field stage that a mod adds (docs/stages.md section 13, ADR-012, ADR-018). The folder name is the stage's name: the stage is \"<mod>:<name>\". Next to this file: floor.png (required, indexed PNG, the size a multiple of 128 px, at most 255 x 255 tiles and 255 tiles in all), floor1.png (optional second floor, the same format and size as the floor), background.png (unless \\\"background\\\" names an original stage), triggers.png and areas.png (optional): indexed PNGs of the same size, one pixel per pixel of the map, whose index is the cell's value. Every item of spawns, slots, actors, events and battles has an \"id\", unique in the whole stage. The lists are plain arrays. \"spawns\" holds where the player appears (the first is the start) and the lists are plain arrays whose items name themselves with \"id\".",
+  "type": "object",
+  "required": [
+    "format",
+    "spawns"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "format": {
+      "const": "stage-v2"
+    },
+    "about": {
+      "type": "string",
+      "description": "Free text for people; the game does not read it."
+    },
+    "notes": {
+      "description": "Free notes for people; the game does not read them."
+    },
+    "pieces": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      },
+      "description": "The Mod Studio's record of the pieces placed on the stage (what each one generated, so it moves and comes out as a whole). The game draws the parts and items the pieces made and ignores this record (docs/stages.md)."
+    },
+    "fallback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "x",
+        "y"
+      ],
+      "description": "Where a saved game that was in this stage goes when the mod is gone: a stage of the game (its number), where the player appears there (pixels). Default: Central Park (330) at its start.",
+      "properties": {
+        "stage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "A stage number of the game (not a mod's)."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
+        },
+        "dir": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "default": 0
+        }
+      }
+    },
+    "background": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage"
+      ],
+      "properties": {
+        "stage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "An original stage number: the game uses that stage's PACK file as this stage's background, so the stage ships no background.png (giving both is an error). The map must be the size of that background."
+        }
+      },
+      "description": "The background is an original stage's own picture, referenced and not copied (ADR-001, ADR-019 section 3)."
+    },
+    "objectSheet": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "description": "An original stage number: its sprite sheet draws the objects of this stage that name no sheet of their own, and so do its image archives (the objects' pixels and palettes), loaded by reference. Required when an object names no sheet."
+    },
+    "backgroundParts": {
+      "type": "array",
+      "maxItems": 256,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["to"],
+        "oneOf": [{"required": ["stage", "from"]}, {"required": ["material"]}],
+        "properties": {
+          "stage": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "An original stage number: its background is the source. Not with \"material\"."},
+          "material": {"type": "string", "pattern": "^[A-Za-z0-9_-]+:[A-Za-z0-9_-]+$", "description": "A material of a mod, \"<mod>:<name>\": the picture materials/<name>.png of that mod, a square tile (8, 16, 32, 64 or 128 px) drawn side by side. Not with \"stage\"."},
+          "from": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "integer", "minimum": 0, "maximum": 65535}, "description": "[x, y, w, h]: the rectangle of the source (an original's background, or a material's tile), in pixels (w and h from 1). Required with \"stage\"; with \"material\" it is optional and means a part of the tile (default: the whole tile)."},
+          "to": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0, "maximum": 65535}, "description": "[x, y]: where the rectangle's top-left corner goes in this stage's map."},
+          "repeat": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 1, "maximum": 4096}, "description": "Optional [nx, ny]: the rectangle is drawn nx x ny times side by side from \"to\" (the texture brush paints a floor in one part)."},
+          "mask": {"type": "string", "pattern": "^[a-z0-9_.-]+\\.png$", "description": "Optional: an indexed PNG of the stage's folder, w x h, index 0 keeps what is under it (the mod's own numbers, not the game's art)."}
+        }
+      },
+      "description": "Art by reference (ADR-021): rectangles of original backgrounds copied over the stage's picture when the game loads the stage, from the player's own data, in list order. The mod keeps only numbers (ADR-001)."
+    },
+    "spawns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/spawn"
+      },
+      "description": "Where the player appears when the stage is entered without an exit that says where. The first is the default."
+    },
+    "textFile": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535,
+      "description": "The text file of one of the game's stages (the number a stage's setup adds to LANGUAGE: Central Park's is 211) that the stage's named texts are appended to. Without it a talk cannot use a named text."
+    },
+    "soundBank": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The sound bank the field loads (SOUND.loadBank), one the game has: Central Park's is 9. 0 loads none."
+    },
+    "music": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bank"
+      ],
+      "description": "The field's music, the game's MUSIC(bank, track): Central Park's is bank 9, track 0. No \"music\": silence.",
+      "properties": {
+        "bank": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "track": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "default": 0
+        }
+      }
+    },
+    "spriteColor": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      },
+      "description": "[r, g, b, cd]: the colour the field's sprites are modulated by; cd 0 leaves them as they are."
+    },
+    "banner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "area",
+        "place"
+      ],
+      "properties": {
+        "area": {
+          "type": "string",
+          "description": "\"<mod>:<name>\" of a line of text/<lang>/stages.json: the big line of the area name banner shown when the stage is entered (the original's area name, like \"Asuka City\")."
+        },
+        "place": {
+          "type": "string",
+          "description": "\"<mod>:<name>\" of a line of text/<lang>/stages.json: the second line (the original's place name). Both lines need an English text; another language falls back to it."
+        }
+      },
+      "description": "The area name banner of the stage. Without it the stage shows no banner (the player moves at once). Both lines are appended to the game's area-name and place-name text files when the mods load."
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/actor"
+      },
+      "description": "The stage's characters. A character with no \"image\" gets a VRAM slot of its own; the stage has no actor images to name."
+    },
+    "slots": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/slot"
+      },
+      "description": "The stage's exits and triggers (StageSlot), numbered from 0 in the order of the list. The engine admits 32 (0 to 31: the 5 bits of a trigger cell; slot 0 is named by a cell with a direction, since the cell value 0 means no trigger)."
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "battles": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/battle"
+      },
+      "description": "The area battles: the n-th entry is the area n (1, 2, ...) that a cell of areas.png holds."
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "x",
+          "y",
+          "frame"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "x": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          },
+          "y": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          },
+          "frame": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "The piece of the object's sheet it draws (its sheet, else objectSheet)."
+          },
+          "sheet": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "An original stage number: its sprite sheet draws this object (ADR-021). Default: the stage's objectSheet."
+          },
+          "depth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Drawing layer."
+          },
+          "anim": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "1 to 3: an animation the stage drives; 0: none."
+          },
+          "margin": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 255,
+            "description": "How far off the view it is still drawn; 100 when absent. 0 ends the game's table, so it is not allowed."
+          },
+          "clutRow": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255,
+            "description": "Which palette row of the sheet."
+          },
+          "visible": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "cycle": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3,
+            "description": "1 cycles the frame, 2 the palette row, 3 the row back and forth."
+          },
+          "cycleFirst": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "cycleLast": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "cycleDelay": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "sortY": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767,
+            "description": "Drawn sorted at this y, or 0."
+          },
+          "cycleTime": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": 32767
+          },
+          "about": {
+            "type": "string",
+            "description": "A note for people who read the file; the game does not read it."
+          }
+        },
+        "description": "A piece of the map (a tree, a sign): its id and place in pixels, and the piece of the stage's one object sheet it draws (ADR-019 section 3). A hidden spot is not an object: list it in hiddenSpots. An optional 'sheet' names the original stage whose sprite sheet draws this object (default: the stage's objectSheet)."
+      },
+      "description": "The map's objects. The game builds its StageTile table from them in this order. Each needs a sheet (its own or objectSheet)."
+    },
+    "fishing": {
+      "$ref": "stage-patch.schema.json#/properties/fishing"
+    },
+    "hiddenSpots": {
+      "$ref": "stage-patch.schema.json#/properties/hiddenSpots"
+    }
+  },
+  "$defs": {
+    "spawn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y"
+      ],
+      "description": "A place where a player appears. The first is the default (a new game's start, a harness's entry).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,48}$",
+          "description": "The item's stable name: 1 to 48 characters of a-z, 0-9, - and _, unique in the whole stage (spawns, slots, actors, events and battles share the one namespace). Other patches and a server name it as \"<mod>:<stage>/<id>\" or by this id."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 32767
+        },
+        "dir": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
+        }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ],
+      "description": "type, or stage (exit), or event (event), is required. The slot is number n (from 0, in the order of this list): a cell of triggers.png holds direction << 5 | n (n up to 31) to fire it; with an \"area\" it also fires inside that rectangle of the map (pixels).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,48}$",
+          "description": "The item's stable name: 1 to 48 characters of a-z, 0-9, - and _, unique in the whole stage (spawns, slots, actors, events and battles share the one namespace). Other patches and a server name it as \"<mod>:<stage>/<id>\" or by this id."
+        },
+        "type": {
+          "description": "A slot type name (exit, climb-up, climb-down, drop, depth, map, gauge, event, warp-1, warp-0, slide, stop-slide, launch, launch-out) or a number 1-14.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 14
+            }
+          ]
+        },
+        "arg": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "By type: a game mode, an event id, a height... Not together with stage or event."
+        },
+        "stage": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "The exit leads to this stage (arg becomes its game mode). Not together with arg or event."
+        },
+        "event": {
+          "description": "The event a slot of type event starts: a name \"<mod>:<name>\" or an id. Not together with arg or stage.",
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            }
+          ]
+        },
+        "x": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "Where an exit puts the player, in map pixels."
+        },
+        "y": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "dir": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535,
+          "description": "The direction the player faces after the exit (0-7)."
+        },
+        "hideAnim": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "place": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "placeArg": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 2,
+          "description": "At most two conditions (docs/stages.md section 4).",
+          "items": {
+            "type": "array"
+          }
+        },
+        "area": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y",
+            "w",
+            "h"
+          ],
+          "description": "A rectangle of the map in pixels where the slot fires.",
+          "properties": {
+            "x": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            },
+            "y": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 32767
+            },
+            "w": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            },
+            "h": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32767
+            },
+            "facing": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 7,
+              "description": "The direction the player must face; without it, any."
+            }
+          }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
+        }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "x",
+        "y"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "character"
+          ]
+        },
+        {
+          "required": [
+            "sprite"
+          ]
+        }
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,48}$",
+          "description": "The item's stable name: 1 to 48 characters of a-z, 0-9, - and _, unique in the whole stage (spawns, slots, actors, events and battles share the one namespace). Other patches and a server name it as \"<mod>:<stage>/<id>\" or by this id."
+        },
+        "character": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16383,
+          "description": "A character of the game (not together with \"sprite\")."
+        },
+        "sprite": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9._-]+:)?[a-z0-9_-]{1,48}$",
+          "description": "A sprite a mod brings (mods/<mod>/sprites/<name>/), instead of \"character\"."
+        },
+        "image": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 32767,
+          "description": "An actor image the stage has; left out, the character gets a VRAM slot of its own (S9)."
+        },
+        "x": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "y": {
+          "type": "integer",
+          "minimum": -32768,
+          "maximum": 32767
+        },
+        "dir": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "default": 0
+        },
+        "conditions": {
+          "$ref": "#/$defs/codes"
+        },
+        "talks": {
+          "$ref": "#/$defs/lastTalkHasNoConditions"
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
+        }
+      },
+      "description": "A character of the stage."
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "script"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,48}$",
+          "description": "The item's stable name: 1 to 48 characters of a-z, 0-9, - and _, unique in the whole stage (spawns, slots, actors, events and battles share the one namespace). Other patches and a server name it as \"<mod>:<stage>/<id>\" or by this id."
+        },
+        "script": {
+          "type": "array",
+          "description": "The commands of docs/stages.md section 4, ending with [\"end\"]. A talk's entry may be a name \"<mod>:<name>\" of the mod's stage texts (an entry of the stage's text file).",
+          "items": {
+            "type": "array"
+          }
+        },
+        "text": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry"
+          ],
+          "description": "The game's own block of lines (advanced); a mod's event reads the stage's text file without it.",
+          "properties": {
+            "file": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535
+            },
+            "entry": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65534
+            }
+          }
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
+        }
+      }
+    },
+    "battle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "area",
+        "rate",
+        "slots"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,48}$",
+          "description": "The item's stable name: 1 to 48 characters of a-z, 0-9, - and _, unique in the whole stage (spawns, slots, actors, events and battles share the one namespace). Other patches and a server name it as \"<mod>:<stage>/<id>\" or by this id."
+        },
+        "area": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
+        "slots": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "required": [
+              "encounter",
+              "stage",
+              "music"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "encounter": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4095
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[^:]+:[a-z0-9_-]+$"
+                  }
+                ],
+                "description": "A row of field_encounters: its number, or the name \"<mod>:<name>\" of a new encounter a mod adds in tables/field_encounters.json."
+              },
+              "stage": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647,
+                "description": "The fight stage (BATTLE_SETUP.stage)."
+              },
+              "music": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647,
+                "description": "BATTLE_SETUP.music, a SOUND value as the exported file shows it."
+              }
+            }
+          }
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Optional. Meant to seed the area's encounter roll so two clients see the same encounters. The game reads and keeps it but does not use it yet: the encounter roll still uses the engine's own random generator."
+        },
+        "about": {
+          "type": "string",
+          "description": "A note for people who read the file; the game does not read it."
+        }
+      },
+      "description": "One area battle: the n-th entry (from 1) is the area n that a cell of areas.png holds. \"slots\" lists at most 8 battles."
+    }
+  }
+}

@@ -233,6 +233,34 @@ int paFromPngFit(const uint8_t *data, size_t len, int icon, PaArt *out, int *red
     return rc;
 }
 
+int paFrameFromPngFit(const uint8_t *data, size_t len, PaArt *out, int *reducedFrom, char *w, size_t cap)
+{
+    PngImage p, r;
+    int rc;
+
+    memset(out, 0, sizeof *out);
+    if (reducedFrom) *reducedFrom = 0;
+    if (pngReadIndexed(data, len, &p, w, cap) != 0) return -1;
+    if (p.w < PA_FRAME_MIN || p.w > PA_FRAME_MAX || p.h < PA_FRAME_MIN || p.h > PA_FRAME_MAX || p.w % 4 != 0) {
+        why(w, cap, "the picture must be %d to %d pixels each way and its width a multiple of 4, not %dx%d", PA_FRAME_MIN, PA_FRAME_MAX, p.w, p.h);
+        pngImageFree(&p);
+        return -1;
+    }
+    if (p.nPal > 16) {
+        if (paReduce(&p, &r, 16) != 0) {
+            why(w, cap, "the colours cannot be reduced to 16");
+            pngImageFree(&p);
+            return -1;
+        }
+        if (reducedFrom) *reducedFrom = p.nPal;
+        pngImageFree(&p);
+        p = r;
+    }
+    rc = convert(&p, out, p.w, p.h, 1, w, cap);
+    pngImageFree(&p);
+    return rc;
+}
+
 void paFree(PaArt *a)
 {
     free(a->img);

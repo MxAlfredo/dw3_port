@@ -12,7 +12,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "png_read.h"
+#include "../core/png_read.h"
 
 #define PA_CELL 32       /* a cell is 32x32 pixels, as every portrait of the game */
 #define PA_CELLS_MAX 8   /* cells of one art: 256 pixels, one texture page row */
@@ -43,6 +43,11 @@ int paIconFromPng(const uint8_t *data, size_t len, PaArt *out, char *why, size_t
 /* paFromPng / paIconFromPng for a file that may have too many colours (A4a): more than 16 are merged with paReduce and *reducedFrom is how many it had (0: it
    fitted). The cells and size rules are the same. */
 int paFromPngFit(const uint8_t *data, size_t len, int icon, PaArt *out, int *reducedFrom, char *why, size_t whySize);
+/* One picture of any size from PA_FRAME_MIN to PA_FRAME_MAX pixels each way, its width a multiple of 4 (a mod's own balloon picture, emote_mods.h), under the
+   same rules and the same colour reduction as paFromPngFit; the art has one cell of w x h. */
+#define PA_FRAME_MIN 8
+#define PA_FRAME_MAX 64
+int paFrameFromPngFit(const uint8_t *data, size_t len, PaArt *out, int *reducedFrom, char *why, size_t whySize);
 void paFree(PaArt *a);
 
 /* The animation of an art of `cells` cells: its length in steps and the cell of a step (the first cell outside 0..steps-1) */

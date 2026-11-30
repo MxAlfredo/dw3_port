@@ -1,0 +1,15 @@
+{
+  "format": "emote-v1",
+  "name": {
+    "eng": "heart",
+    "es-419": "corazón"
+  },
+  "frames": [
+    "0.png",
+    "1.png"
+  ],
+  "time": [
+    18,
+    18
+  ]
+}

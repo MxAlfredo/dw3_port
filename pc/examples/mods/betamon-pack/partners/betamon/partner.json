@@ -10,7 +10,7 @@
   },
   "evolution": [
     { "digimon": "betamon-pack:seadramon",
-      "needs": [ { "digimon": "betamon-pack:betamon", "level": 5 } ], "stat": "level", "value": 10 },
+      "stat": "level", "value": 10 },
     { "digimon": "betamon-pack:megaseadramon",
       "needs": [ { "digimon": "betamon-pack:seadramon", "level": 20 } ], "stat": "level", "value": 30 }
   ]

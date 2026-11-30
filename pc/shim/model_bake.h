@@ -88,6 +88,9 @@ int modelsInfo(const char *name, ModelSrcInfo *out);      /* 1 and the info; 0 (
 int modelsFile(const char *name);                         /* the virtual file number of the baked archive, -1 (logged) when it is rejected */
 int modelsSlots(const char *name, uint64_t *mask);        /* 1 and the slots with a motion of a source that modelsFile baked; 0 when it was not or was rejected */
 void modelsSetOriginals(const ModelOriginals *orig);      /* the originals for "from" (copied; NULL: none), set once at start */
+/* Bakes <dir>/model.json the way the game does at load (the registry's originals for "from"), without the cache and without registering a file: what the
+   Mod Studio's Save runs to show the baker's own lines. The same contract as modelBakeFrom; free `out` with modelBakedFree. */
+int modelsBakeSource(const char *dir, ModelLogFn log, void *ud, ModelBaked *out, char *err, size_t errCap);
 void modelsReset(void);                                   /* forget the baked files (after pfsClearVirtualFiles) */
 
 #endif

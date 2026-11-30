@@ -15,8 +15,8 @@
 #include "shim/exp_core.h"
 #include "shim/image_data.h"
 #include "shim/mods.h"
-#include "shim/png_read.h"
-#include "shim/png_write.h"
+#include "core/png_read.h"
+#include "core/png_write.h"
 #include "shim/sprite_data.h"
 #include "shim/text_data.h"
 

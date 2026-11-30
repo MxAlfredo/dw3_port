@@ -150,6 +150,16 @@ int tmWho(const char *name, char *out, size_t cap);
    the table is not registered). */
 int tmApply(const char *name);
 
+/* The checks and the operation syntax a patch is read with, for an editor that must say the same as the game:
+   tmCheckValue: 0 when a number given as a field's value is accepted (inside min..max, and an id the field's idOk knows), else -1 with the
+   reason in why ("12 is outside 0 to 9"). tmParseOp: a text value "*k", "+k" or "-k": 0, kind '*' (multiply by *val) or '+' (add *val), else
+   -1 with the reason in *why. tmSetPatch: replaces the patch of the active mod `modName` of a registered table with the patch text
+   (NULL: removes it) without touching the files, so the next tmApply shows what the mod would do; a mod that is not active goes last.
+   -1 with the reason in err when the text is no valid patch (the old one then stays). */
+int tmCheckValue(const TmField *fd, double d, char *why, size_t cap);
+int tmParseOp(const char *s, char *kind, double *val, const char **why);
+int tmSetPatch(const char *name, const char *modName, const char *text, size_t len, char *err, size_t errSize);
+
 /* How many mods have a valid patch for the table (0 when unknown). */
 int tmPatchCount(const char *name);
 

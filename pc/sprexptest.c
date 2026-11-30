@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #include "shim/exp_core.h"
-#include "shim/png_read.h"
+#include "core/png_read.h"
 #include "shim/sprite_data.h"
 #include "shim/sprite_export.h"
 #include "shim/text_data.h"
@@ -156,6 +156,36 @@ static void testNames(void) {
     CHECK(sprPartnerOf("sprites/p006agum/004.png") == 3 && sprPartnerOf("sprites/p001play/004.png") == -1);
 }
 
+/* synthetic character table: character -> (disc file << 16) | set table entry */
+static int fakeEntry(int c) {
+    static const int table[] = {0, 0x100CA, 0x20070, 0x30071, 0x4005F, 0x5001E, 0x60020, 0x90020};
+    return c >= 0 && c < (int)(sizeof table / sizeof table[0]) ? table[c] : 0;
+}
+
+static int fakeFileName(int file, char *path, size_t cap) {
+    static const char *const names[] = {NULL, "AAA/DAT/FIELD/SPRT/P011MINO.BIN", "AAA/DAT/FIELD/SPRT/P001PLAY.BIN", "AAA/DAT/FIELD/SPRT/P006AGUM.BIN",
+                                        "AAA/DAT/FIELD/FIELDCOM.BIN", "AAA/DAT/FIELD/SPRT/P011MINO.BIN", NULL};
+    if (file < 0 || file >= 7 || names[file] == NULL) return 0; /* file 6 and 9 have no name on the disc */
+    snprintf(path, cap, "%s", names[file]);
+    return 1;
+}
+
+static void testCharacters(void) {
+    SpriteCharacterSource src = {8, fakeEntry, fakeFileName};
+    size_t n = 0;
+    int listed = 0;
+    char *t = spriteCharactersJson(&src, &n, &listed);
+
+    CHECK(t != NULL && listed == 4 && n == strlen(t)); /* 1, 2, 3 (a partner), 5 (the same file as 1), and not 4 (not a sprite), 6 (no name), 7 (unknown file) */
+    CHECK(t != NULL && strstr(t, "\"format\": \"sprites-characters-v1\""));
+    CHECK(t != NULL && strstr(t, "\"1\": { \"sprite\": \"p011mino\" }") && strstr(t, "\"2\": { \"sprite\": \"p001play\" }"));
+    CHECK(t != NULL && strstr(t, "\"3\": { \"partner\": 3 }") && strstr(t, "\"5\": { \"sprite\": \"p011mino\" }"));
+    CHECK(t != NULL && !strstr(t, "\"4\"") && !strstr(t, "\"6\"") && !strstr(t, "\"7\""));
+    free(t);
+    src.entry = NULL;
+    CHECK(spriteCharactersJson(&src, &n, &listed) == NULL);
+}
+
 static void testRun(void) {
     static uint8_t a[4096], b[4096];
     MenuExportIo io = {ioList, ioRead, NULL};
@@ -231,6 +261,25 @@ static void testRun(void) {
     CHECK(txt != NULL && n == sizeof one);
     free(txt);
     CHECK(exists("sprites/p001play/001.png.new"));
+    /* with the character table the full run also writes characters.json, and it is in the manifest */
+    {
+        SpriteCharacterSource src = {8, fakeEntry, fakeFileName};
+
+        spriteExportSetCharacters(&src);
+        snprintf(p, sizeof p, "%s/sprites/manifest.json", gData);
+        expManOpen(&man, "test", p, "sprites");
+        tdKvSet(&man.m.exporter, "sprites", "0");
+        CHECK(expManSave(&man, 0) == 0);
+        expManFree(&man);
+        CHECK(spriteExportRun("all") == 2 && exists("sprites/characters.json"));
+        txt = slurpFile("sprites/characters.json", &n);
+        CHECK(txt != NULL && strstr((char *)txt, "\"1\": { \"sprite\": \"p011mino\" }") != NULL); /* the listing follows the table, not the disc's sprite files */
+        free(txt);
+        expManOpen(&man, "test", p, "sprites");
+        CHECK(tdManifestFind(&man.m, "characters.json") != NULL);
+        expManFree(&man);
+        spriteExportSetCharacters(NULL);
+    }
     snprintf(rm, sizeof rm, "rm -rf '%s'", gData);
     if (system(rm)) {
     }
@@ -240,6 +289,7 @@ static void testRun(void) {
 
 int main(void) {
     testNames();
+    testCharacters();
     testRun();
     if (failures) {
         fprintf(stdout, "sprexptest: %d FAILED\n", failures);

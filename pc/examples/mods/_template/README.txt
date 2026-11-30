@@ -20,6 +20,7 @@ config/              tiempos y banner (stage_banner.json, transitions.json); sol
 text/<idioma>/       textos del juego, un JSON por archivo de texto.
 sprites/<nombre>/    personajes del campo: el nombre de una original (p001play, el de su archivo del disco) reemplaza sus cuadros con NNN.png;
                     otro nombre es un sprite nuevo (sprite.json y un PNG por cuadro, hasta 16 colores).
+emotes/<nombre>/    un globo propio sobre la cabeza: emote.json (emote-v1: nombre, cuadros y tiempos) y un PNG indexado de exactamente 24x24 px por cuadro (hasta 16 colores).
 images/              imagenes PNG indexadas, con el mismo tamano que la original.
 audio/<BANCO>/       efectos (vag_NNN.wav) y musica (seq_P_RR.wav) en WAV de 16 bits.
 video/<NOMBRE>.avi   peliculas AVI con MJPEG.

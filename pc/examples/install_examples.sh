@@ -10,7 +10,6 @@
 #
 # --only takes example names, separated by commas (default: all):
 #   training-field  (two new field stages with their own art, an NPC, a sprite, tables and texts)
-#   sample-model    (a new enemy Digimon with a 3D model made from a glTF)
 #   betamon-pack   (a new partner with three forms, a fourth starter team and an unlock talk)
 # All are complete and ship their own (original) files: nothing is generated from your disc.
 # The Mods tab of the options menu scrolls through every installed mod.
@@ -19,7 +18,7 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/mods"
 
-ALL="training-field sample-model betamon-pack"
+ALL="training-field betamon-pack"
 
 only=""
 list=0
