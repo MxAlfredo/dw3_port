@@ -3,7 +3,7 @@
 A PC and Android port of **Digimon World 3** (Europe), built from the community
 [decompilation](https://github.com/ReGame-Labs/dw3_decomp) of the game. It adds Latin American
 Spanish (es-419) as an extra language and a mod platform (data tables, new content, images, audio,
-stages, models). *[Leer en español](LEEME.md)*
+stages, models) with a visual editor, the DW3 Mod Studio. *[Leer en español](LEEME.md)*
 
 > **The game is not included.** This repository holds no game data: no text, graphics, audio,
 > executables or disc files. You need your own disc image of Digimon World 3 (Europe), the
@@ -11,7 +11,7 @@ stages, models). *[Leer en español](LEEME.md)*
 > your machine. It is a fan project, not affiliated with or endorsed by Bandai Namco or Sony.
 
 **Players:** [download version 2.1.0](https://github.com/MxAlfredo/dw3_port/releases/latest), install it, and point it at your own disc.
-**Modders:** start with the [modding guide](docs/modding/README.en.md): a first mod in 5 minutes, where mods go on
+**Modders:** open the [DW3 Mod Studio](#dw3-mod-studio) (included in the Windows and Linux downloads) or start with the [modding guide](docs/modding/README.en.md): a first mod in 5 minutes, where mods go on
 each system (including Android), the tools and the file formats. Bugs and ideas: [issues](https://github.com/MxAlfredo/dw3_port/issues).
 
 ## Download
@@ -39,7 +39,30 @@ do if something goes wrong.
 
 ## Status
 
-Version 2.1.0 brings the Mod Studio's world editor (stages by modes, art and collision by reference from the original stages, patches that add objects and events), own emotes, a 3D panel with the battle camera and technique previews, and a legibility pass so modders read words, not codes. Saves, settings and 2.1.0 mods load as they are (see the release notes). Bugs are welcome as issues: see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include.
+Version 2.1.0 brings the Mod Studio's world editor (stages by modes, art and collision by reference from the original stages, patches that add objects and events), own emotes, a 3D panel with the battle camera and technique previews, and a legibility pass so modders read words, not codes. Saves, settings and 2.0.0 mods load as they are (see the release notes). Bugs are welcome as issues: see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include.
+
+## DW3 Mod Studio
+
+The downloads for Windows and Linux include the **DW3 Mod Studio**, a visual editor for mods (not on Android). Open it
+by starting the game with `--studio`: `DW3.exe --studio` on Windows (from a terminal in the install folder, or a shortcut
+with that argument), `./DW3Port-2.1.0-x86_64.AppImage --studio` on Linux. The game has to know your disc first (start it
+once normally). With it you can:
+
+- **Build stages** like in a game engine, by modes (Terrain, Objects, Characters & events, Story, Test): paint with the
+  original stages' textures or your own materials, place pieces (stairs, bridges, ledges, buildings) and any object of the
+  294 original stages with their collision copied exactly, add characters, talks, exits, events and battle zones, and
+  press **Test (F5)** to play the stage at once. Original stages are changed through small patches that never touch them.
+- **Edit content** with forms that read as words: Digimon (with their 3D model and motions), partners and their
+  evolutions, techniques and attacks, items, cards, data tables, texts, audio and art, each showing what it changes
+  against the original.
+- **Preview** a Digimon's model in a 3D panel (battle camera, motions named by their use) and play a technique's whole
+  animation in the game's own battle test.
+- **Add your own** emotes (from pictures or GIFs), materials and pieces, and check everything with the Problems panel
+  before you share the mod.
+
+The Studio never copies game data into a mod: art and models are used by reference and read from each player's own
+disc. Its full description is in the [modding guide](docs/modding/README.en.md#2-where-things-live) (section 2, "DW3 Mod Studio").
+
 
 ## Modding
 
@@ -49,7 +72,7 @@ Everything a modder needs is in this repository:
   data tables, new Digimon, items, cards, images, audio, video, stages, models and how to load them. Assets live in one folder per topic
   (`stages/`, `cards/`, `partners/`, `digimon/`, `sprites/`, `menus/`...), the same in `data/` and in a mod; mods made for an earlier
   version move with the guide's [migration table](docs/modding/README.en.md#11-migrating-from-the-previous-format).
-- [`pc/examples/`](pc/examples/README.md): three complete example mods (new stages, a Digimon with its own model, a partner pack) and a template.
+- [`pc/examples/`](pc/examples/README.md): two complete example mods (`training-field`: new stages with its own material and emote; `betamon-pack`: a partner pack with a quest) and a template; both are also in each release as zips.
 - [`docs/`](docs/): file formats (`formats.md`), data tables, extended game state, stage data and the design
   decisions (`docs/decisions/`).
 - [`tools/`](tools/): `model_export.py` / `model_import.py` (glTF models), `techcompat.py`,
