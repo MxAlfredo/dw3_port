@@ -10,15 +10,20 @@
 #include <string>
 #include <vector>
 
-enum class ManageKind { None, NewMod, SetEnabled, RenameMod, DeleteMod, RenameStage, DuplicateStage, DeleteStage, ExportZip, InstallZip };
+#include "content_delete.h"
+
+// DeleteContent / RenameContent / DuplicateContent (W38c): any other thing a mod added, described by `target` (content_delete.h, content_copy.h).
+enum class ManageKind { None, NewMod, SetEnabled, RenameMod, DeleteMod, RenameStage, DuplicateStage, DeleteStage, ExportZip, InstallZip, DeleteDigimon, DeletePartner, DeleteContent, RenameContent, DuplicateContent };
 
 struct ManageRequest {
     ManageKind kind = ManageKind::None;
     std::string mod;     // the mod the action is about
     std::string stage;   // RenameStage, DuplicateStage, DeleteStage: the stage's folder name
+    std::string key;     // DeleteDigimon / DeletePartner (W36a): the folder name inside the mod (digimon/<key>/, partners/<key>/)
     std::string newName; // NewMod, RenameMod, RenameStage, DuplicateStage: the new name
     std::string modKind; // NewMod: "assets" or "content"
     bool enable = false; // SetEnabled; InstallZip: replace the installed mod of that name
+    ContentTarget target; // DeleteContent, RenameContent, DuplicateContent: what it is about (newName is the new bare name)
     std::string zipPath; // ExportZip: the .zip to write; InstallZip: the .zip to install
 };
 
@@ -28,6 +33,7 @@ struct ManageResult {
     std::string summary;            // one line for the dialog
     std::vector<std::string> notes; // what else changed (the rewritten references), one line each
     std::string where;              // a delete: where the folder went; an export: the .zip
+    std::string newKey;             // RenameContent / DuplicateContent: "<mod>:<name>" of the result
     bool needsReplace = false;      // InstallZip: failed only because the mod is installed already (ask, then run it again with enable = true)
 };
 

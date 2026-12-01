@@ -129,6 +129,10 @@ public:
     // W29: "fill" of the model object: a motion slot 0..61 of the motions donor that every empty slot plays (-1: none). It needs a model by reference.
     int fill() const;
     bool setFill(int slot, std::string &why); // -1 removes it
+    // W37e: "scripts" of the model object, one slot: the entry as JSON text ({"from": "dw3:digimon/4", "slot": 5} or {"file": "scripts/slot5.json"}), "" when the slot has none.
+    std::string scriptEntry(int slot) const;
+    // Sets (entryJson) or removes ("") the entry of `slot` 0..17, the other slots of "scripts" staying; needs a model by reference.
+    bool setScriptEntry(int slot, const std::string &entryJson, std::string &why);
     // The fighter whose effects archive animates this Digimon's techniques, as the loader picks it (digimon_ext.c n->model): the "from" donor, else the base.
     int animModel() const;
     // True when that fighter can animate the technique `ref` ("dw3:tech/N", a number or "<mod>:<key>"): its script is one of the fighter's
@@ -203,6 +207,13 @@ bool recordLoaderNoise(const std::string &line);
 bool recordWriteWholeFile(const std::string &file, const std::string &text, std::string &why);
 // Writes <file> ({"format", other members, "new": {...}}) with entry `key` replaced by `entry` (its JSON text, members at depth 3), added when missing; the others stay.
 bool recordWriteContentEntry(const std::string &file, ContentType type, const std::string &key, const std::string &entry, std::string &why);
+// W36a: the opposite of recordWriteContentEntry: takes the entry `key` out of the file's "new" object and keeps every other one (a file that is not there is fine).
+bool recordRemoveContentEntry(const std::string &file, ContentType type, const std::string &key, std::string &why);
+// The text recordWriteContentEntry (or, with `erase`, recordRemoveContentEntry) would write for the content file whose current text is `srcText` (`exists`: the file is there), without writing it.
+bool recordContentFileText(const std::string &srcText, bool exists, ContentType type, const std::string &key, const std::string &entry, bool erase, std::string &out, std::string &why);
+// W38c: many files at once, all or nothing. {path, whole new text} pairs. A read-only file is refused before anything is written; the new texts go to temporary files first and are renamed into place
+// after; if a rename fails the files already replaced are put back from their originals. `why` says what happened.
+bool recordWriteFilesAtomic(const std::vector<std::pair<std::string, std::string>> &files, std::string &why);
 // The width in pixels of a text as the game's text layer measures it (its longest line); -1 when a character has no glyph or the metrics are not available.
 int recordTextWidthPx(const std::string &text);
 // The reference of the original Digimon (<data>/content/digimon.json): kind 0 none, 1 partner form, 2 enemy; the English name; whether a new Digimon can be based on it.
@@ -213,6 +224,12 @@ bool recordDigimonBase(int id);
 // W21f: the animation script (0..17) of an original technique (content/techs.json), -1 when the export does not say; and whether an original fighter's effects archive
 // holds that script (its "scriptSlots"): 1 yes, 0 no, -1 when the export cannot tell.
 int recordTechScript(int tech);
+// W37a: what an original technique gives its battle script (TechData script, scriptEffect, scriptSound, and the stage WFIGHTMN_startTech gives a technique with an
+// element or a family, else -1), the way the game's own preview reads them. False when the export does not have the technique.
+struct TechScriptData {
+    int script = -1, effect = 0, stage = -1, sound = 0;
+};
+bool recordTechScriptData(int tech, TechScriptData &out);
 int recordFighterHasScript(int fighter, int script);
 // W35e: up to `max` English names of original techniques whose animation script is one of `scripts` (real examples for a slot's name); empty when the export is not loaded.
 std::vector<std::string> recordTechNamesOfScripts(const std::vector<int> &scripts, int max);

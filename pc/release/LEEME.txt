@@ -1,4 +1,4 @@
-DW3 Port 2.2.0
+DW3 Port 2.2.1
 ==============
 
 Descargas, versiones nuevas y código fuente: https://github.com/MxAlfredo/dw3_port/releases
@@ -16,11 +16,11 @@ par .cue + .bin o como un solo .bin.
 Para empezar
 ------------
 
-Las descargas de la versión 2.2.0 se llaman:
-  DW3Port-2.2.0-Setup.exe               instalador de Windows
-  DW3Port-2.2.0-windows-portable.zip    Windows, portátil
-  DW3Port-2.2.0-x86_64.AppImage         Linux
-  DW3Port-2.2.0-android.apk             Android
+Las descargas de la versión 2.2.1 se llaman:
+  DW3Port-2.2.1-Setup.exe               instalador de Windows
+  DW3Port-2.2.1-windows-portable.zip    Windows, portátil
+  DW3Port-2.2.1-x86_64.AppImage         Linux
+  DW3Port-2.2.1-android.apk             Android
 
 Windows, instalador (DW3Port-...-Setup.exe)
   Ejecútalo. En la página "Tu juego", elige la imagen de tu disco y, si quieres
@@ -58,6 +58,26 @@ También funcionan los mandos (Xbox, PlayStation y la mayoría de los demás).
 F1 (o Select en el mando) abre las opciones: controles, video (con la
 velocidad de batalla), pantalla, audio e idioma. En la lista de idiomas está
 "Espanol Latam".
+
+
+Novedades de 2.2.1
+------------------
+
+Una versión rápida de arreglos. Tus partidas, ajustes y mods cargan tal cual.
+
+  - Primer inicio: la ventana se abre enseguida con una pantalla de progreso (paso, barra y
+    cantidad de archivos) en vez de una pantalla negra mientras el juego prepara sus datos.
+    El juego ahora escribe solo lo que lee; las exportaciones solo para modders (datos
+    crudos, compañeros, menús, objetos de escenario, cartas, sprites) están apagadas por
+    defecto, y los datos de escenarios solo se preparan cuando un mod trae escenarios.
+  - Android: los controles táctiles estaban ocultos en el primer inicio; ahora aparecen
+    de inmediato.
+  - Windows: un disco elegido desde una carpeta con acentos (o un nombre de usuario con
+    acentos) ya se abre; antes el juego decía que no podía abrir el archivo (requiere
+    Windows 10 versión 1903 o posterior).
+  - Android: al desinstalar, el sistema pregunta si conservar los datos (partidas).
+  - Mod Studio: arreglos de cierres inesperados al detener la vista previa de una técnica,
+    y la pestaña de inicio ya no comparte cuadro con un documento.
 
 
 Novedades de 2.2.0

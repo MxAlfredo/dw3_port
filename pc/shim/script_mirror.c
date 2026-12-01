@@ -21,6 +21,8 @@ typedef struct Cursor {
     ScriptPlace from, to;
     char *why;
     size_t whyCap;
+    ScriptVisit visit; /* called with each command once its length is known (NULL: none) */
+    void *visitUd;
 } Cursor;
 
 static void fail(Cursor *c, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -284,6 +286,7 @@ static int walk(Cursor *c, int convert) {
             return -1;
         }
         if (n == 0) return -1;
+        if (c->visit != NULL) c->visit(c->visitUd, base, op, n);
         base += n;
         if (op == 0 || op == 255) break;
     }
@@ -326,4 +329,17 @@ int scriptConvert(const unsigned char *inBytes, size_t avail, int fromEnemy, Scr
     c.outWords = outCap / 2;
     c.words = (size_t)len / 2;
     return walk(&c, c.fromEnemy != c.toEnemy) < 0 ? -1 : len;
+}
+
+int scriptWalk(const unsigned char *inBytes, size_t avail, ScriptVisit visit, void *ud, char *why, size_t whyCap) {
+    Cursor c;
+
+    memset(&c, 0, sizeof c);
+    c.in = inBytes;
+    c.words = avail / 2;
+    c.why = why;
+    c.whyCap = whyCap;
+    c.visit = visit;
+    c.visitUd = ud;
+    return walk(&c, 0);
 }

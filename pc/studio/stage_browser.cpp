@@ -1,6 +1,7 @@
 // The Mods panel; see stage_browser.h.
 #include "stage_browser.h"
 
+#include "content_actions.h"
 #include "content_browser.h"
 
 #include <dirent.h>
@@ -18,6 +19,7 @@
 #include "theme.h"
 #include "ui_widgets.h"
 #include "panels.h"
+#include "workspaces.h"
 #include "i18n.h"
 
 extern "C" {
@@ -203,51 +205,22 @@ std::string stageFolder(const std::string &mod, const std::string &name) {
     return "";
 }
 
-void drawStageContextMenu(StageBrowser &b, const std::string &mod, const std::string &stage, bool isPatch, bool rightClicked) {
-    if (rightClicked || b.openMenuOf == mod + ":" + stage) {
-        ImGui::OpenPopup("stagectx");
-        if (!rightClicked) b.openMenuOf.clear();
-    }
-    if (!ImGui::BeginPopup("stagectx")) return;
-    struct Item { const char *label; BrowserAct act; };
-    static const Item items[] = {{TR_NOOP("Rename..."), BrowserAct::RenameStage}, {TR_NOOP("Duplicate..."), BrowserAct::DuplicateStage}, {TR_NOOP("Delete..."), BrowserAct::DeleteStage}};
-    for (const Item &it : items) {
-        if (it.act == BrowserAct::DeleteStage) ImGui::Separator();
-        bool canDo = !isPatch || it.act == BrowserAct::DeleteStage; // a patch's folder name is the stage number: it cannot be renamed or copied
-        if (ImGui::MenuItem(trId(it.label), nullptr, false, canDo)) {
-            b.action = BrowserAction();
-            b.action.act = it.act;
-            b.action.mod = mod;
-            b.action.stage = stage;
-        }
-    }
-    ImGui::EndPopup();
-}
-
-bool drawStageBrowser(StageBrowser &b, const char *modsDir, const StageView *open, std::string &mod, std::string &name) {
-    bool asked = false;
+void drawStageBrowser(StageBrowser &b, const char *modsDir, const StageView *open) {
     if (!panelOpen(PANEL_MODS)) {
         b.drawn = true;
-        return false;
+        return;
     }
     ImGui::Begin(trId(kTreeWindow));
-    if (ImGui::Button((std::string(ICON_PLUS "  ") + tr("New mod...") + "###newmod").c_str())) {
-        b.action = BrowserAction();
-        b.action.act = BrowserAct::NewMod;
-    }
-    uiSameLineIfFits(tr("Install mod..."));
-    if (ImGui::Button((std::string(ICON_PACKAGE "  ") + tr("Install mod...") + "###installmod").c_str())) {
-        b.action = BrowserAction();
-        b.action.act = BrowserAct::InstallZip;
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Install a mod from a .zip. You can also drop the .zip on this window."));
+    b.drawnNodes.clear();
+    drawNewMenuButton(b, currentWorkspace());
     drawContentBar(b);
+    drawNewTablePopup(b);
     if (b.search[0] != '\0') {
-        asked = drawContentSearch(b, open, mod, name);
+        drawContentSearch(b, open);
     } else {
         int n = modsReportCount();
         if (n == 0) ImGui::TextWrapped(tr("No mods yet in %s."), modsDir ? modsDir : tr("(no mods folder)"));
-        for (int i = 0; i < n; i++) {
+        for (int i = 0; i < n && b.filter != ContentFilter::Original; i++) {
             const ModsReport *r = modsReportAt(i);
             ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth;
             if (b.selectedMod == i && !b.sel.active) flags |= ImGuiTreeNodeFlags_Selected;
@@ -265,58 +238,27 @@ bool drawStageBrowser(StageBrowser &b, const char *modsDir, const StageView *ope
                 ImGui::OpenPopup("modctx");
                 b.openMenuOf.clear();
             }
-            if (ImGui::BeginPopupContextItem("modctx")) {
-                bool canToggle = r->status == MODS_REP_ACTIVE || (r->status == MODS_REP_DISABLED && r->byUser) || r->status == MODS_REP_NOT_LISTED;
-                bool turnOn = r->status != MODS_REP_ACTIVE;
-                if (ImGui::MenuItem(turnOn ? trId("Enable") : trId("Disable"), nullptr, false, canToggle)) {
-                    b.action = BrowserAction();
-                    b.action.act = BrowserAct::ToggleEnabled;
-                    b.action.mod = r->name;
-                    b.action.enable = turnOn;
-                }
-                if (!canToggle && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s: %s", modStatusWord(r->status), r->reason);
-                bool hasDir = r->dir[0] != '\0';
-                if (ImGui::MenuItem(trId("Rename..."), nullptr, false, hasDir)) {
-                    b.action = BrowserAction();
-                    b.action.act = BrowserAct::RenameMod;
-                    b.action.mod = r->name;
-                }
-                if (ImGui::MenuItem(trId("Open folder"), nullptr, false, hasDir)) {
-                    b.action = BrowserAction();
-                    b.action.act = BrowserAct::OpenFolder;
-                    b.action.mod = r->name;
-                }
-                if (ImGui::MenuItem(trId("Export as .zip..."), nullptr, false, hasDir)) {
-                    b.action = BrowserAction();
-                    b.action.act = BrowserAct::ExportZip;
-                    b.action.mod = r->name;
-                }
-                ImGui::Separator();
-                if (ImGui::MenuItem(trId("Delete..."), nullptr, false, hasDir)) {
-                    b.action = BrowserAction();
-                    b.action.act = BrowserAct::DeleteMod;
-                    b.action.mod = r->name;
-                }
+            if (ImGui::BeginPopupContextItem("modctx")) { // the same eight verbs as every row (content_actions.h)
+                const RowTarget mt = rowTargetOfMod(r->name);
+                const int v = drawRowVerbItems(b, mt);
+                if (v >= 0) rowRun(b, mt, static_cast<RowVerb>(v));
                 ImGui::EndPopup();
             }
             if (openNode) {
-                for (int t = 0; t < kContentTypeCount; t++)
-                    if (drawContentType(b, r->name, i, static_cast<ContentType>(t), open, mod, name)) asked = true;
+                for (int t = 0; t < kContentTypeCount; t++) drawContentType(b, r->name, i, static_cast<ContentType>(t), open);
                 ImGui::TreePop();
             }
             ImGui::PopID();
         }
-        ImGui::Dummy(ImVec2(0, themeSpace(2)));
-        // the game's own content comes after the mods: it is for reference and is collapsed until asked for
-        if (ImGui::TreeNodeEx(trId("Original game"), ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        // The game's own content is the same kinds of rows, read-only and greyed, after the mods: the Original filter (and Everything) shows them, there is no second tree for them.
+        if (b.filter == ContentFilter::All || b.filter == ContentFilter::Original) {
+            ImGui::Dummy(ImVec2(0, themeSpace(2)));
+            ImGui::TextColored(themeTextMuted(), "%s", tr("The game's own (read-only)"));
             if (b.originals.empty()) ImGui::TextWrapped("%s", tr("Export the game's data first: File > Export the game's data... (or `boot <disc> --export-all`)."));
-            for (int t = 0; t < kContentTypeCount; t++)
-                if (drawContentType(b, "", -1, static_cast<ContentType>(t), open, mod, name)) asked = true;
-            ImGui::TreePop();
+            for (int t = 0; t < kContentTypeCount; t++) drawContentType(b, "", -1, static_cast<ContentType>(t), open);
         }
     }
     finishContentActions(b);
     ImGui::End();
     b.drawn = true;
-    return asked;
 }

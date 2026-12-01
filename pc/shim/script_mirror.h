@@ -32,6 +32,12 @@ typedef struct ScriptPlace {
    that ends inside `avail` bytes (`why` says what) */
 int scriptLength(const unsigned char *in, size_t avail, char *why, size_t whyCap);
 
+/* Walks the script at `in` command by command (the same walk scriptLength does, so there is one reader of the byte format): `visit` gets the
+   word the command starts at, its opcode and its length in words, in order, the closing command last. Returns the script's length in bytes or -1
+   with `why` set, like scriptLength; a command the walk refuses is not visited. */
+typedef void (*ScriptVisit)(void *ud, size_t word, int op, size_t words);
+int scriptWalk(const unsigned char *in, size_t avail, ScriptVisit visit, void *ud, char *why, size_t whyCap);
+
 /* the script at `in` for a caster of the side `toEnemy` standing at `to`, written into `out` (`outCap` bytes, at least scriptLength's);
    the same side copies it as it is. Returns the length in bytes, or -1 with `why` set (one line: the command and what it cannot do) */
 int scriptConvert(const unsigned char *in, size_t avail, int fromEnemy, ScriptPlace from, int toEnemy, ScriptPlace to, unsigned char *out,

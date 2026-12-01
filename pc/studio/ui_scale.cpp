@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 #include "catalogue.h"
 #include "icons.h"
@@ -39,24 +40,41 @@ void setZoom(float zoom) {
 // ---- the ini entry: [StudioPrefs][Text] / Zoom=1.2 / Lang=es ---------------------------------------------------------------
 
 // The version of the default dock layout the ini was written with. Raising kLayoutVersion rebuilds the default layout once for an ini of an older one (a panel was added or renamed).
-const int kLayoutVersion = 4; // 4 (W17): the bottom docks split so Problems is wide enough to read
+const int kLayoutVersion = 8; // 8 (W38b): Battle has the Battle browser on the left and the model's docks (Slots, Techniques, Model, Stage) as tabs beside the Inspector; 7 (W38a): the layouts are per workspace (workspaces.h), the Field one has the Story guide and the Mechanics guide in the right dock; 6 (W37f): the bottom dock (Assets, Flags, Problems) is about a fifth of the height, so the big centre views are tall; 5 (W37e): the big content views (3D model with the technique player, the script editor, Effects, Story, Mechanics) are tabs in the middle beside the Map; 4 (W17): the bottom docks split so Problems is wide enough to read
+const int kPrefWorkspaces = 6; // Workspace::Count (workspaces.h)
 bool gPrefsRead = false; // the ini had a [StudioPrefs] section
 int gLayoutVersion = 0;  // its Layout= line (0: none, an ini of before the versions)
 bool gShowAll = false;   // its ShowAll= line: the Scene tree and the map show every kind, not only the mode's (W17)
-int gMode = 0;           // its Mode= line: the editing mode of the last session (modes.h), 0 when none
+int gMode = 0;           // its Mode= line: the Field tool group of the last session (modes.h), 0 when none
+int gWorkspace = 0;      // its Workspace= line: the workspace of the last session (workspaces.h), 0 (Field) when none
+int gPanels[kPrefWorkspaces]; // its Panels.<workspace>= lines: which panels each workspace had open (a bit per Panel), -1 when the workspace has none saved
+
+const char *const kWorkspaceKeys[kPrefWorkspaces] = {"field", "battle", "characters", "data", "media", "test"}; // the ini's names (workspaces.cpp keeps the same order)
 
 void *prefsOpen(ImGuiContext *, ImGuiSettingsHandler *, const char *) {
     gPrefsRead = true;
     return reinterpret_cast<void *>(1);
 }
 
+int workspaceOfKey(const char *key) {
+    for (int i = 0; i < kPrefWorkspaces; i++)
+        if (std::strcmp(key, kWorkspaceKeys[i]) == 0) return i;
+    return -1;
+}
+
 void prefsReadLine(ImGuiContext *, ImGuiSettingsHandler *, void *, const char *line) {
     float zoom = 0.0f;
-    char lang[16] = "";
+    char lang[16] = "", key[16] = "";
     StudioLang parsed = StudioLang::English;
     int layout = 0, mode = 0, showAll = 0;
+    unsigned mask = 0;
     if (std::sscanf(line, "Layout=%d", &layout) == 1) gLayoutVersion = layout;
-    else if (std::sscanf(line, "Mode=%d", &mode) == 1) gMode = std::clamp(mode, 0, 4);
+    else if (std::sscanf(line, "Mode=%d", &mode) == 1) gMode = std::clamp(mode, 0, 3);
+    else if (std::sscanf(line, "Workspace=%15s", key) == 1) gWorkspace = std::max(0, workspaceOfKey(key));
+    else if (std::sscanf(line, "Panels.%15[a-z]=%x", key, &mask) == 2) {
+        const int w = workspaceOfKey(key);
+        if (w >= 0) gPanels[w] = static_cast<int>(mask);
+    }
     else if (std::sscanf(line, "ShowAll=%d", &showAll) == 1) gShowAll = showAll != 0;
     else if (std::sscanf(line, "Zoom=%f", &zoom) == 1) ImGui::GetStyle().FontScaleMain = std::clamp(zoom, kMinUserZoom, kMaxUserZoom);
     else if (std::sscanf(line, "Lang=%15s", lang) == 1 && i18nParseLanguage(lang, parsed)) {
@@ -66,16 +84,34 @@ void prefsReadLine(ImGuiContext *, ImGuiSettingsHandler *, void *, const char *l
 }
 
 void prefsWriteAll(ImGuiContext *, ImGuiSettingsHandler *handler, ImGuiTextBuffer *out) {
-    out->appendf("[%s][Text]\nZoom=%.3f\nLang=%s\nLayout=%d\nMode=%d\nShowAll=%d\n\n", handler->TypeName, ImGui::GetStyle().FontScaleMain, i18nLanguageCode(gSavedLang), kLayoutVersion, gMode, gShowAll ? 1 : 0);
+    out->appendf("[%s][Text]\nZoom=%.3f\nLang=%s\nLayout=%d\nWorkspace=%s\nMode=%d\nShowAll=%d\n", handler->TypeName, ImGui::GetStyle().FontScaleMain, i18nLanguageCode(gSavedLang), kLayoutVersion, kWorkspaceKeys[gWorkspace], gMode, gShowAll ? 1 : 0);
+    for (int i = 0; i < kPrefWorkspaces; i++)
+        if (gPanels[i] >= 0) out->appendf("Panels.%s=%x\n", kWorkspaceKeys[i], static_cast<unsigned>(gPanels[i]));
+    out->append("\n");
 }
 
 } // namespace
 
 int uiPrefMode() { return gMode; }
 void uiPrefSetMode(int mode) {
-    mode = std::clamp(mode, 0, 4);
+    mode = std::clamp(mode, 0, 3);
     if (mode == gMode) return;
     gMode = mode;
+    ImGui::MarkIniSettingsDirty();
+}
+
+int uiPrefWorkspace() { return gWorkspace; }
+void uiPrefSetWorkspace(int workspace) {
+    workspace = std::clamp(workspace, 0, kPrefWorkspaces - 1);
+    if (workspace == gWorkspace) return;
+    gWorkspace = workspace;
+    ImGui::MarkIniSettingsDirty();
+}
+
+int uiPrefPanels(int workspace) { return workspace >= 0 && workspace < kPrefWorkspaces ? gPanels[workspace] : -1; }
+void uiPrefSetPanels(int workspace, int mask) {
+    if (workspace < 0 || workspace >= kPrefWorkspaces || gPanels[workspace] == mask) return;
+    gPanels[workspace] = mask;
     ImGui::MarkIniSettingsDirty();
 }
 
@@ -86,9 +122,12 @@ void uiPrefSetShowAll(bool on) {
     ImGui::MarkIniSettingsDirty();
 }
 
+int uiLayoutVersion() { return kLayoutVersion; }
+
 bool uiLayoutStale() { return gPrefsRead && gLayoutVersion != kLayoutVersion; }
 
 void uiScaleInit(SDL_Window *window) {
+    for (int &p : gPanels) p = -1;
     gSavedLang = i18nLanguage(); // the first run (no ini yet) keeps the language the environment or --studio-lang gave
     ImGuiSettingsHandler h;
     h.TypeName = "StudioPrefs";

@@ -9,8 +9,10 @@
 #include <set>
 #include <sstream>
 
+#include "dna_model.h"
 #include "i18n.h"
 #include "model_doc.h"
+#include "pickers.h"
 #include "model_techs.h"
 #include "original_copy.h"
 
@@ -117,6 +119,54 @@ EvoRange newDigimonOriginalEvoRange(bool laterLinks) {
     return r;
 }
 
+namespace {
+
+using Placements = std::map<int, std::map<int, std::string>>; // encounter -> slot -> the slot's JSON (re-written as it was)
+
+// content/encounters.json as the placements it holds; the rest of the file is kept as the loader reads it. False with a reason when it is not JSON.
+bool readPlacements(const std::string &file, Placements &rows, std::string &why) {
+    const std::string text = recordReadFile(file);
+    if (text.empty()) return true;
+    ExtJson j;
+    if (extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) {
+        why = tr("content/encounters.json is not valid JSON: fix or remove it first.");
+        return false;
+    }
+    const ExtJson *encs = extJsonGet(&j, "encounters");
+    for (int i = 0; encs != nullptr && encs->t == 2 && i < encs->n; i++) {
+        const ExtJson &slots = encs->v[i];
+        for (int k = 0; slots.t == 2 && k < slots.n; k++) {
+            ExtJsonBuf b;
+            std::memset(&b, 0, sizeof b);
+            extJsonPutValue(&b, &slots.v[k], 3);
+            rows[std::atoi(encs->keys[i])][std::atoi(slots.keys[k])] = b.data != nullptr ? b.data : "";
+            extJsonBufFree(&b);
+        }
+    }
+    extJsonFree(&j);
+    return true;
+}
+
+bool writePlacements(const std::string &file, const Placements &rows, std::string &why) {
+    std::string out = "{\n  \"format\": \"encounters-v1\",\n  \"encounters\": {";
+    bool firstEnc = true;
+    for (const auto &e : rows) {
+        if (e.second.empty()) continue;
+        out += std::string(firstEnc ? "\n" : ",\n") + "    \"" + std::to_string(e.first) + "\": {";
+        bool firstSlot = true;
+        for (const auto &s : e.second) {
+            out += std::string(firstSlot ? "\n" : ",\n") + "      \"" + std::to_string(s.first) + "\": " + s.second;
+            firstSlot = false;
+        }
+        out += "\n    }";
+        firstEnc = false;
+    }
+    out += "\n  }\n}\n";
+    return recordWriteWholeFile(file, out, why);
+}
+
+} // namespace
+
 bool newDigimonPlace(const std::string &mod, const std::string &key, const NewPlace &p, std::string &why) {
     std::string kind;
     const std::string dir = recordModDir(mod, &kind);
@@ -129,48 +179,50 @@ bool newDigimonPlace(const std::string &mod, const std::string &key, const NewPl
         return false;
     }
     const std::string full = mod + ":" + key, file = (fs::path(dir) / "content" / "encounters.json").string();
-    // encounter -> slot -> the slot's JSON (re-written as it was), the rest of the file is kept as the loader reads it
-    std::map<int, std::map<int, std::string>> rows;
-    const std::string text = recordReadFile(file);
-    if (!text.empty()) {
-        ExtJson j;
-        if (extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) {
-            why = tr("content/encounters.json is not valid JSON: fix or remove it first.");
-            return false;
-        }
-        const ExtJson *encs = extJsonGet(&j, "encounters");
-        for (int i = 0; encs != nullptr && encs->t == 2 && i < encs->n; i++) {
-            const ExtJson &slots = encs->v[i];
-            for (int k = 0; slots.t == 2 && k < slots.n; k++) {
-                ExtJsonBuf b;
-                std::memset(&b, 0, sizeof b);
-                extJsonPutValue(&b, &slots.v[k], 3);
-                rows[std::atoi(encs->keys[i])][std::atoi(slots.keys[k])] = b.data != nullptr ? b.data : "";
-                extJsonBufFree(&b);
-            }
-        }
-        extJsonFree(&j);
-    }
+    Placements rows;
+    if (!readPlacements(file, rows, why)) return false;
     std::string &cell = rows[p.encounter][p.slot];
     if (!cell.empty() && cell.find("\"" + full + "\"") == std::string::npos) {
         why = trf("Slot %d of encounter %d already holds another enemy of this mod: pick another slot.", p.slot, p.encounter);
         return false;
     }
     cell = "{ \"enemy\": \"" + full + "\", \"level\": " + std::to_string(p.level) + ", \"hp\": " + std::to_string(p.hp) + ", \"mp\": " + std::to_string(p.mp) + ", \"strength\": " + std::to_string(p.strength) + " }";
-    std::string out = "{\n  \"format\": \"encounters-v1\",\n  \"encounters\": {";
-    bool firstEnc = true;
-    for (const auto &e : rows) {
-        out += std::string(firstEnc ? "\n" : ",\n") + "    \"" + std::to_string(e.first) + "\": {";
-        bool firstSlot = true;
-        for (const auto &s : e.second) {
-            out += std::string(firstSlot ? "\n" : ",\n") + "      \"" + std::to_string(s.first) + "\": " + s.second;
-            firstSlot = false;
-        }
-        out += "\n    }";
-        firstEnc = false;
+    return writePlacements(file, rows, why);
+}
+
+std::vector<std::pair<int, int>> newDigimonPlacements(const std::string &mod, const std::string &key) {
+    std::vector<std::pair<int, int>> out;
+    const std::string dir = recordModDir(mod);
+    if (dir.empty()) return out;
+    Placements rows;
+    std::string why;
+    if (!readPlacements((fs::path(dir) / "content" / "encounters.json").string(), rows, why)) return out;
+    for (const auto &e : rows)
+        for (const auto &s : e.second)
+            if (s.second.find("\"" + mod + ":" + key + "\"") != std::string::npos) out.push_back({e.first, s.first});
+    return out;
+}
+
+bool newDigimonUnplace(const std::string &mod, const std::string &key, int &removed, std::string &why) {
+    removed = 0;
+    const std::string dir = recordModDir(mod);
+    if (dir.empty()) {
+        why = trf("the mod \"%s\" has no folder", mod.c_str());
+        return false;
     }
-    out += "\n  }\n}\n";
-    return recordWriteWholeFile(file, out, why);
+    const std::string file = (fs::path(dir) / "content" / "encounters.json").string();
+    Placements rows;
+    if (!readPlacements(file, rows, why)) return false;
+    for (auto &e : rows)
+        for (auto it = e.second.begin(); it != e.second.end();) {
+            if (it->second.find("\"" + mod + ":" + key + "\"") != std::string::npos) {
+                it = e.second.erase(it);
+                removed++;
+            } else {
+                ++it;
+            }
+        }
+    return removed == 0 || writePlacements(file, rows, why);
 }
 
 // ---- the checklist ----
@@ -212,6 +264,13 @@ void formSteps(const std::string &mod, const FormInfo &f, const ContentIndex &ix
             if (measured && eff.missingRequired() > 0) {
                 s.state = PackStep::Pending;
                 s.detail = trf("its own model lacks %d motion slots a battle plays: open it in the 3D model panel and use Inherit the common ones", eff.missingRequired());
+                if (f.partner) {
+                    s.fix = FixOpenTab;
+                    s.fixArg = TabPictures;
+                } else {
+                    s.fix = FixOpenForm;
+                    s.fixKey = f.key;
+                }
             }
         } else if (!measured) {
             s.state = disc ? PackStep::Pending : PackStep::Manual;
@@ -252,6 +311,13 @@ void formSteps(const std::string &mod, const FormInfo &f, const ContentIndex &ix
                     s.detail += std::string("  ") + tr("(fix: go back to the base's technique in this slot)");
                 } else {
                     s.detail += std::string("  ") + tr("(fix: pick another technique in this slot, or another effects donor, in the form's Techniques)");
+                    if (f.partner) {
+                        s.fix = FixOpenTab;
+                        s.fixArg = TabTechniques;
+                    } else {
+                        s.fix = FixOpenForm;
+                        s.fixKey = f.key;
+                    }
                 }
                 out.push_back(s);
                 continue;
@@ -266,6 +332,8 @@ void formSteps(const std::string &mod, const FormInfo &f, const ContentIndex &ix
                         s.fixKey = f.key;
                     } else {
                         s.detail += std::string("  ") + tr("(fix: give the model that motion, or take another motions donor)");
+                        s.fix = FixOpenForm; // the donors are in the form's own record
+                        s.fixKey = f.key;
                     }
                     out.push_back(s);
                 }
@@ -331,11 +399,60 @@ std::vector<PackStep> newDigimonSteps(bool partner, const std::string &mod, cons
             if (!baseFolder.empty() && fs::is_directory(fs::path(recordDataDir()) / "partners" / baseFolder)) {
                 s.fix = FixCopyArt;
                 s.fixKey = key;
+            } else {
+                s.fix = FixOpenTab; // no base art to copy: the Pictures and model tab uploads the modder's own
+                s.fixArg = TabPictures;
             }
         }
         steps.push_back(s);
     }
+    {
+        std::vector<std::string> titles; // forms that share a name (the wizard names them all the partner's) are told apart by their key
+        for (const FormInfo &f : forms) titles.push_back(f.title);
+        for (FormInfo &f : forms)
+            if (std::count(titles.begin(), titles.end(), f.title) > 1) f.title += " (" + f.key + ")";
+    }
     for (const FormInfo &f : forms) formSteps(mod, f, ix, disc, steps);
+    if (partner) { // the Digimon Lab and DNA: what the game needs is derived from the evolution list; the pictures and the pairs are the modder's (W36c)
+        PartnerDoc p;
+        std::string why;
+        if (p.open(mod, mod + ":" + key, false, &ix, why)) {
+            int dropped = 0;
+            const std::vector<PartnerDoc::LabRecipe> chart = p.labChart(dropped);
+            int recipes = 0;
+            for (const PartnerDoc::LabRecipe &r : chart) recipes += r.forms[0].empty() ? 0 : 1;
+            PackStep lab = makeStep(dropped > 0 ? PackStep::Pending : PackStep::Done, tr("Digimon Lab: the digivolve chart shows its forms"),
+                                    dropped > 0 ? trf("%d forms do not fit the chart's 16 lines and the lab will not show them: trim the evolution list", dropped) : trf("lines in the chart: %d, derived from the evolution list", recipes), "lab-chart");
+            if (dropped > 0) {
+                lab.fix = FixOpenTab;
+                lab.fixArg = TabLab;
+            }
+            steps.push_back(lab);
+            std::string noPicture;
+            for (const FormInfo &f : forms)
+                if (!fileExists(fs::path(dir) / "digimon" / f.key / "lab.png")) noPicture += (noPicture.empty() ? "" : ", ") + f.title;
+            PackStep pic = makeStep(noPicture.empty() ? PackStep::Done : PackStep::Manual, tr("Digimon Lab: digimon/<form>/lab.png of each form"),
+                                    noPicture.empty() ? tr("every form has its picture") : trf("optional: the lab draws a \"?\" for %s until you add a 32x32 picture", noPicture.c_str()), "lab-pictures");
+            if (!noPicture.empty()) {
+                pic.fix = FixOpenTab;
+                pic.fixArg = TabLab;
+            }
+            steps.push_back(pic);
+            int pairs = 0;
+            DnaDoc dna;
+            std::string dw;
+            if (dna.open(mod, dw))
+                for (const DnaDoc::Rec &r : dna.records())
+                    for (const FormInfo &f : forms) pairs += (r.a == mod + ":" + f.key || r.b == mod + ":" + f.key) ? 1 : 0;
+            PackStep dnaStep = makeStep(pairs > 0 ? PackStep::Done : PackStep::Manual, tr("DNA: a pair that uses one of its forms"),
+                                        pairs > 0 ? trf("%d pairs of this mod use its forms", pairs) : tr("optional: the game needs no DNA entry for a partner; add a pair if you want it to make a DNA digivolution"), "dna");
+            if (pairs == 0) {
+                dnaStep.fix = FixOpenTab;
+                dnaStep.fixArg = TabDna;
+            }
+            steps.push_back(dnaStep);
+        }
+    }
     if (partner && !evos.empty()) {
         PackStep s = makeStep(PackStep::Done, tr("Evolution levels next to the originals'"), "", "evo");
         for (const PartnerDoc::Evo &e : evos) {
@@ -421,6 +538,26 @@ bool newDigimonFix(const PackStep &step, const std::string &mod, const ContentIn
     }
     case FixPlace:
         return newDigimonPlace(mod, step.fixKey, place, why);
+    case FixMakeTeam: { // the usual starter team: the partner between the first two originals that are not its base
+        PartnerDoc p;
+        if (!p.open(mod, mod + ":" + step.fixKey, false, nullptr, why)) return false;
+        std::string pick[2];
+        partnerDefaultTeamPicks(p.base(), pick);
+        const std::string members[3] = {pick[0], mod + ":" + step.fixKey, pick[1]};
+        return partnerCreateTeam(mod, step.fixKey + "-team", p.title() + " team", members, why);
+    }
+    case FixAddQuest: { // the two unlock rows; one that is there already is kept
+        const std::string text = recordReadFile((fs::path(recordModDir(mod)) / "tables" / "special_conditions.json").string());
+        std::string made;
+        const std::string full = mod + ":" + step.fixKey;
+        if (text.find("\"" + mod + ":" + step.fixKey + "-free\"") == std::string::npos && !addModSpecial(mod, step.fixKey + "-free", 1, 6, full, made, why)) return false;
+        if (text.find("\"" + mod + ":give-" + step.fixKey + "\"") == std::string::npos && !addModSpecial(mod, "give-" + step.fixKey, 1, 3, full, made, why)) return false;
+        return true;
+    }
+    case FixOpenTab:
+    case FixOpenForm:
+        why = tr("This button opens the place where the step is done; the window does that.");
+        return false;
     case FixNone:
         break;
     }

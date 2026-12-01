@@ -1,5 +1,6 @@
 // The Art window; see art_ui.h.
 #include "art_ui.h"
+#include "documents.h"
 
 #include <algorithm>
 #include <cmath>
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <memory>
 
 extern "C" {
 #include "../shim/port_paths.h"
@@ -20,6 +22,7 @@ extern "C" {
 #include "icons.h"
 #include "material_library.h"
 #include "imgui.h"
+#include "inspector.h"
 #include "stage_browser.h"
 #include "tools.h"
 #include "theme.h"
@@ -41,22 +44,21 @@ struct Pic {
 struct AnimUi {
     AnimDoc doc;
     std::map<std::string, Pic> pics; // by file name
-    int clip = 0, selStep = -1;
+    int clip = 0, selStep = -1, selFrame = -1; // the picked step of the animation, or the picked frame of the sprite (the Inspector shows it)
     bool playing = true;
     double acc = 0;     // ticks played in the current step
     int playStep = 0;
     float speed = 60.f; // ticks a second in the preview: the game's rate is not proven, the slider lets you judge
     std::string message;
     bool messageOk = true;
-    std::vector<std::string> choices; // folders that can be opened: "<sprite>" or "<partner>/<training>"
-    int choice = -1;
 };
 
+// One open picture, sprite or training: a document (documents.h) of its own, which page it shows is fixed when it opens.
 struct State {
-    bool want = false, open = false;
+    std::string id;          // the document's id: "art:import:<n>", "art:sprite:<mod>/<folder>", "art:training:<mod>/<partner>/<training>", "art:original:<sprite>"
+    bool wantFocus = true;   // bring its tab forward on the next frame
     ArtTab tab = ArtTab::Import;
-    ArtTab wantTab = ArtTab::Import;
-    int forceTab = -1;
+    std::string what;        // Sprite / Training: the folder the document opened ("<sprite>" or "<partner>/<training>")
     std::string mod;
     bool viewOnly = false;   // W27: a sprite of the game's own data/sprites shown read-only (no mod, no Save); viewName is its folder
     std::string viewName;
@@ -87,9 +89,35 @@ struct State {
     std::string readError, message;
     bool messageOk = true;
     bool dirty = true;
-    AnimUi anim[2];
+    AnimUi anim; // the sprite or training this document edits (tab Sprite or Training)
 };
-State S;
+std::vector<std::unique_ptr<State>> gDocs;
+State *S = nullptr; // the document being drawn or touched
+
+State *docFind(const std::string &id) {
+    for (auto &d : gDocs)
+        if (d->id == id) return d.get();
+    return nullptr;
+}
+
+// The document for `id`, made (blank) when it is not open yet; S points at it and its tab comes forward. `fresh` tells the caller to fill it.
+bool docOpen(const std::string &id, ArtTab tab, const std::string &mod, Workspace ws) {
+    setWorkspace(ws);
+    State *d = docFind(id);
+    const bool fresh = d == nullptr;
+    if (fresh) {
+        gDocs.push_back(std::make_unique<State>());
+        d = gDocs.back().get();
+        d->id = id;
+        d->tab = tab;
+        d->mod = mod;
+    }
+    d->wantFocus = true;
+    S = d;
+    return fresh;
+}
+
+int gImportSerial = 0;
 
 void freePic(Pic &p) {
     cardFaceFreeTexture(p.tex);
@@ -97,11 +125,11 @@ void freePic(Pic &p) {
 }
 
 void freeImportTextures() {
-    cardFaceFreeTexture(S.srcTex);
-    cardFaceFreeTexture(S.fitTex);
-    cardFaceFreeTexture(S.redTex);
-    cardFaceFreeTexture(S.curTex);
-    cardFaceFreeTexture(S.origTex);
+    cardFaceFreeTexture(S->srcTex);
+    cardFaceFreeTexture(S->fitTex);
+    cardFaceFreeTexture(S->redTex);
+    cardFaceFreeTexture(S->curTex);
+    cardFaceFreeTexture(S->origTex);
 }
 
 void freeAnim(AnimUi &a) {
@@ -148,44 +176,44 @@ std::string modDirOf(const std::string &mod) { return artModDir(mod); }
 
 // The picture of the game's own export at the kind's place (ADR-020 S3: the original beside the mod's). Nothing of it is ever written into a mod.
 void loadOriginal() {
-    cardFaceFreeTexture(S.origTex);
-    S.origW = S.origH = 0;
-    const std::string path = artOriginalFile(catalogue().dataDir, S.plan.relPath);
+    cardFaceFreeTexture(S->origTex);
+    S->origW = S->origH = 0;
+    const std::string path = artOriginalFile(catalogue().dataDir, S->plan.relPath);
     if (path.empty()) return;
     FaceSource o;
     std::string why;
     if (!cardFaceLoadFile(path, o, why)) return;
-    S.origTex = cardFaceTexture(0, o.rgba.data(), o.w, o.h);
-    S.origW = o.w;
-    S.origH = o.h;
+    S->origTex = cardFaceTexture(0, o.rgba.data(), o.w, o.h);
+    S->origW = o.w;
+    S->origH = o.h;
 }
 
 // A menu piece's size comes from the export's menu.json when it knows the piece (the disc fixes it); else the person types it.
 void fillMenuSize() {
-    S.menuKnown = false;
-    S.menuNote.clear();
-    if (S.req.kind == ArtKind::GameImage) { // the original's own size and colours (the export's PNG)
-        if (S.key[0] == 0 || S.sub[0] == 0) return;
-        S.req.key = S.key;
-        S.req.sub = S.sub;
+    S->menuKnown = false;
+    S->menuNote.clear();
+    if (S->req.kind == ArtKind::GameImage) { // the original's own size and colours (the export's PNG)
+        if (S->key[0] == 0 || S->sub[0] == 0) return;
+        S->req.key = S->key;
+        S->req.sub = S->sub;
         std::string why;
-        S.menuKnown = artGameImageFill(catalogue().dataDir, S.req, why);
-        if (!S.menuKnown) S.menuNote = why;
+        S->menuKnown = artGameImageFill(catalogue().dataDir, S->req, why);
+        if (!S->menuKnown) S->menuNote = why;
         return;
     }
-    if (S.req.kind != ArtKind::MenuPiece) return;
+    if (S->req.kind != ArtKind::MenuPiece) return;
     const std::string data = catalogue().dataDir;
-    if (S.menuScreens.empty()) S.menuScreens = artMenuScreens(data);
-    if (S.menuPiecesOf != S.req.key) {
-        S.menuPiecesOf = S.req.key;
-        S.menuPieces.clear();
+    if (S->menuScreens.empty()) S->menuScreens = artMenuScreens(data);
+    if (S->menuPiecesOf != S->req.key) {
+        S->menuPiecesOf = S->req.key;
+        S->menuPieces.clear();
         std::string why;
-        if (!S.req.key.empty()) artMenuPieces(data, S.req.key, S.menuPieces, why);
+        if (!S->req.key.empty()) artMenuPieces(data, S->req.key, S->menuPieces, why);
     }
-    if (S.req.key.empty() || S.req.sub.empty()) return;
+    if (S->req.key.empty() || S->req.sub.empty()) return;
     std::string why;
-    S.menuKnown = artMenuFill(data, S.req, why);
-    if (!S.menuKnown) S.menuNote = why;
+    S->menuKnown = artMenuFill(data, S->req, why);
+    if (!S->menuKnown) S->menuNote = why;
 }
 
 // The lists the target fields pick from, for the kind on the form; a name that is not in its list is cleared (the form never holds a target nothing would use).
@@ -193,74 +221,74 @@ bool inList(const std::vector<std::string> &l, const char *v) { return std::find
 
 void refreshTargets() {
     const std::string data = catalogue().dataDir;
-    switch (S.req.kind) {
+    switch (S->req.kind) {
     case ArtKind::GameImage:
-        if (S.gameList.empty()) S.gameList = artGameImages(data);
+        if (S->gameList.empty()) S->gameList = artGameImages(data);
         break;
     case ArtKind::Portrait:
     case ArtKind::Icon:
     case ArtKind::PartnerField:
     case ArtKind::Training:
-        S.partnerList = artPartnerTargets(S.mod, data);
-        if (!inList(S.partnerList, S.key)) S.key[0] = 0;
-        if (S.req.kind == ArtKind::Training && !inList(artTrainingNames(), S.sub)) S.sub[0] = 0;
+        S->partnerList = artPartnerTargets(S->mod, data);
+        if (!inList(S->partnerList, S->key)) S->key[0] = 0;
+        if (S->req.kind == ArtKind::Training && !inList(artTrainingNames(), S->sub)) S->sub[0] = 0;
         break;
     case ArtKind::LabPicture:
-        S.formList = artLabFormTargets(S.mod);
-        if (!inList(S.formList, S.key)) S.key[0] = 0;
+        S->formList = artLabFormTargets(S->mod);
+        if (!inList(S->formList, S->key)) S->key[0] = 0;
         break;
     case ArtKind::CardFace:
-        S.cardList = artCardTargets(S.mod);
-        if (!inList(S.cardList, S.key)) S.key[0] = 0;
+        S->cardList = artCardTargets(S->mod);
+        if (!inList(S->cardList, S->key)) S->key[0] = 0;
         break;
     case ArtKind::ObjectPiece:
-        if (S.objStageList.empty() || S.objPiecesOf == "\x01") S.objStageList = artObjectStages(S.mod, data);
-        if (!inList(S.objStageList, S.key)) S.key[0] = 0;
-        if (S.objPiecesOf != S.key) {
-            S.objPiecesOf = S.key;
-            S.objPieceList = S.key[0] != 0 ? artObjectPieces(S.mod, data, S.key) : std::vector<std::string>();
+        if (S->objStageList.empty() || S->objPiecesOf == "\x01") S->objStageList = artObjectStages(S->mod, data);
+        if (!inList(S->objStageList, S->key)) S->key[0] = 0;
+        if (S->objPiecesOf != S->key) {
+            S->objPiecesOf = S->key;
+            S->objPieceList = S->key[0] != 0 ? artObjectPieces(S->mod, data, S->key) : std::vector<std::string>();
         }
-        if (!inList(S.objPieceList, S.sub)) S.sub[0] = 0;
+        if (!inList(S->objPieceList, S->sub)) S->sub[0] = 0;
         break;
     case ArtKind::StageBackground:
-        S.stageList = artModStages(S.mod);
-        if (!inList(S.stageList, S.key)) S.key[0] = 0;
+        S->stageList = artModStages(S->mod);
+        if (!inList(S->stageList, S->key)) S->key[0] = 0;
         break;
     default: break;
     }
 }
 
 void recompute() {
-    S.dirty = false;
+    S->dirty = false;
     refreshTargets();
-    cardFaceFreeTexture(S.fitTex);
-    cardFaceFreeTexture(S.redTex);
-    S.imported = false;
-    S.message.clear();
+    cardFaceFreeTexture(S->fitTex);
+    cardFaceFreeTexture(S->redTex);
+    S->imported = false;
+    S->message.clear();
     fillMenuSize();
-    if (!S.haveSrc) {
-        S.plan = artPlan(S.req, 0, 0);
-        S.plan.issues.clear();
-        S.plan.ok = false;
+    if (!S->haveSrc) {
+        S->plan = artPlan(S->req, 0, 0);
+        S->plan.issues.clear();
+        S->plan.ok = false;
     } else {
-        S.imported = artImport(S.req, S.src, S.plan, S.img);
-        if (S.imported) {
-            S.fitTex = cardFaceTexture(0, S.img.resizedRgba.data(), S.img.w, S.img.h);
-            const std::vector<uint8_t> rgba = artRgba(S.img);
-            S.redTex = cardFaceTexture(0, rgba.data(), S.img.w, S.img.h);
+        S->imported = artImport(S->req, S->src, S->plan, S->img);
+        if (S->imported) {
+            S->fitTex = cardFaceTexture(0, S->img.resizedRgba.data(), S->img.w, S->img.h);
+            const std::vector<uint8_t> rgba = artRgba(S->img);
+            S->redTex = cardFaceTexture(0, rgba.data(), S->img.w, S->img.h);
         }
     }
     // the file the mod has now at that place, and the game's own
-    cardFaceFreeTexture(S.curTex);
-    S.curW = S.curH = 0;
-    const std::string dir = modDirOf(S.req.mod);
-    if (!dir.empty() && !S.plan.relPath.empty()) {
+    cardFaceFreeTexture(S->curTex);
+    S->curW = S->curH = 0;
+    const std::string dir = modDirOf(S->req.mod);
+    if (!dir.empty() && !S->plan.relPath.empty()) {
         FaceSource cur;
         std::string why;
-        if (cardFaceLoadFile((fs::path(dir) / S.plan.relPath).string(), cur, why)) {
-            S.curTex = cardFaceTexture(0, cur.rgba.data(), cur.w, cur.h);
-            S.curW = cur.w;
-            S.curH = cur.h;
+        if (cardFaceLoadFile((fs::path(dir) / S->plan.relPath).string(), cur, why)) {
+            S->curTex = cardFaceTexture(0, cur.rgba.data(), cur.w, cur.h);
+            S->curW = cur.w;
+            S->curH = cur.h;
         }
     }
     loadOriginal();
@@ -268,19 +296,19 @@ void recompute() {
 
 // A material's name from the picture's file, unique in the library ("wood.png" -> "wood", then "wood-2"), unless the person typed one.
 void suggestMaterialName() {
-    if (S.req.kind != ArtKind::Material || !S.haveSrc || (S.key[0] != 0 && !S.keyAuto)) return;
-    std::snprintf(S.key, sizeof S.key, "%s", materialSuggestName(S.path).c_str());
-    S.keyAuto = true;
+    if (S->req.kind != ArtKind::Material || !S->haveSrc || (S->key[0] != 0 && !S->keyAuto)) return;
+    std::snprintf(S->key, sizeof S->key, "%s", materialSuggestName(S->path).c_str());
+    S->keyAuto = true;
 }
 
 void loadPicture(const std::string &path) {
-    std::snprintf(S.path, sizeof S.path, "%s", path.c_str());
-    S.readError.clear();
-    S.haveSrc = cardFaceLoadFile(path, S.src, S.readError);
-    cardFaceFreeTexture(S.srcTex);
-    if (S.haveSrc) S.srcTex = cardFaceTexture(0, S.src.rgba.data(), S.src.w, S.src.h);
+    std::snprintf(S->path, sizeof S->path, "%s", path.c_str());
+    S->readError.clear();
+    S->haveSrc = cardFaceLoadFile(path, S->src, S->readError);
+    cardFaceFreeTexture(S->srcTex);
+    if (S->haveSrc) S->srcTex = cardFaceTexture(0, S->src.rgba.data(), S->src.w, S->src.h);
     suggestMaterialName();
-    S.dirty = true;
+    S->dirty = true;
 }
 
 bool libraryHasMaterial(const char *name) {
@@ -292,37 +320,47 @@ bool libraryHasMaterial(const char *name) {
 // "Write" of a material: into the library, then the dock selects it and the form is ready for the next one.
 void writeMaterial(ArtRequest &r) {
     std::string written, why;
-    S.messageOk = artWrite(r, S.plan, S.img, written, why);
-    S.message = S.messageOk ? trf("Added \"%s\" to your materials library.", S.key) : why;
-    if (!S.messageOk) {
-        S.dirty = true;
+    S->messageOk = artWrite(r, S->plan, S->img, written, why);
+    S->message = S->messageOk ? trf("Added \"%s\" to your materials library.", S->key) : why;
+    if (!S->messageOk) {
+        S->dirty = true;
         return;
     }
-    assetsMaterialAdded(std::string(kMaterialLibrary) + ":" + S.key);
-    S.haveSrc = false;
-    S.path[0] = 0;
-    cardFaceFreeTexture(S.srcTex);
-    S.key[0] = 0;
-    S.keyAuto = true;
-    S.req.about.clear();
-    const std::string keepMessage = S.message;
+    assetsMaterialAdded(std::string(kMaterialLibrary) + ":" + S->key);
+    S->haveSrc = false;
+    S->path[0] = 0;
+    cardFaceFreeTexture(S->srcTex);
+    S->key[0] = 0;
+    S->keyAuto = true;
+    S->req.about.clear();
+    const std::string keepMessage = S->message;
     recompute();
-    S.message = keepMessage;
+    S->message = keepMessage;
 }
 
 void pickPicture() {
+    const std::string id = S->id; // the picker answers later, when another document may be the one being drawn
     FileDialogRequest req;
     req.title = tr("Choose a picture");
     req.patterns = {"*.png"};
     req.description = tr("PNG picture (.png)");
-    fileDialogOpen(req, [](const std::string &path) { loadPicture(path); });
+    fileDialogOpen(req, [id](const std::string &path) {
+        State *d = docFind(id);
+        if (d == nullptr) return; // closed while the picker was up
+        State *keep = S;
+        S = d;
+        loadPicture(path);
+        S = keep;
+    });
 }
+
+void drawNewSprite();
 
 void drawImportTab() {
     const float em = ImGui::GetFontSize();
-    ArtRequest &r = S.req;
-    r.mod = r.kind == ArtKind::Material ? kMaterialLibrary : S.mod; // a material goes to the library every mod shares, the other kinds into the open mod
-    r.category = S.category;
+    ArtRequest &r = S->req;
+    r.mod = r.kind == ArtKind::Material ? kMaterialLibrary : S->mod; // a material goes to the library every mod shares, the other kinds into the open mod
+    r.category = S->category;
     // the kind
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(themeTextMuted(), "%s", tr("Kind of picture"));
@@ -332,15 +370,15 @@ void drawImportTab() {
         for (int i = 0; i < kArtKinds; i++)
             if (ImGui::Selectable(tr(kInfoLabel(i)), static_cast<int>(r.kind) == i)) {
                 r.kind = static_cast<ArtKind>(i);
-                S.key[0] = S.sub[0] = 0; // a name of one kind's target means nothing to another's
-                S.keyAuto = true;
+                S->key[0] = S->sub[0] = 0; // a name of one kind's target means nothing to another's
+                S->keyAuto = true;
                 suggestMaterialName();
-                S.objStageList.clear();
-                S.objPiecesOf = "\x01";
-                S.menuPiecesOf = "\x01";
+                S->objStageList.clear();
+                S->objPiecesOf = "\x01";
+                S->menuPiecesOf = "\x01";
                 refreshTargets();
                 fillMenuSize();
-                S.dirty = true;
+                S->dirty = true;
             }
         ImGui::EndCombo();
     }
@@ -354,7 +392,7 @@ void drawImportTab() {
         ImGui::TextColored(themeTextMuted(), "%s", label);
         ImGui::SameLine(em * 11);
         ImGui::SetNextItemWidth(em * 14);
-        if (ImGui::InputText((std::string("##") + label).c_str(), buf, cap)) S.dirty = true;
+        if (ImGui::InputText((std::string("##") + label).c_str(), buf, cap)) S->dirty = true;
         if (ImGui::IsItemHovered()) uiTooltipText(help);
     };
     // a target that must already exist: a combo of what the mod and the game have (S12), never a typed name
@@ -377,8 +415,8 @@ void drawImportTab() {
                 if (filter[0] != 0 && it.find(filter) == std::string::npos) continue;
                 if (ImGui::Selectable(it.c_str(), it == buf)) {
                     std::snprintf(buf, cap, "%s", it.c_str());
-                    if (clearSub) S.sub[0] = 0;
-                    S.dirty = true;
+                    if (clearSub) S->sub[0] = 0;
+                    S->dirty = true;
                 }
             }
             ImGui::EndCombo();
@@ -394,36 +432,36 @@ void drawImportTab() {
         ImGui::SetNextItemWidth(em * 8);
         if (ImGui::InputInt((std::string("##") + label).c_str(), &v, 1, 10)) {
             v = std::max(lo, std::min(hi, v));
-            S.dirty = true;
+            S->dirty = true;
         }
         if (ImGui::IsItemHovered()) uiTooltipText(help);
     };
     switch (r.kind) {
     case ArtKind::Portrait:
-        pick(tr("Partner's folder"), S.key, sizeof S.key, S.partnerList, tr("The partner this picture belongs to: one of the mod's partners (partners/<key>/) or an original one. Make a new partner first (Partners > New...)."),
+        pick(tr("Partner's folder"), S->key, sizeof S->key, S->partnerList, tr("The partner this picture belongs to: one of the mod's partners (partners/<key>/) or an original one. Make a new partner first (Partners > New...)."),
              tr("This mod has no partner and the game's data is not exported: create a partner first."), false);
         number(tr("Cells"), r.cells, 1, 8, tr("How many cells of 32x32 the strip has (the portrait's animation steps through them)."));
         break;
     case ArtKind::Icon:
-        pick(tr("Partner's folder"), S.key, sizeof S.key, S.partnerList, tr("The partner this picture belongs to: one of the mod's partners (partners/<key>/) or an original one. Make a new partner first (Partners > New...)."),
+        pick(tr("Partner's folder"), S->key, sizeof S->key, S->partnerList, tr("The partner this picture belongs to: one of the mod's partners (partners/<key>/) or an original one. Make a new partner first (Partners > New...)."),
              tr("This mod has no partner and the game's data is not exported: create a partner first."), false);
         break;
     case ArtKind::FieldSprite:
-        text(tr("Sprite's folder"), S.key, sizeof S.key, tr("The folder of the sprite in the mod (sprites/<name>/). A new name starts a sprite: its frames show up in Sprite animation > New sprite.json, which makes the sprite.json the game reads."));
+        text(tr("Sprite's folder"), S->key, sizeof S->key, tr("The folder of the sprite in the mod (sprites/<name>/). A new name starts a sprite: once its frames are in, New sprite.json (below) makes the sprite.json the game reads."));
         number(tr("Frame number"), r.number, 0, 999, tr("The frame's file is <number>.png (3 digits); sprite.json names it."));
         break;
     case ArtKind::PartnerField:
-        pick(tr("Partner's folder"), S.key, sizeof S.key, S.partnerList, tr("The partner whose field sprite this is: one of the mod's partners (partners/<key>/) or an original one. The frames are partners/<key>/field/<number>.png."),
+        pick(tr("Partner's folder"), S->key, sizeof S->key, S->partnerList, tr("The partner whose field sprite this is: one of the mod's partners (partners/<key>/) or an original one. The frames are partners/<key>/field/<number>.png."),
              tr("This mod has no partner and the game's data is not exported: create a partner first."), false);
         number(tr("Frame number"), r.number, 0, 999, tr("The frame's file is <number>.png (3 digits), as the partner's field sprite names its frames."));
         break;
     case ArtKind::GameImage: {
-        const std::string current = S.key[0] != 0 && S.sub[0] != 0 ? std::string(S.key) + "/" + S.sub : std::string();
+        const std::string current = S->key[0] != 0 && S->sub[0] != 0 ? std::string(S->key) + "/" + S->sub : std::string();
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(themeTextMuted(), "%s", tr("Game picture"));
         ImGui::SameLine(em * 11);
         ImGui::SetNextItemWidth(em * 22);
-        ImGui::BeginDisabled(S.gameList.empty());
+        ImGui::BeginDisabled(S->gameList.empty());
         if (ImGui::BeginCombo("##gameimage", current.empty() ? tr("choose one") : current.c_str())) {
             static char filter[48] = "";
             if (ImGui::IsWindowAppearing()) {
@@ -431,47 +469,47 @@ void drawImportTab() {
                 ImGui::SetKeyboardFocusHere();
             }
             ImGui::InputTextWithHint("##gamefilter", (std::string(ICON_SEARCH "  ") + tr("Search...")).c_str(), filter, sizeof filter);
-            for (const std::string &it : S.gameList) {
+            for (const std::string &it : S->gameList) {
                 if (filter[0] != 0 && it.find(filter) == std::string::npos) continue;
                 if (ImGui::Selectable(it.c_str(), it == current)) {
                     const size_t cut = it.rfind('/');
-                    std::snprintf(S.key, sizeof S.key, "%s", it.substr(0, cut).c_str());
-                    std::snprintf(S.sub, sizeof S.sub, "%s", it.substr(cut + 1).c_str());
-                    S.dirty = true;
+                    std::snprintf(S->key, sizeof S->key, "%s", it.substr(0, cut).c_str());
+                    std::snprintf(S->sub, sizeof S->sub, "%s", it.substr(cut + 1).c_str());
+                    S->dirty = true;
                 }
             }
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("The picture of the game's export (data/images/<folder>/<file>/<NN>_<MM>.png): the logos and title, the country window, the card battle windows, the common field sheet, the world map and the stage backgrounds s415bg01/02 and s815bg01/02."));
-        if (S.gameList.empty()) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, tr("The game's data is not exported yet (File > Export the game's data...)."));
-        else if (S.menuKnown) ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The original is")) + " " + trf("%dx%d", r.menuW, r.menuH) + ", " + (r.eightBit ? tr("256 colours") : tr("16 colours")) + (r.gameClear ? std::string(", ") + tr("colour 0 transparent") : std::string())).c_str());
-        else if (!S.menuNote.empty() && S.key[0] != 0) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, S.menuNote.c_str());
+        if (S->gameList.empty()) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, tr("The game's data is not exported yet (File > Export the game's data...)."));
+        else if (S->menuKnown) ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The original is")) + " " + trf("%dx%d", r.menuW, r.menuH) + ", " + (r.eightBit ? tr("256 colours") : tr("16 colours")) + (r.gameClear ? std::string(", ") + tr("colour 0 transparent") : std::string())).c_str());
+        else if (!S->menuNote.empty() && S->key[0] != 0) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, S->menuNote.c_str());
         break;
     }
     case ArtKind::Training:
-        pick(tr("Partner's folder"), S.key, sizeof S.key, S.partnerList, tr("The partner whose gym training this is: one of the mod's partners (partners/<key>/) or an original one."),
+        pick(tr("Partner's folder"), S->key, sizeof S->key, S->partnerList, tr("The partner whose gym training this is: one of the mod's partners (partners/<key>/) or an original one."),
              tr("This mod has no partner and the game's data is not exported: create a partner first."), false);
-        pick(tr("Training"), S.sub, sizeof S.sub, artTrainingNames(), tr("The training's folder: the twelve the gym has (punch, defense, yoga, study, jump-rope, the tolerances, thunder-defense, missile-defense and haunting)."), "", false);
+        pick(tr("Training"), S->sub, sizeof S->sub, artTrainingNames(), tr("The training's folder: the twelve the gym has (punch, defense, yoga, study, jump-rope, the tolerances, thunder-defense, missile-defense and haunting)."), "", false);
         number(tr("Sprite number"), r.number, 0, 999, tr("The sprite's file is <number>.png (3 digits); training.json names it."));
         break;
     case ArtKind::LabPicture:
-        pick(tr("Form's folder"), S.key, sizeof S.key, S.formList, tr("The Digimon form this picture is for: one of the mod's own forms (digimon/<key>/) or an original one (d<nnn>, the fighter's number) to patch its picture. The lab draws it in the chart wherever the partner shows that form."),
+        pick(tr("Form's folder"), S->key, sizeof S->key, S->formList, tr("The Digimon form this picture is for: one of the mod's own forms (digimon/<key>/) or an original one (d<nnn>, the fighter's number) to patch its picture. The lab draws it in the chart wherever the partner shows that form."),
              tr("This mod has no Digimon form yet: make one first (Digimon > New...)."), false);
         break;
     case ArtKind::CardFace:
-        pick(tr("Card's key"), S.key, sizeof S.key, S.cardList, tr("The card this face is for: one of the mod's cards (cards/<key>/, made in Cards > New...) or c001 to c316, an original card's picture."), "", false);
+        pick(tr("Card's key"), S->key, sizeof S->key, S->cardList, tr("The card this face is for: one of the mod's cards (cards/<key>/, made in Cards > New...) or c001 to c316, an original card's picture."), "", false);
         break;
     case ArtKind::ObjectPiece:
-        pick(tr("Stage"), S.key, sizeof S.key, S.objStageList, tr("The stage whose object piece you replace: a stage of the mod that draws objects, or an original stage s<nnn> whose export lists its pieces."),
+        pick(tr("Stage"), S->key, sizeof S->key, S->objStageList, tr("The stage whose object piece you replace: a stage of the mod that draws objects, or an original stage s<nnn> whose export lists its pieces."),
              tr("There is no stage with object pieces: export the game's data first (File > Export the game's data...) or make a stage that draws objects."), true);
-        pick(tr("Piece's name"), S.sub, sizeof S.sub, S.objPieceList, tr("The piece to replace (stages/<stage>/objects/<piece>.png): the stage's pieces, as the export or the mod's sheets name them."),
-             S.key[0] != 0 ? tr("This stage has no object pieces to replace.") : tr("Choose the stage first."), false);
-        if (ImGui::Checkbox(tr("256 colours (8-bit object)"), &r.eightBit)) S.dirty = true;
+        pick(tr("Piece's name"), S->sub, sizeof S->sub, S->objPieceList, tr("The piece to replace (stages/<stage>/objects/<piece>.png): the stage's pieces, as the export or the mod's sheets name them."),
+             S->key[0] != 0 ? tr("This stage has no object pieces to replace.") : tr("Choose the stage first."), false);
+        if (ImGui::Checkbox(tr("256 colours (8-bit object)"), &r.eightBit)) S->dirty = true;
         break;
     case ArtKind::MenuPiece: {
         // the screen and the piece come from the export's menu.json: a list to pick from, the size and the colour mode are read from it
-        if (S.menuScreens.empty()) {
+        if (S->menuScreens.empty()) {
             ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, tr("The menu pieces come from the game's export: export the game's data first (File > Export the game's data...)."));
             break;
         }
@@ -479,12 +517,12 @@ void drawImportTab() {
         ImGui::TextColored(themeTextMuted(), "%s", tr("Screen"));
         ImGui::SameLine(em * 11);
         ImGui::SetNextItemWidth(em * 14);
-        if (ImGui::BeginCombo("##menuscreen", S.key[0] != 0 ? S.key : tr("choose one"))) {
-            for (const std::string &sc : S.menuScreens)
-                if (ImGui::Selectable(sc.c_str(), sc == S.key)) {
-                    std::snprintf(S.key, sizeof S.key, "%s", sc.c_str());
-                    S.sub[0] = 0;
-                    S.dirty = true;
+        if (ImGui::BeginCombo("##menuscreen", S->key[0] != 0 ? S->key : tr("choose one"))) {
+            for (const std::string &sc : S->menuScreens)
+                if (ImGui::Selectable(sc.c_str(), sc == S->key)) {
+                    std::snprintf(S->key, sizeof S->key, "%s", sc.c_str());
+                    S->sub[0] = 0;
+                    S->dirty = true;
                 }
             ImGui::EndCombo();
         }
@@ -493,33 +531,33 @@ void drawImportTab() {
         ImGui::TextColored(themeTextMuted(), "%s", tr("Piece's name"));
         ImGui::SameLine(em * 11);
         ImGui::SetNextItemWidth(em * 14);
-        ImGui::BeginDisabled(S.menuPieces.empty());
-        if (ImGui::BeginCombo("##menupiece", S.sub[0] != 0 ? S.sub : tr("choose one"))) {
-            for (const ArtMenuPiece &p : S.menuPieces) {
+        ImGui::BeginDisabled(S->menuPieces.empty());
+        if (ImGui::BeginCombo("##menupiece", S->sub[0] != 0 ? S->sub : tr("choose one"))) {
+            for (const ArtMenuPiece &p : S->menuPieces) {
                 const std::string stem = p.file.size() > 4 ? p.file.substr(0, p.file.size() - 4) : p.file;
                 const std::string label = stem + "  " + trf("%dx%d", p.w, p.h) + (p.eightBit ? "  256" : "");
-                if (ImGui::Selectable((label + "##" + stem).c_str(), stem == S.sub)) {
-                    std::snprintf(S.sub, sizeof S.sub, "%s", stem.c_str());
-                    S.dirty = true;
+                if (ImGui::Selectable((label + "##" + stem).c_str(), stem == S->sub)) {
+                    std::snprintf(S->sub, sizeof S->sub, "%s", stem.c_str());
+                    S->dirty = true;
                 }
             }
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("The piece's file name without .png, as in data/menus/<screen>/ (f000p00)."));
-        if (S.menuKnown) ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("Size from the game's menu.json")) + ": " + trf("%dx%d", r.menuW, r.menuH) + ", " + (r.eightBit ? tr("256 colours") : tr("16 colours"))).c_str());
-        else if (!S.menuNote.empty() && S.key[0] != 0 && S.sub[0] != 0) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, S.menuNote.c_str());
+        if (S->menuKnown) ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("Size from the game's menu.json")) + ": " + trf("%dx%d", r.menuW, r.menuH) + ", " + (r.eightBit ? tr("256 colours") : tr("16 colours"))).c_str());
+        else if (!S->menuNote.empty() && S->key[0] != 0 && S->sub[0] != 0) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, S->menuNote.c_str());
         break;
     }
     case ArtKind::StageBackground:
-        pick(tr("Stage"), S.key, sizeof S.key, S.stageList, tr("The stage of this mod that gets the picture (stages/<name>/background.png). It replaces the stage's whole picture: to paint a texture on the ground, import a Material and use the Texture brush."),
+        pick(tr("Stage"), S->key, sizeof S->key, S->stageList, tr("The stage of this mod that gets the picture (stages/<name>/background.png). It replaces the stage's whole picture: to paint a texture on the ground, import a Material and use the Texture brush."),
              tr("This mod has no stage of its own yet: make one first (the Mods panel, Create stage... under the mod)."), false);
         break;
     case ArtKind::Material: {
-        char before[sizeof S.key];
-        std::snprintf(before, sizeof before, "%s", S.key);
-        text(tr("Material's name"), S.key, sizeof S.key, tr("The name of the material in your library (letters, digits, - and _). It starts as the picture's file name; a name that exists asks before it replaces that material."));
-        if (std::strcmp(before, S.key) != 0) S.keyAuto = false;
+        char before[sizeof S->key];
+        std::snprintf(before, sizeof before, "%s", S->key);
+        text(tr("Material's name"), S->key, sizeof S->key, tr("The name of the material in your library (letters, digits, - and _). It starts as the picture's file name; a name that exists asks before it replaces that material."));
+        if (std::strcmp(before, S->key) != 0) S->keyAuto = false;
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(themeTextMuted(), "%s", tr("Tile size"));
         ImGui::SameLine(em * 11);
@@ -528,7 +566,7 @@ void drawImportTab() {
             for (const int side : {8, 16, 32, 64, 128})
                 if (ImGui::Selectable(trf("%d px", side).c_str(), r.materialSize == side)) {
                     r.materialSize = side;
-                    S.dirty = true;
+                    S->dirty = true;
                 }
             ImGui::EndCombo();
         }
@@ -542,7 +580,7 @@ void drawImportTab() {
                 if (v > 7 && v < 16) continue;
                 if (ImGui::Selectable(toolFloorStatusName(v).c_str(), r.floor == v)) {
                     r.floor = v;
-                    S.dirty = true;
+                    S->dirty = true;
                 }
             }
             ImGui::EndCombo();
@@ -560,11 +598,11 @@ void drawImportTab() {
         ImGui::TextColored(themeTextMuted(), "%s", tr("Category"));
         ImGui::SameLine(em * 11);
         ImGui::SetNextItemWidth(em * 14);
-        if (ImGui::BeginCombo("##matcategory", tr(materialCategoryLabel(S.category)))) {
+        if (ImGui::BeginCombo("##matcategory", tr(materialCategoryLabel(S->category)))) {
             for (const std::string &c : materialCategories())
-                if (ImGui::Selectable(tr(materialCategoryLabel(c)), S.category == c)) {
-                    S.category = c;
-                    S.dirty = true;
+                if (ImGui::Selectable(tr(materialCategoryLabel(c)), S->category == c)) {
+                    S->category = c;
+                    S->dirty = true;
                 }
             ImGui::EndCombo();
         }
@@ -572,53 +610,53 @@ void drawImportTab() {
         break;
     }
     }
-    r.key = S.key;
-    r.sub = S.sub;
-    if (ImGui::Checkbox(trId("Fit the picture to the size"), &r.fit)) S.dirty = true;
+    r.key = S->key;
+    r.sub = S->sub;
+    if (ImGui::Checkbox(trId("Fit the picture to the size"), &r.fit)) S->dirty = true;
     if (ImGui::IsItemHovered()) uiTooltipText(tr("When the picture is not the size the kind asks for, cut its edges to the right proportions and resize it. Untick to be told the difference instead."));
     ImGui::Spacing();
     // the picture
     if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose a picture...") + "###artpick").c_str())) pickPicture();
     if (ImGui::IsItemHovered()) uiTooltipText(tr("Any PNG of yours (8-bit colour or a palette). The Studio never takes pixels from the game's disc."));
     ImGui::SameLine();
-    ImGui::TextColored(themeTextMuted(), "%s", S.haveSrc ? S.path : tr("no picture yet"));
-    if (!S.readError.empty()) ImGui::TextColored(themeError(), "%s", S.readError.c_str());
-    if (S.dirty) recompute();
+    ImGui::TextColored(themeTextMuted(), "%s", S->haveSrc ? S->path : tr("no picture yet"));
+    if (!S->readError.empty()) ImGui::TextColored(themeError(), "%s", S->readError.c_str());
+    if (S->dirty) recompute();
     // the issues
-    for (const ArtIssue &i : S.plan.issues) {
+    for (const ArtIssue &i : S->plan.issues) {
         ImGui::PushStyleColor(ImGuiCol_Text, i.error ? themeError() : themeTextMuted());
         ImGui::TextWrapped("%s %s", i.error ? ICON_CIRCLE_ALERT : ICON_INFO, i.text.c_str());
         ImGui::PopStyleColor();
     }
     // the pictures: yours, fitted, reduced; then the mod's own file at that place and the game's original (the original beside the mod's, ADR-020)
     const float box = em * 9;
-    if (S.haveSrc) {
-        drawPic(tr("Your picture"), S.srcTex, S.src.w, S.src.h, box);
+    if (S->haveSrc) {
+        drawPic(tr("Your picture"), S->srcTex, S->src.w, S->src.h, box);
         ImGui::SameLine();
-        drawPic(tr("Fitted to the size"), S.fitTex, std::max(S.img.w, 1), std::max(S.img.h, 1), box);
+        drawPic(tr("Fitted to the size"), S->fitTex, std::max(S->img.w, 1), std::max(S->img.h, 1), box);
         ImGui::SameLine();
-        drawPic(tr("Reduced: what the game will use"), S.redTex, std::max(S.img.w, 1), std::max(S.img.h, 1), box);
-        if (S.imported) {
-            std::string line = trf("%dx%d", S.img.w, S.img.h) + ", " + trf("%d colours", S.img.colors);
-            if (S.img.transparent) line += ", " + std::string(tr("colour 0 transparent"));
+        drawPic(tr("Reduced: what the game will use"), S->redTex, std::max(S->img.w, 1), std::max(S->img.h, 1), box);
+        if (S->imported) {
+            std::string line = trf("%dx%d", S->img.w, S->img.h) + ", " + trf("%d colours", S->img.colors);
+            if (S->img.transparent) line += ", " + std::string(tr("colour 0 transparent"));
             ImGui::TextColored(themeTextMuted(), "%s", line.c_str());
         }
     }
-    if (S.curTex != 0 || S.origTex != 0) {
-        if (S.origTex != 0) {
-            drawPic(tr("In the game (original)"), S.origTex, S.origW, S.origH, box);
+    if (S->curTex != 0 || S->origTex != 0) {
+        if (S->origTex != 0) {
+            drawPic(tr("In the game (original)"), S->origTex, S->origW, S->origH, box);
             ImGui::SameLine();
         }
-        if (S.curTex != 0) drawPic(tr("In the mod now"), S.curTex, S.curW, S.curH, box);
-        if (S.origTex != 0 && S.curTex != 0 && (S.origW != S.curW || S.origH != S.curH))
-            ImGui::TextColored(themeTextMuted(), "%s", trf("The original is %dx%d, the mod's picture is %dx%d.", S.origW, S.origH, S.curW, S.curH).c_str());
-    } else if (!S.plan.relPath.empty()) {
+        if (S->curTex != 0) drawPic(tr("In the mod now"), S->curTex, S->curW, S->curH, box);
+        if (S->origTex != 0 && S->curTex != 0 && (S->origW != S->curW || S->origH != S->curH))
+            ImGui::TextColored(themeTextMuted(), "%s", trf("The original is %dx%d, the mod's picture is %dx%d.", S->origW, S->origH, S->curW, S->curH).c_str());
+    } else if (!S->plan.relPath.empty()) {
         ImGui::TextColored(themeTextMuted(), "%s", catalogue().dataDir.empty() ? tr("The game's data is not exported yet, so the original picture is not shown.") : tr("The game has no original picture at this place: it is a new one."));
     }
     ImGui::Spacing();
     const bool material = r.kind == ArtKind::Material;
-    const bool replaces = material && S.key[0] != 0 && libraryHasMaterial(S.key);
-    ImGui::BeginDisabled(!S.imported || (S.mod.empty() && !material));
+    const bool replaces = material && S->key[0] != 0 && libraryHasMaterial(S->key);
+    ImGui::BeginDisabled(!S->imported || (S->mod.empty() && !material));
     const std::string writeLabel = std::string(ICON_SAVE "  ") + (material ? tr("Add to the materials library") : tr("Write into the mod")) + "###artwrite";
     if (ImGui::Button(writeLabel.c_str())) {
         if (replaces) {
@@ -627,22 +665,22 @@ void drawImportTab() {
             writeMaterial(r);
         } else {
             std::string written, why;
-            S.messageOk = artWrite(r, S.plan, S.img, written, why);
-            S.message = S.messageOk ? trf("Written: %s", written.c_str()) : why;
-            S.dirty = true;
-            if (S.messageOk) { // show it as "in the mod now"
-                const std::string keepMessage = S.message;
+            S->messageOk = artWrite(r, S->plan, S->img, written, why);
+            S->message = S->messageOk ? trf("Written: %s", written.c_str()) : why;
+            S->dirty = true;
+            if (S->messageOk) { // show it as "in the mod now"
+                const std::string keepMessage = S->message;
                 recompute();
-                S.message = keepMessage;
+                S->message = keepMessage;
             }
         }
     }
     ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(S.imported ? tr("Writes the reduced picture where the loader reads it, then reads it back as the game does.") : tr("Pick a picture that fits the rule first."));
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(S->imported ? tr("Writes the reduced picture where the loader reads it, then reads it back as the game does.") : tr("Pick a picture that fits the rule first."));
     if (replaces) ImGui::TextColored(themeWarn(), "%s %s", ICON_INFO, tr("Your library already has a material with this name: adding replaces its picture."));
     const std::string replaceTitle = std::string(tr("Replace the material?")) + "###replacematerial";
     if (ImGui::BeginPopupModal(replaceTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted(trf("The library already has a material called \"%s\". Replace its picture and floor with this one? Mods that already copied it keep their copy.", S.key).c_str());
+        ImGui::TextUnformatted(trf("The library already has a material called \"%s\". Replace its picture and floor with this one? Mods that already copied it keep their copy.", S->key).c_str());
         ImGui::Spacing();
         if (ImGui::Button(trId("Replace"))) {
             writeMaterial(r);
@@ -652,35 +690,25 @@ void drawImportTab() {
         if (ImGui::Button(trId("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::EndPopup();
     }
-    if (!S.message.empty()) ImGui::TextColored(S.messageOk ? themeOk() : themeError(), "%s", S.message.c_str());
+    if (!S->message.empty()) ImGui::TextColored(S->messageOk ? themeOk() : themeError(), "%s", S->message.c_str());
+    if (r.kind == ArtKind::FieldSprite) { // the frames are in; the sprite.json that names them opens as the sprite's own tab
+        ImGui::Spacing();
+        ImGui::Separator();
+        drawNewSprite();
+    }
 }
 
 // ---- the animation editors ----
 
-void listChoices(AnimUi &a, ArtTab tab) {
-    a.choices.clear();
-    const std::string dir = modDirOf(S.mod);
-    std::error_code ec;
-    if (dir.empty()) return;
-    if (tab == ArtTab::Sprite) {
-        for (const auto &e : fs::directory_iterator(fs::path(dir) / "sprites", ec))
-            if (e.is_directory() && fs::exists(e.path() / "sprite.json", ec)) a.choices.push_back(e.path().filename().string());
-    } else {
-        for (const auto &p : fs::directory_iterator(fs::path(dir) / "partners", ec))
-            for (const auto &t : fs::directory_iterator(p.path() / "training", ec))
-                if (t.is_directory() && fs::exists(t.path() / "training.json", ec)) a.choices.push_back(p.path().filename().string() + "/" + t.path().filename().string());
-    }
-    std::sort(a.choices.begin(), a.choices.end());
-}
-
-bool openChoice(AnimUi &a, ArtTab tab, const std::string &what) {
+// Opens the sprite folder (`what` = "<sprite>") or the training ("<partner>/<training>") of the document's mod into `a`.
+bool openAnim(AnimUi &a, ArtTab tab, const std::string &what) {
     freeAnim(a);
     a.message.clear();
     a.clip = 0;
     a.selStep = -1;
     a.playStep = 0;
     a.acc = 0;
-    const std::string dir = modDirOf(S.mod);
+    const std::string dir = modDirOf(S->mod);
     const fs::path folder = tab == ArtTab::Sprite ? fs::path(dir) / "sprites" / what : fs::path(dir) / "partners" / fs::path(what).parent_path() / "training" / fs::path(what).filename();
     std::string why;
     if (!a.doc.open(tab == ArtTab::Sprite ? AnimFormat::Sprite : AnimFormat::Training, folder.string(), why)) {
@@ -688,9 +716,45 @@ bool openChoice(AnimUi &a, ArtTab tab, const std::string &what) {
         a.messageOk = false;
         return false;
     }
-    for (size_t i = 0; i < a.choices.size(); i++)
-        if (a.choices[i] == what) a.choice = static_cast<int>(i);
     return true;
+}
+
+// The picked step or frame is the Inspector's selection: the frame's picture and file, and for a step its time and offset. The document is found again by id every frame, so a
+// closed one leaves nothing behind.
+void drawFrameInspector(const std::string &docId) {
+    State *d = docFind(docId);
+    if (d == nullptr) return;
+    State *keep = S;
+    S = d;
+    AnimUi &a = d->anim;
+    AnimDoc &doc = a.doc;
+    int frameId = -1;
+    const AnimStep *step = nullptr;
+    if (a.selFrame >= 0 && a.selFrame < static_cast<int>(doc.frames.size())) {
+        frameId = doc.frames[static_cast<size_t>(a.selFrame)].id;
+    } else if (a.selStep >= 0 && a.clip >= 0 && a.clip < static_cast<int>(doc.clips.size()) && a.selStep < static_cast<int>(doc.clips[static_cast<size_t>(a.clip)].steps.size())) {
+        step = &doc.clips[static_cast<size_t>(a.clip)].steps[static_cast<size_t>(a.selStep)];
+        frameId = step->frame;
+    }
+    for (const AnimFrameRef &f : doc.frames) {
+        if (f.id != frameId) continue;
+        ImGui::TextColored(themeTextMuted(), "%s", trf("Frame %d: %s", f.id, f.image.c_str()).c_str());
+        if (const Pic *p = picOf(a, f.image)) {
+            drawPic(tr("Picture"), p->tex, p->w, p->h, ImGui::GetFontSize() * 10);
+            ImGui::TextColored(themeTextMuted(), "%dx%d", p->w, p->h);
+        } else {
+            ImGui::TextColored(themeWarn(), "%s", tr("This frame's picture is not in the folder."));
+        }
+    }
+    if (step != nullptr) ImGui::Text("%s", trf("Shown for %d ticks, offset %d, %d", step->time, step->x, step->y).c_str());
+    S = keep;
+}
+
+void inspectFrame(const std::string &docId, const std::string &title) {
+    inspectorSetSelection(title, [docId]() { drawFrameInspector(docId); }, [docId]() {
+        const State *d = docFind(docId);
+        return d != nullptr && (d->anim.selStep >= 0 || d->anim.selFrame >= 0);
+    });
 }
 
 // The frame a step shows, drawn where the sprite's origin is (the canvas' lower middle).
@@ -783,74 +847,57 @@ void drawTimeline(AnimUi &a, AnimClip &c) {
 }
 
 // "New sprite.json": a sprite folder with frames and no sprite.json gets one (anim_model.h animNewSprite: the loader's own layout, checked by sprBankAddDir).
-void drawNewSprite(AnimUi &a) {
+void drawNewSprite() {
+    const std::string importId = S->id;
     const float em = ImGui::GetFontSize();
-    const std::string dir = modDirOf(S.mod);
+    const std::string dir = modDirOf(S->mod);
     const std::vector<std::string> cand = animSpriteCandidates(dir);
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(themeTextMuted(), "%s", tr("New sprite.json"));
     ImGui::SameLine(em * 8);
     ImGui::SetNextItemWidth(em * 22);
-    if (ImGui::BeginCombo("##newspritepick", S.newSprite[0] != 0 ? S.newSprite : tr("a folder with pictures"))) {
+    if (ImGui::BeginCombo("##newspritepick", S->newSprite[0] != 0 ? S->newSprite : tr("a folder with pictures"))) {
         if (cand.empty()) ImGui::TextColored(themeTextMuted(), "%s", tr("No folder of sprites/ has pictures without a sprite.json."));
         for (const std::string &n : cand)
-            if (ImGui::Selectable(n.c_str(), n == S.newSprite)) std::snprintf(S.newSprite, sizeof S.newSprite, "%s", n.c_str());
+            if (ImGui::Selectable(n.c_str(), n == S->newSprite)) std::snprintf(S->newSprite, sizeof S->newSprite, "%s", n.c_str());
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered()) uiTooltipText(tr("The folders of sprites/<name>/ in this mod that have frame pictures and no sprite.json. You can also type a name."));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(em * 12);
-    ImGui::InputTextWithHint("##newspritename", tr("folder name"), S.newSprite, sizeof S.newSprite);
+    ImGui::InputTextWithHint("##newspritename", tr("folder name"), S->newSprite, sizeof S->newSprite);
     ImGui::SameLine();
-    ImGui::BeginDisabled(S.mod.empty());
+    ImGui::BeginDisabled(S->mod.empty());
     if (ImGui::Button((std::string(ICON_PLUS "  ") + tr("Create") + "###newspritego").c_str())) {
-        const std::string name = S.newSprite;
+        const std::string name = S->newSprite;
         std::string why;
         if (name.empty()) {
-            S.newSpriteMsg = trf("Write the %s.", tr("sprite's folder"));
-            S.newSpriteOk = false;
+            S->newSpriteMsg = trf("Write the %s.", tr("sprite's folder"));
+            S->newSpriteOk = false;
         } else if (!extValidKey(name.c_str())) {
-            S.newSpriteMsg = trf("The %s \"%s\" is not valid: use only a-z, 0-9, - and _ (1 to 48 characters).", tr("sprite's folder"), name.c_str());
-            S.newSpriteOk = false;
+            S->newSpriteMsg = trf("The %s \"%s\" is not valid: use only a-z, 0-9, - and _ (1 to 48 characters).", tr("sprite's folder"), name.c_str());
+            S->newSpriteOk = false;
         } else if (animNewSprite((fs::path(dir) / "sprites" / name).string(), why)) {
-            listChoices(a, ArtTab::Sprite);
-            openChoice(a, ArtTab::Sprite, name);
-            S.newSpriteMsg = trf("Made sprites/%s/sprite.json: one animation with every frame, and the poses STAND, WALK, RUN and STOP. The game's parser took the folder.", name.c_str());
-            S.newSpriteOk = true;
-            S.newSprite[0] = 0;
+            const std::string mod = S->mod;
+            artEditorShowAnim(mod, ArtTab::Sprite, name); // its own tab; S points at it now
+            S = docFind(importId); // back to this form
+            S->newSpriteMsg = trf("Made sprites/%s/sprite.json: one animation with every frame, and the poses STAND, WALK, RUN and STOP. The game's parser took the folder.", name.c_str());
+            S->newSpriteOk = true;
+            S->newSprite[0] = 0;
         } else {
-            S.newSpriteMsg = why;
-            S.newSpriteOk = false;
+            S->newSpriteMsg = why;
+            S->newSpriteOk = false;
         }
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("Makes sprite.json from the pictures of the folder: one looping animation that shows each frame in turn, with the feet at the actor's tile. Edit it below."));
-    if (!S.newSpriteMsg.empty()) ImGui::TextColored(S.newSpriteOk ? themeOk() : themeError(), "%s", S.newSpriteMsg.c_str());
+    if (!S->newSpriteMsg.empty()) ImGui::TextColored(S->newSpriteOk ? themeOk() : themeError(), "%s", S->newSpriteMsg.c_str());
 }
 
 void drawAnimEditor(AnimUi &a, ArtTab tab) {
     const float em = ImGui::GetFontSize();
     AnimDoc &d = a.doc;
     const bool sprite = tab == ArtTab::Sprite;
-    // which file
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(themeTextMuted(), "%s", sprite ? tr("Sprite") : tr("Training"));
-    ImGui::SameLine(em * 8);
-    ImGui::SetNextItemWidth(em * 22);
-    const std::string cur = a.choice >= 0 && a.choice < static_cast<int>(a.choices.size()) ? a.choices[static_cast<size_t>(a.choice)] : std::string(tr("choose one"));
-    if (ImGui::BeginCombo(sprite ? "##spritepick" : "##trainpick", cur.c_str())) {
-        for (size_t i = 0; i < a.choices.size(); i++)
-            if (ImGui::Selectable(a.choices[i].c_str(), a.choice == static_cast<int>(i))) {
-                a.choice = static_cast<int>(i);
-                openChoice(a, tab, a.choices[i]);
-            }
-        ImGui::EndCombo();
-    }
-    if (sprite) drawNewSprite(a);
-    if (a.choices.empty()) {
-        ImGui::TextWrapped("%s", sprite ? tr("This mod has no sprite with a sprite.json yet. Import the frames (Import image > Field sprite frame), then make its sprite.json with New sprite.json above.") : tr("This mod has no gym training with a training.json yet. Copy an original partner's folder into partners/<key>/training/<training>/ (docs/modding/README.en.md 6.2f)."));
-        return;
-    }
     if (!d.isOpen()) {
         if (!a.message.empty()) ImGui::TextColored(themeError(), "%s", a.message.c_str());
         return;
@@ -932,7 +979,12 @@ void drawAnimEditor(AnimUi &a, ArtTab tab) {
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
-                ImGui::Text("%d", static_cast<int>(i) + 1);
+                if (ImGui::Selectable((std::to_string(i + 1) + "###stepsel").c_str(), a.selStep == static_cast<int>(i), 0, ImVec2(em * 2, 0))) {
+                    a.selStep = static_cast<int>(i);
+                    a.selFrame = -1;
+                    a.playing = false;
+                    inspectFrame(S->id, trf("Step %d", static_cast<int>(i) + 1));
+                }
                 ImGui::TableNextColumn();
                 ImGui::SetNextItemWidth(em * 5.5f);
                 if (ImGui::BeginCombo("##frame", std::to_string(s.frame).c_str())) {
@@ -1001,7 +1053,11 @@ void drawAnimEditor(AnimUi &a, ArtTab tab) {
             const Pic *p = picOf(a, d.frames[i].image);
             ImGui::PushID(static_cast<int>(i));
             ImGui::AlignTextToFramePadding();
-            ImGui::Text("%d", d.frames[i].id);
+            if (ImGui::Selectable((std::to_string(d.frames[i].id) + "###framesel").c_str(), a.selFrame == static_cast<int>(i), 0, ImVec2(em * 3, 0))) {
+                a.selFrame = static_cast<int>(i);
+                a.selStep = -1;
+                inspectFrame(S->id, trf("Frame %d", d.frames[i].id));
+            }
             ImGui::SameLine(em * 4);
             ImGui::TextUnformatted(d.frames[i].image.c_str());
             if (p != nullptr) {
@@ -1047,9 +1103,7 @@ void drawAnimEditor(AnimUi &a, ArtTab tab) {
     ImGui::SameLine();
     ImGui::BeginDisabled(!d.changed());
     if (ImGui::Button((std::string(ICON_UNDO_2 "  ") + tr("Revert") + "###animrevert").c_str())) {
-        std::string why;
-        const std::string folder = d.folder();
-        if (a.choice >= 0) openChoice(a, tab, a.choices[static_cast<size_t>(a.choice)]);
+        openAnim(a, tab, S->what);
     }
     ImGui::EndDisabled();
     if (d.changed()) {
@@ -1063,7 +1117,7 @@ void drawAnimEditor(AnimUi &a, ArtTab tab) {
 void drawAnimView(AnimUi &a) {
     const float em = ImGui::GetFontSize();
     AnimDoc &d = a.doc;
-    ImGui::TextColored(themeTextMuted(), "%s", trf("%s: the game's own sprite, read-only. To change it, copy it to your mod as a base first (the sprite's Inspector).", S.viewName.c_str()).c_str());
+    ImGui::TextColored(themeTextMuted(), "%s", trf("%s: the game's own sprite, read-only. To change it, copy it to your mod as a base first (the sprite's Inspector).", S->viewName.c_str()).c_str());
     if (!d.isOpen()) {
         ImGui::TextColored(themeError(), "%s", a.message.empty() ? tr("This sprite could not be read.") : a.message.c_str());
         return;
@@ -1133,12 +1187,10 @@ void drawAnimView(AnimUi &a) {
 
 void artEditorViewOriginalSprite(const std::string &name) {
     char data[PP_CAP];
-    S.want = true;
-    S.wantTab = ArtTab::Sprite;
-    S.mod.clear();
-    S.viewOnly = true;
-    S.viewName = name;
-    AnimUi &a = S.anim[0];
+    docOpen("art:original:" + name, ArtTab::Sprite, "", Workspace::Media);
+    S->viewOnly = true;
+    S->viewName = name;
+    AnimUi &a = S->anim;
     freeAnim(a);
     a.message.clear();
     a.clip = 0;
@@ -1153,141 +1205,167 @@ void artEditorViewOriginalSprite(const std::string &name) {
 }
 
 bool artEditorViewState(std::string &name, int &frames, int &clips) {
-    name = S.viewName;
-    frames = static_cast<int>(S.anim[0].doc.frames.size());
-    clips = static_cast<int>(S.anim[0].doc.clips.size());
-    return S.viewOnly && S.anim[0].doc.isOpen();
+    State *d = nullptr;
+    for (auto &x : gDocs)
+        if (x->viewOnly) d = x.get();
+    if (d == nullptr) return false;
+    name = d->viewName;
+    frames = static_cast<int>(d->anim.doc.frames.size());
+    clips = static_cast<int>(d->anim.doc.clips.size());
+    return d->anim.doc.isOpen();
 }
 
-void artEditorRequest(const std::string &mod, ArtTab tab) {
-    S.viewOnly = false;
-    S.want = true;
-    S.wantTab = tab;
-    S.mod = mod;
+void artEditorRequest(const std::string &mod) {
+    docOpen("art:import:" + std::to_string(++gImportSerial), ArtTab::Import, mod, Workspace::Media);
+    S->req.fit = false;
+    refreshTargets();
+    fillMenuSize();
 }
 
 bool artEditorImportAsked(std::string &mod, ArtKind &kind, std::string &key, std::string &sub) {
-    if (!S.want || S.wantTab != ArtTab::Import) return false;
-    mod = S.mod;
-    kind = S.req.kind;
-    key = S.key;
-    sub = S.sub;
+    State *d = nullptr; // the import form that was opened last
+    for (auto &x : gDocs)
+        if (x->tab == ArtTab::Import) d = x.get();
+    if (d == nullptr || !d->wantFocus) return false;
+    mod = d->mod;
+    kind = d->req.kind;
+    key = d->key;
+    sub = d->sub;
     return true;
 }
 
 void artEditorShowImport(const std::string &mod, ArtKind kind, const std::string &pngPath, const std::string &key, const std::string &sub) {
-    S.viewOnly = false;
-    S.want = true;
-    S.wantTab = ArtTab::Import;
-    S.mod = mod;
-    S.req = ArtRequest();
-    S.req.kind = kind;
-    S.req.fit = true;
-    S.menuScreens.clear();
-    S.menuPiecesOf = "\x01";
-    S.objStageList.clear();
-    S.objPiecesOf = "\x01";
-    S.key[0] = S.sub[0] = 0;
+    // One form per picture: the same kind of picture for the same target (mod, kind, key, sub) is the tab that is already open.
+    const std::string id = "art:import:" + mod + "/" + std::to_string(static_cast<int>(kind)) + "/" + key + "/" + sub;
+    const bool fresh = docOpen(id, ArtTab::Import, mod, Workspace::Media);
+    if (!fresh && pngPath.empty()) return;
+    S->req = ArtRequest();
+    S->req.kind = kind;
+    S->req.fit = true;
+    S->menuScreens.clear();
+    S->menuPiecesOf = "\x01";
+    S->objStageList.clear();
+    S->objPiecesOf = "\x01";
+    S->key[0] = S->sub[0] = 0;
     switch (kind) { // plausible names so the screenshot shows a complete form; the targets that must exist are picked by the caller (`key`, `sub`) or in the form
-    case ArtKind::FieldSprite: std::snprintf(S.key, sizeof S.key, "my-sprite"); break;
-    case ArtKind::Training: std::snprintf(S.sub, sizeof S.sub, "punch"); break;
+    case ArtKind::FieldSprite: std::snprintf(S->key, sizeof S->key, "my-sprite"); break;
+    case ArtKind::Training: std::snprintf(S->sub, sizeof S->sub, "punch"); break;
     case ArtKind::MenuPiece:
-        std::snprintf(S.key, sizeof S.key, "stmcrd");
-        std::snprintf(S.sub, sizeof S.sub, "f000p00");
+        std::snprintf(S->key, sizeof S->key, "stmcrd");
+        std::snprintf(S->sub, sizeof S->sub, "f000p00");
         break;
-    case ArtKind::Material: S.keyAuto = true; break; // the name comes from the picture's file (suggestMaterialName), never one name for every import
+    case ArtKind::Material: S->keyAuto = true; break; // the name comes from the picture's file (suggestMaterialName), never one name for every import
     default: break;
     }
-    if (!key.empty()) std::snprintf(S.key, sizeof S.key, "%s", key.c_str());
-    if (!sub.empty()) std::snprintf(S.sub, sizeof S.sub, "%s", sub.c_str());
+    if (!key.empty()) std::snprintf(S->key, sizeof S->key, "%s", key.c_str());
+    if (!sub.empty()) std::snprintf(S->sub, sizeof S->sub, "%s", sub.c_str());
     if (kind == ArtKind::Material) { // a new material starts without a picture: its name is suggested from the file that gets chosen
-        S.haveSrc = false;
-        S.path[0] = 0;
-        cardFaceFreeTexture(S.srcTex);
-        S.category = "other";
+        S->haveSrc = false;
+        S->path[0] = 0;
+        cardFaceFreeTexture(S->srcTex);
+        S->category = "other";
     }
+    refreshTargets();
+    fillMenuSize();
     if (!pngPath.empty()) loadPicture(pngPath);
 }
 
 void artEditorShowAnim(const std::string &mod, ArtTab tab, const std::string &what) {
-    S.viewOnly = false;
-    S.want = true;
-    S.wantTab = tab;
-    S.mod = mod;
-    AnimUi &a = S.anim[tab == ArtTab::Sprite ? 0 : 1];
-    listChoices(a, tab);
-    openChoice(a, tab, what);
+    const bool sprite = tab == ArtTab::Sprite;
+    docOpen(std::string(sprite ? "art:sprite:" : "art:training:") + mod + "/" + what, tab, mod, Workspace::Media);
+    openAnim(S->anim, tab, what);
+    S->what = what;
 }
 
-bool artEditorIsOpen() { return S.open; }
+bool artEditorSelectStep(const std::string &id, int step) {
+    State *d = docFind(id);
+    if (d == nullptr || !d->anim.doc.isOpen()) return false;
+    d->anim.selStep = step;
+    d->anim.selFrame = -1;
+    d->anim.playing = false;
+    inspectFrame(id, trf("Step %d", step + 1));
+    return true;
+}
+
+bool artEditorSelectFrame(const std::string &id, int frame) {
+    State *d = docFind(id);
+    if (d == nullptr || !d->anim.doc.isOpen() || frame < 0 || frame >= static_cast<int>(d->anim.doc.frames.size())) return false;
+    d->anim.selFrame = frame;
+    d->anim.selStep = -1;
+    inspectFrame(id, trf("Frame %d", d->anim.doc.frames[static_cast<size_t>(frame)].id));
+    return true;
+}
+
+bool artEditorIsOpen() { return !gDocs.empty(); }
+
+std::string artEditorSpriteId(const std::string &mod, const std::string &sprite) { return "art:sprite:" + mod + "/" + sprite; }
+std::string artEditorOriginalId(const std::string &sprite) { return "art:original:" + sprite; }
+std::vector<std::string> artEditorOpenIds() {
+    std::vector<std::string> ids;
+    for (auto &d : gDocs) ids.push_back(d->id);
+    return ids;
+}
+
+namespace {
+
+// The animation that is not saved: it is what the document asks about when it closes (the import writes its file at once).
+bool animsDirty() { return !S->viewOnly && S->tab != ArtTab::Import && S->anim.doc.isOpen() && S->anim.doc.changed(); }
+
+bool saveAnims(std::string &why) {
+    AnimUi &a = S->anim;
+    if (!a.doc.isOpen() || !a.doc.changed()) return true;
+    if (!a.doc.problems().empty()) {
+        why = a.doc.problems()[0];
+        return false;
+    }
+    a.messageOk = a.doc.save(why);
+    a.message = a.messageOk ? (a.doc.loaderNote().empty() ? tr("Saved; the game's own parser took the whole folder.") : trf("Saved, but the game's parser says: %s", a.doc.loaderNote().c_str())) : why;
+    return a.messageOk;
+}
+
+std::string titleOf() {
+    if (S->viewOnly) return std::string(tr("Original sprite")) + ": " + S->viewName;
+    switch (S->tab) {
+    case ArtTab::Sprite: return std::string(tr("Sprite")) + ": " + S->what;
+    case ArtTab::Training: return std::string(tr("Training")) + ": " + S->what;
+    default: return std::string(tr("Picture")) + (S->key[0] != 0 ? ": " + std::string(S->key) + (S->sub[0] != 0 ? "/" + std::string(S->sub) : "") : "");
+    }
+}
+
+} // namespace
 
 void drawArtEditor(const StageBrowser &b) {
     (void)b;
-    if (S.want) {
-        S.want = false;
-        S.tab = S.wantTab;
-        S.open = true;
-        S.dirty = true;
-        S.message.clear();
-        S.newSpriteMsg.clear();
-        S.menuScreens.clear();
-        S.menuPiecesOf = "\x01";
-        S.objStageList.clear(); // the lists of targets are read again
-        S.objPiecesOf = "\x01";
-        refreshTargets();
-        fillMenuSize();
-        S.forceTab = static_cast<int>(S.wantTab);
-        for (int i = 0; i < 2 && !S.viewOnly; i++)
-            if (S.anim[i].choices.empty() || !S.anim[i].doc.isOpen()) listChoices(S.anim[i], i == 0 ? ArtTab::Sprite : ArtTab::Training);
-        ImGui::OpenPopup("###artEditor");
-    }
-    if (!S.open) return;
-    const float em = ImGui::GetFontSize();
-    const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 62, vp->Size.y * 0.9f), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 44, em * 20), ImVec2(vp->Size.x * 0.95f, vp->Size.y * 0.95f));
-    const std::string title = S.viewOnly ? std::string(tr("Original sprite")) + " - " + S.viewName + "###artEditor" : std::string(tr("Art")) + (S.mod.empty() ? "" : " - " + S.mod) + "###artEditor";
-    bool keepOpen = true;
-    if (!ImGui::BeginPopupModal(title.c_str(), &keepOpen, ImGuiWindowFlags_NoSavedSettings)) {
-        S.open = false;
-        S.viewOnly = false;
-        freeImportTextures();
-        for (AnimUi &a : S.anim) freeAnim(a);
-        return;
-    }
-    if (S.viewOnly) {
-        drawAnimView(S.anim[0]);
-        ImGui::Separator();
-        if (ImGui::Button(trId("Close"))) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-        return;
-    }
-    if (S.mod.empty() && S.req.kind != ArtKind::Material) {
-        ImGui::TextColored(themeError(), "%s", tr("Select a mod in the Mods panel first: the art is written into it."));
-    }
-    if (ImGui::BeginTabBar("##arttabs")) {
-        const ImGuiTabItemFlags want = ImGuiTabItemFlags_SetSelected;
-        const int force = S.forceTab;
-        S.forceTab = -1;
-        if (ImGui::BeginTabItem(trId("Import image"), nullptr, force == 0 ? want : 0)) {
-            S.tab = ArtTab::Import;
+    for (size_t i = 0; i < gDocs.size(); i++) { // (a document may open another while it draws: index, not iterator)
+        S = gDocs[i].get();
+        if (S->wantFocus) {
+            S->wantFocus = false;
+            documentFocus(S->id);
+        }
+        DocumentSpec spec;
+        spec.workspace = Workspace::Media;
+        spec.id = S->id;
+        spec.title = titleOf();
+        spec.dirty = animsDirty();
+        if (!S->viewOnly && S->tab != ArtTab::Import) spec.save = [](std::string &why) { return saveAnims(why); };
+        const DocumentFrame frame = documentBegin(spec);
+        if (frame == DocumentFrame::Closed) {
+            freeImportTextures();
+            freeAnim(S->anim);
+            S->anim.doc.close();
+            gDocs.erase(gDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            i--;
+            continue;
+        }
+        if (frame != DocumentFrame::Shown) continue;
+        if (S->viewOnly) {
+            drawAnimView(S->anim);
+        } else if (S->tab == ArtTab::Import) {
+            if (S->mod.empty() && S->req.kind != ArtKind::Material) ImGui::TextColored(themeError(), "%s", tr("Select a mod in the Mods panel first: the art is written into it."));
             drawImportTab();
-            ImGui::EndTabItem();
+        } else {
+            drawAnimEditor(S->anim, S->tab);
         }
-        if (ImGui::BeginTabItem(trId("Sprite animation"), nullptr, force == 1 ? want : 0)) {
-            S.tab = ArtTab::Sprite;
-            drawAnimEditor(S.anim[0], ArtTab::Sprite);
-            ImGui::EndTabItem();
-        }
-        if (ImGui::BeginTabItem(trId("Gym training"), nullptr, force == 2 ? want : 0)) {
-            S.tab = ArtTab::Training;
-            drawAnimEditor(S.anim[1], ArtTab::Training);
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
+        documentEnd();
     }
-    ImGui::Separator();
-    if (ImGui::Button(trId("Close"))) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
 }

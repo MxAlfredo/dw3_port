@@ -1,11 +1,13 @@
 // The Texts and sounds window; see media_ui.h.
 #include "media_ui.h"
+#include "documents.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <set>
 
 #include "audio_model.h"
@@ -78,15 +80,44 @@ struct MovieState {
     bool messageOk = true;
 };
 
+// One open text file, sound or movie: a document (documents.h) of its own. With nothing picked yet (opened from the "+" menu, or from a sound bank) it is the picker:
+// the list to choose from; choosing opens the item's own document and the picker closes.
 struct State {
-    bool want = false, open = false;
-    MediaTab wantTab = MediaTab::Texts;
-    int forceTab = -1;
+    MediaTab kind = MediaTab::Texts;
+    std::string id;        // "text:<mod>:<file>", "sound:<mod>:<bank>:<sound file>", "movie:<mod>:<movie>"; the pickers end in ":"
+    bool wantFocus = true; // bring its tab forward on the next frame
+    bool done = false;     // the picker handed over to an item: drop it
     std::string mod;
     TextState text;
     AudioState audio;
     MovieState movie;
-} S;
+    std::string movieName; // Movies: the movie this document edits ("" for the picker)
+};
+std::vector<std::unique_ptr<State>> gDocs;
+State *S = nullptr; // the document being drawn or touched
+
+State *docFind(const std::string &id) {
+    for (auto &d : gDocs)
+        if (d->id == id) return d.get();
+    return nullptr;
+}
+
+// The document for `id` (made blank when it is not open); S points at it and its tab comes forward. True when it is new.
+bool docOpen(const std::string &id, MediaTab kind, const std::string &mod) {
+    setWorkspace(kind == MediaTab::Texts ? Workspace::Data : Workspace::Media);
+    State *d = docFind(id);
+    const bool fresh = d == nullptr;
+    if (fresh) {
+        gDocs.push_back(std::make_unique<State>());
+        d = gDocs.back().get();
+        d->id = id;
+        d->kind = kind;
+        d->mod = mod;
+    }
+    d->wantFocus = true;
+    S = d;
+    return fresh;
+}
 
 // ---- texts ----
 
@@ -94,7 +125,7 @@ int defaultLang() { return i18nLanguage() == StudioLang::Spanish ? 4 : 0; }
 
 void refreshModFiles(TextState &t) {
     t.modHas.clear();
-    const std::string dir = S.mod.empty() ? "" : recordModDir(S.mod);
+    const std::string dir = S->mod.empty() ? "" : recordModDir(S->mod);
     if (dir.empty()) return;
     std::error_code ec;
     std::set<std::string> names;
@@ -104,8 +135,8 @@ void refreshModFiles(TextState &t) {
 }
 
 void openText(int lang, int file) {
-    TextState &t = S.text;
-    t.openedMod = S.mod;
+    TextState &t = S->text;
+    t.openedMod = S->mod;
     t.lang = lang;
     t.file = file;
     t.sel = -1;
@@ -119,14 +150,14 @@ void openText(int lang, int file) {
         return;
     }
     std::string why;
-    if (!t.doc.open(S.mod, lang, file, why)) {
+    if (!t.doc.open(S->mod, lang, file, why)) {
         t.message = why;
         t.messageOk = false;
     }
 }
 
 void trySwitch(int lang, int file) {
-    TextState &t = S.text;
+    TextState &t = S->text;
     if (t.doc.isOpen() && t.doc.changed()) {
         t.pendingLang = lang;
         t.pendingFile = file;
@@ -136,7 +167,7 @@ void trySwitch(int lang, int file) {
 }
 
 void rebuildVisible() {
-    TextState &t = S.text;
+    TextState &t = S->text;
     t.dirty = false;
     t.visible.clear();
     if (!t.doc.isOpen()) return;
@@ -234,7 +265,7 @@ void drawEntryEditor(TextState &t, float em) {
     ImGui::PopID();
     ImGui::Spacing();
     ImGui::TextColored(themeTextMuted(), "%s", tr("Your text"));
-    ImGui::BeginDisabled(S.mod.empty());
+    ImGui::BeginDisabled(S->mod.empty());
     if (ImGui::InputTextMultiline("##modtext", t.buf, sizeof t.buf, ImVec2(-1, ImGui::GetTextLineHeight() * 3.6f))) {
         t.doc.set(t.sel, t.buf);
         t.dirty = true;
@@ -249,7 +280,7 @@ void drawEntryEditor(TextState &t, float em) {
         {TR_NOOP("+ speaker"), "{hablante}", TR_NOOP("Adds {hablante}: put the speaker's name between two of these at the start of a line.")},
         {TR_NOOP("+ line break"), "\n", TR_NOOP("Adds a line break: the next words start a new line of the box.")},
     };
-    ImGui::BeginDisabled(S.mod.empty());
+    ImGui::BeginDisabled(S->mod.empty());
     for (size_t i = 0; i < 4; i++) {
         if (i > 0) ImGui::SameLine();
         if (ImGui::SmallButton((std::string(tr(codes[i].label)) + "###code" + std::to_string(i)).c_str())) insertCode(t, codes[i].code);
@@ -273,8 +304,39 @@ void drawEntryEditor(TextState &t, float em) {
     drawFit(t.doc.fit(t.sel));
 }
 
+// The picker (a text document with no file yet): every text file the mod can override; one click opens that file's own document.
+void drawTextPicker() {
+    TextState &t = S->text;
+    const float em = ImGui::GetFontSize();
+    State *me = S;
+    ImGui::SetNextItemWidth(em * 18);
+    ImGui::InputTextWithHint("##filesearch", (std::string(ICON_SEARCH "  ") + tr("Find a file")).c_str(), t.fileSearch, sizeof t.fileSearch);
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", tr("Pick a text file to open its lines in a tab of its own."));
+    if (S->mod.empty()) ImGui::TextColored(themeError(), "%s", tr("Select a mod in the Mods panel first: the texts are written into it."));
+    ImGui::BeginChild("##textfiles", ImVec2(0, 0), true);
+    for (int k = 0; k < gameTextFiles(); k++) {
+        const std::string base = gameTextBase(k);
+        const std::string title = gameTextTitle(base);
+        if (t.fileSearch[0] != '\0' && !hasWords(title + " " + base, t.fileSearch)) continue;
+        const bool mine = t.modHas.count(k) != 0;
+        const std::string label = (mine ? "* " : "  ") + title + "###file" + std::to_string(k);
+        ImGui::PushStyleColor(ImGuiCol_Text, mine ? themeOk() : themeText());
+        if (ImGui::Selectable(label.c_str())) {
+            const std::string mod = me->mod;
+            const int lang = t.lang;
+            mediaEditorShowText(mod, lang, base, -1);
+            S = me;
+            me->done = true;
+        }
+        ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered()) uiTooltipText(((mine ? tr("The mod has a file for this text.") : tr("The game's text file; the mod does not change it yet.")) + std::string("\n") + trf("File: %s", base.c_str())).c_str());
+    }
+    ImGui::EndChild();
+}
+
 void drawTextsTab() {
-    TextState &t = S.text;
+    TextState &t = S->text;
     const float em = ImGui::GetFontSize();
     // the language
     ImGui::AlignTextToFramePadding();
@@ -288,7 +350,7 @@ void drawTextsTab() {
     }
     ImGui::SameLine();
     uiHelpMarker(tr("These are the languages the game reads from a mod. The Spanish file serves both Spanish variants of the game (Spain and Latin America): a mod's Spanish text wins over the Latin American overlay too."));
-    if (S.mod.empty()) {
+    if (S->mod.empty()) {
         ImGui::SameLine();
         ImGui::TextColored(themeError(), "%s", tr("Select a mod in the Mods panel first: the texts are written into it."));
     }
@@ -318,34 +380,16 @@ void drawTextsTab() {
     }
     const float footer = ImGui::GetStyle().ItemSpacing.y;
     const float height = std::max(em * 10, ImGui::GetContentRegionAvail().y - footer);
-    // the files
-    ImGui::BeginChild("##textfiles", ImVec2(em * 13, height), true);
-    ImGui::SetNextItemWidth(-1);
-    ImGui::InputTextWithHint("##filesearch", (std::string(ICON_SEARCH "  ") + tr("Find a file")).c_str(), t.fileSearch, sizeof t.fileSearch);
-    for (int k = 0; k < gameTextFiles(); k++) {
-        const std::string base = gameTextBase(k);
-        const std::string title = gameTextTitle(base);
-        if (t.fileSearch[0] != '\0' && !hasWords(title + " " + base, t.fileSearch)) continue;
-        const bool mine = t.modHas.count(k) != 0;
-        const std::string label = (mine ? "* " : "  ") + title + "###file" + std::to_string(k);
-        ImGui::PushStyleColor(ImGuiCol_Text, mine ? themeOk() : themeText());
-        if (ImGui::Selectable(label.c_str(), k == t.file) && k != t.file) trySwitch(t.lang, k);
-        ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered()) uiTooltipText(((mine ? tr("The mod has a file for this text.") : tr("The game's text file; the mod does not change it yet.")) + std::string("\n") + trf("File: %s", base.c_str())).c_str());
-    }
-    ImGui::EndChild();
-    ImGui::SameLine();
     ImGui::BeginChild("##textlines", ImVec2(0, height), false);
-    if (t.file < 0 || !t.doc.isOpen()) {
+    if (!t.doc.isOpen()) {
         if (!t.message.empty() && !t.messageOk) ImGui::TextColored(themeError(), "%s", t.message.c_str());
-        else uiEmptyHint(ICON_PENCIL, tr("Pick a text file on the left to read its lines."));
         ImGui::EndChild();
         return;
     }
     if (t.dirty) rebuildVisible();
     ImGui::TextColored(themeText(), "%s", trf("%s: %d lines, %d changed by the mod", gameTextTitle(gameTextBase(t.file)).c_str(), t.doc.count(), t.doc.overrides()).c_str());
     ImGui::SameLine();
-    ImGui::BeginDisabled(!t.doc.changed() || S.mod.empty());
+    ImGui::BeginDisabled(!t.doc.changed() || S->mod.empty());
     if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Save the texts") + "###textsave").c_str())) {
         std::string why;
         t.messageOk = t.doc.save(why);
@@ -397,7 +441,7 @@ void drawTextsTab() {
 // ---- audio ----
 
 void openBank(const std::string &bank) {
-    AudioState &a = S.audio;
+    AudioState &a = S->audio;
     a.bank = bank;
     a.items = bank.empty() ? std::vector<SoundItem>() : soundItems(bank);
     a.sel = -1;
@@ -416,32 +460,35 @@ void takeWav(AudioState &a, const std::string &chosen) {
     a.message.clear();
 }
 
-// `a` is the Studio's own audio state (S.audio): it outlives the picker
-void pickWav(AudioState &a) {
+// The picker answers later, when another document may be the one being drawn: it finds its own by id (and does nothing when it was closed meanwhile).
+void pickWav() {
+    const std::string id = S->id;
     FileDialogRequest req;
     req.title = tr("Choose a sound");
     req.patterns = {"*.wav"};
     req.description = tr("WAV sound (.wav)");
-    fileDialogOpen(req, [&a](const std::string &path) { takeWav(a, path); });
+    fileDialogOpen(req, [id](const std::string &path) {
+        if (State *d = docFind(id)) takeWav(d->audio, path);
+    });
 }
 
-void drawAudioTab() {
-    AudioState &a = S.audio;
+// The picker (a sound document with no sound yet): the banks of the game, the sounds of the one picked; one click opens that sound's own document.
+void drawAudioPicker() {
+    AudioState &a = S->audio;
+    State *me = S;
     const float em = ImGui::GetFontSize();
     if (a.banks.empty()) a.banks = soundBanks();
-    soundPreviewPump();
     if (a.banks.empty()) {
         uiEmptyHint(ICON_WAVES, tr("The game's sounds are not exported. Export the game's data first (File > Export the game's data...)."));
         return;
     }
-    const float footer = ImGui::GetFrameHeightWithSpacing() * 2.2f;
-    const float height = std::max(em * 10, ImGui::GetContentRegionAvail().y - footer);
+    const float height = std::max(em * 10, ImGui::GetContentRegionAvail().y - ImGui::GetStyle().ItemSpacing.y);
     ImGui::BeginChild("##banks", ImVec2(em * 12, height), true);
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##banksearch", (std::string(ICON_SEARCH "  ") + tr("Find a bank")).c_str(), a.bankSearch, sizeof a.bankSearch);
     for (const std::string &bank : a.banks) {
         if (a.bankSearch[0] != '\0' && !hasWords(bank, a.bankSearch)) continue;
-        const int mine = soundModCount(S.mod, bank);
+        const int mine = soundModCount(S->mod, bank);
         const std::string label = std::string(mine > 0 ? "* " : "  ") + bank + "###bank" + bank;
         ImGui::PushStyleColor(ImGuiCol_Text, mine > 0 ? themeOk() : themeText());
         if (ImGui::Selectable(label.c_str(), bank == a.bank) && bank != a.bank) {
@@ -463,51 +510,62 @@ void drawAudioTab() {
     ImGui::InputTextWithHint("##soundsearch", (std::string(ICON_SEARCH "  ") + tr("Search the sounds")).c_str(), a.search, sizeof a.search);
     ImGui::SameLine();
     ImGui::Checkbox(trId("Only the mod's"), &a.onlyMine);
-    ImGui::BeginChild("##soundlist", ImVec2(0, std::max(em * 6, ImGui::GetContentRegionAvail().y * 0.4f)), true);
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", tr("Pick a sound to open it in a tab of its own."));
+    ImGui::BeginChild("##soundlist", ImVec2(0, 0), true);
     for (size_t i = 0; i < a.items.size(); i++) {
         const SoundItem &it = a.items[i];
-        const bool mine = !soundModPath(S.mod, a.bank, it).empty();
+        const bool mine = !soundModPath(S->mod, a.bank, it).empty();
         if (a.onlyMine && !mine) continue;
         if (a.search[0] != '\0' && !hasWords(it.title + " " + it.file + " " + it.detail, a.search)) continue;
         const std::string label = std::string(mine ? "* " : "  ") + it.title + "   " + it.detail + "###snd" + it.file;
         ImGui::PushStyleColor(ImGuiCol_Text, mine ? themeOk() : themeText());
-        if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == a.sel) && static_cast<int>(i) != a.sel) {
-            a.sel = static_cast<int>(i);
-            a.havePick = false;
-            a.pickPath.clear();
-            a.message.clear();
-            soundPreviewStop();
+        if (ImGui::Selectable(label.c_str())) {
+            const std::string mod = me->mod, bank = a.bank, file = it.file;
+            mediaEditorShowAudio(mod, bank, file);
+            S = me;
+            me->done = true;
         }
         ImGui::PopStyleColor();
     }
     ImGui::EndChild();
+    ImGui::EndChild();
+}
+
+// One sound: where the loader reads it, what the mod has now, the WAV to put there.
+void drawSoundItem() {
+    AudioState &a = S->audio;
+    const float em = ImGui::GetFontSize();
+    (void)em;
+    soundPreviewPump();
+    ImGui::BeginChild("##sound", ImVec2(0, 0), false);
     if (a.sel < 0 || a.sel >= static_cast<int>(a.items.size())) {
-        ImGui::TextDisabled("%s", tr("Pick a sound above to replace it."));
+        ImGui::TextDisabled("%s", tr("This sound is not in the game's export."));
         ImGui::EndChild();
         return;
     }
     const SoundItem &it = a.items[static_cast<size_t>(a.sel)];
     ImGui::TextColored(themeText(), "%s  (%s)", it.title.c_str(), it.file.c_str());
-    ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The loader reads")) + ": mods/" + (S.mod.empty() ? "<mod>" : S.mod) + "/audio/" + a.bank + "/" + it.file).c_str());
+    ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The loader reads")) + ": mods/" + (S->mod.empty() ? "<mod>" : S->mod) + "/audio/" + a.bank + "/" + it.file).c_str());
     ImGui::TextWrapped("%s", it.song ? tr("Rule: a 16-bit PCM WAV, mono or stereo, at any rate from 1000 to 384000 Hz. It plays in place of the song; the loop is the WAV's own smpl loop, a .json beside it, or the whole file when the original loops forever (audio_mod.h, E3d).")
                                      : tr("Rule: a 16-bit PCM WAV, mono or stereo, at any rate from 1000 to 384000 Hz. It is resampled to 44100 Hz and keeps the pitch, volume and envelope of the sound it replaces; a smpl loop makes it repeat (audio_mod.h, E3c)."));
-    const std::string have = soundModPath(S.mod, a.bank, it);
+    const std::string have = soundModPath(S->mod, a.bank, it);
     if (!have.empty()) {
         const SoundCheck now = soundCheck(have, it.song);
         ImGui::TextColored(now.ok ? themeOk() : themeError(), "%s %s: %s", now.ok ? ICON_CHECK : ICON_CIRCLE_ALERT, tr("In the mod now"), now.ok ? now.summary.c_str() : now.why.c_str());
     } else {
         ImGui::TextColored(themeTextMuted(), "%s", tr("The mod does not replace this sound yet: the game's own plays."));
     }
-    if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose a WAV...") + "###wavpick").c_str())) pickWav(a);
+    if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose a WAV...") + "###wavpick").c_str())) pickWav();
     if (ImGui::IsItemHovered()) uiTooltipText(tr("Any WAV of yours. The Studio never takes sound from the game's disc."));
     ImGui::SameLine();
     ImGui::TextColored(themeTextMuted(), "%s", a.havePick ? a.pickPath.c_str() : tr("no file yet"));
     if (a.havePick) ImGui::TextColored(a.pick.ok ? themeOk() : themeError(), "%s %s", a.pick.ok ? ICON_CHECK : ICON_CIRCLE_ALERT, a.pick.ok ? a.pick.summary.c_str() : a.pick.why.c_str());
-    ImGui::BeginDisabled(!a.havePick || !a.pick.ok || S.mod.empty());
+    ImGui::BeginDisabled(!a.havePick || !a.pick.ok || S->mod.empty());
     if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Write into the mod") + "###wavwrite").c_str())) {
         std::string summary, why;
-        a.messageOk = soundInstall(S.mod, a.bank, it, a.pickPath, summary, why);
-        a.message = a.messageOk ? trf("Written: %s", soundModPath(S.mod, a.bank, it).c_str()) : why;
+        a.messageOk = soundInstall(S->mod, a.bank, it, a.pickPath, summary, why);
+        a.message = a.messageOk ? trf("Written: %s", soundModPath(S->mod, a.bank, it).c_str()) : why;
     }
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("Copies the file where the loader reads it, then checks the copy again with the loader's own reader."));
@@ -526,7 +584,7 @@ void drawAudioTab() {
     ImGui::BeginDisabled(have.empty());
     if (ImGui::Button((std::string(ICON_TRASH_2 "  ") + tr("Remove from the mod") + "###wavremove").c_str())) {
         std::string why;
-        a.messageOk = soundRemove(S.mod, a.bank, it, why);
+        a.messageOk = soundRemove(S->mod, a.bank, it, why);
         a.message = a.messageOk ? tr("Removed: the game's own sound plays again.") : why;
     }
     ImGui::EndDisabled();
@@ -543,62 +601,71 @@ void takeAvi(MovieState &m, const std::string &chosen) {
     m.message.clear();
 }
 
-// `m` is the Studio's own movie state (S.movie): it outlives the picker
-void pickAvi(MovieState &m) {
+void pickAvi() {
+    const std::string id = S->id;
     FileDialogRequest req;
     req.title = tr("Choose a movie");
     req.patterns = {"*.avi"};
     req.description = tr("AVI movie (.avi)");
-    fileDialogOpen(req, [&m](const std::string &path) { takeAvi(m, path); });
+    fileDialogOpen(req, [id](const std::string &path) {
+        if (State *d = docFind(id)) takeAvi(d->movie, path);
+    });
 }
 
-void drawMoviesTab() {
-    MovieState &m = S.movie;
-    const float em = ImGui::GetFontSize();
+// The picker (a movie document with no movie yet): the 14 movies; one click opens that movie's own document.
+void drawMoviePicker() {
+    State *me = S;
     const std::vector<MovieItem> movies = movieItems();
     ImGui::TextWrapped("%s", tr("The game plays a movie of the disc; a mod replaces it with an AVI of its own. Rule: MJPEG video and, if you want sound, 16-bit PCM audio, at 1 to 60 frames per second and any picture size (it is scaled to the game's 320x416 area)."));
-    ImGui::BeginChild("##movielist", ImVec2(em * 22, std::max(em * 8, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f)), true);
-    for (size_t i = 0; i < movies.size(); i++) {
-        const bool mine = !movieModPath(S.mod, movies[i].name).empty();
-        const std::string label = std::string(mine ? "* " : "  ") + movies[i].name + "   " + movies[i].detail + "###movie" + movies[i].name;
+    ImGui::BeginChild("##movielist", ImVec2(0, 0), true);
+    for (const MovieItem &mv : movies) {
+        const bool mine = !movieModPath(S->mod, mv.name).empty();
+        const std::string label = std::string(mine ? "* " : "  ") + mv.name + "   " + mv.detail + "###movie" + mv.name;
         ImGui::PushStyleColor(ImGuiCol_Text, mine ? themeOk() : themeText());
-        if (ImGui::Selectable(label.c_str(), static_cast<int>(i) == m.sel) && static_cast<int>(i) != m.sel) {
-            m.sel = static_cast<int>(i);
-            m.havePick = false;
-            m.message.clear();
+        if (ImGui::Selectable(label.c_str())) {
+            const std::string mod = me->mod, name = mv.name;
+            mediaEditorShowMovies(mod, name);
+            S = me;
+            me->done = true;
         }
         ImGui::PopStyleColor();
     }
     ImGui::EndChild();
-    ImGui::SameLine();
+}
+
+// One movie: where the loader reads it, what the mod has now, the AVI to put there.
+void drawMovieItem() {
+    MovieState &m = S->movie;
+    const std::vector<MovieItem> movies = movieItems();
+    ImGui::TextWrapped("%s", tr("The game plays a movie of the disc; a mod replaces it with an AVI of its own. Rule: MJPEG video and, if you want sound, 16-bit PCM audio, at 1 to 60 frames per second and any picture size (it is scaled to the game's 320x416 area)."));
     ImGui::BeginGroup();
     if (m.sel >= 0 && m.sel < static_cast<int>(movies.size())) {
         const std::string &name = movies[static_cast<size_t>(m.sel)].name;
         ImGui::TextColored(themeText(), "%s", name.c_str());
-        ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The loader reads")) + ": mods/" + (S.mod.empty() ? "<mod>" : S.mod) + "/video/" + name + ".avi").c_str());
-        const std::string have = movieModPath(S.mod, name);
+        ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("The loader reads")) + ": mods/" + (S->mod.empty() ? "<mod>" : S->mod) + "/video/" + name + ".avi").c_str());
+        const std::string have = movieModPath(S->mod, name);
         if (!have.empty()) {
             const MovieCheck now = movieCheck(have);
             ImGui::TextColored(now.ok ? themeOk() : themeError(), "%s %s: %s", now.ok ? ICON_CHECK : ICON_CIRCLE_ALERT, tr("In the mod now"), now.ok ? now.summary.c_str() : now.why.c_str());
         } else {
             ImGui::TextColored(themeTextMuted(), "%s", tr("The mod does not replace this movie yet: the game's own plays."));
         }
-        if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose an AVI...") + "###avipick").c_str())) pickAvi(m);
+        if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose an AVI...") + "###avipick").c_str())) pickAvi();
         ImGui::SameLine();
         ImGui::TextColored(themeTextMuted(), "%s", m.havePick ? m.pickPath.c_str() : tr("no file yet"));
         if (m.havePick) ImGui::TextColored(m.pick.ok ? themeOk() : themeError(), "%s %s", m.pick.ok ? ICON_CHECK : ICON_CIRCLE_ALERT, m.pick.ok ? m.pick.summary.c_str() : m.pick.why.c_str());
-        ImGui::BeginDisabled(!m.havePick || !m.pick.ok || S.mod.empty());
+        ImGui::BeginDisabled(!m.havePick || !m.pick.ok || S->mod.empty());
         if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Write into the mod") + "###aviwrite").c_str())) {
             std::string summary, why;
-            m.messageOk = movieInstall(S.mod, name, m.pickPath, summary, why);
-            m.message = m.messageOk ? trf("Written: %s", movieModPath(S.mod, name).c_str()) : why;
+            m.messageOk = movieInstall(S->mod, name, m.pickPath, summary, why);
+            m.message = m.messageOk ? trf("Written: %s", movieModPath(S->mod, name).c_str()) : why;
         }
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(have.empty());
         if (ImGui::Button((std::string(ICON_TRASH_2 "  ") + tr("Remove from the mod") + "###aviremove").c_str())) {
             std::string why;
-            m.messageOk = movieRemove(S.mod, name, why);
+            m.messageOk = movieRemove(S->mod, name, why);
             m.message = m.messageOk ? tr("Removed: the game's own movie plays again.") : why;
         }
         ImGui::EndDisabled();
@@ -612,93 +679,124 @@ void drawMoviesTab() {
 }
 
 void selectBankFor(const std::string &bank, const std::string &item) {
-    S.audio.banks = soundBanks();
-    S.audio.itemFile = item;
+    S->audio.banks = soundBanks();
+    S->audio.itemFile = item;
     openBank(bank);
 }
 
 } // namespace
 
 void mediaEditorRequest(const std::string &mod, MediaTab tab) {
-    S.want = true;
-    S.mod = mod;
-    S.wantTab = tab;
+    const char *kind = tab == MediaTab::Texts ? "text:" : tab == MediaTab::Audio ? "sound:" : "movie:";
+    docOpen(std::string(kind) + mod + (tab == MediaTab::Audio ? "::" : ":"), tab, mod); // the picker
 }
 
 void mediaEditorShowText(const std::string &mod, int lang, const std::string &file, int entry) {
-    mediaEditorRequest(mod, MediaTab::Texts);
     const int k = gameTextFileOf(file);
-    S.text.doc.close();
-    S.text.pendingFile = -2;
-    openText(lang < 0 ? defaultLang() : lang, k);
-    if (S.text.doc.isOpen() && entry >= 0) {
-        for (int i = 0; i < S.text.doc.count(); i++)
-            if (S.text.doc.at(i).index == entry) {
-                S.text.sel = i;
+    if (k < 0) {
+        mediaEditorRequest(mod, MediaTab::Texts);
+        return;
+    }
+    const bool fresh = docOpen(mediaEditorTextId(mod, file), MediaTab::Texts, mod);
+    if (fresh) openText(lang < 0 ? defaultLang() : lang, k);
+    else if (lang >= 0 && lang != S->text.lang) openText(lang, k);
+    if (S->text.doc.isOpen() && entry >= 0) {
+        for (int i = 0; i < S->text.doc.count(); i++)
+            if (S->text.doc.at(i).index == entry) {
+                S->text.sel = i;
                 break;
             }
     }
 }
 
 void mediaEditorShowAudio(const std::string &mod, const std::string &bank, const std::string &item) {
-    mediaEditorRequest(mod, MediaTab::Audio);
-    selectBankFor(bank, item);
+    const bool fresh = docOpen(mediaEditorSoundId(mod, bank, item), MediaTab::Audio, mod);
+    if (fresh) selectBankFor(bank, item);
 }
 
 void mediaEditorShowMovies(const std::string &mod, const std::string &movie) {
-    mediaEditorRequest(mod, MediaTab::Movies);
+    docOpen("movie:" + mod + ":" + movie, MediaTab::Movies, mod);
+    S->movieName = movie;
     const std::vector<MovieItem> list = movieItems();
     for (size_t i = 0; i < list.size(); i++)
-        if (list[i].name == movie) S.movie.sel = static_cast<int>(i);
+        if (list[i].name == movie) S->movie.sel = static_cast<int>(i);
 }
 
-bool mediaEditorIsOpen() { return S.open; }
+bool mediaEditorIsOpen() { return !gDocs.empty(); }
+
+std::string mediaEditorTextId(const std::string &mod, const std::string &file) {
+    const int k = gameTextFileOf(file);
+    return "text:" + mod + ":" + (k < 0 ? std::string() : lower(gameTextBase(k)));
+}
+std::string mediaEditorSoundId(const std::string &mod, const std::string &bank, const std::string &item) { return "sound:" + mod + ":" + bank + ":" + item; }
+std::string mediaEditorMovieId(const std::string &mod, const std::string &movie) { return "movie:" + mod + ":" + movie; }
+std::vector<std::string> mediaEditorOpenIds() {
+    std::vector<std::string> ids;
+    for (auto &d : gDocs) ids.push_back(d->id);
+    return ids;
+}
+
+namespace {
+
+bool textsDirty() { return S->text.doc.isOpen() && S->text.doc.changed(); }
+
+std::string titleOf() {
+    switch (S->kind) {
+    case MediaTab::Texts:
+        return std::string(tr("Text")) + ": " + (S->text.file >= 0 ? gameTextTitle(gameTextBase(S->text.file)) : std::string(tr("pick a file")));
+    case MediaTab::Audio:
+        if (S->audio.sel >= 0 && S->audio.sel < static_cast<int>(S->audio.items.size())) return std::string(tr("Sound")) + ": " + S->audio.bank + " " + S->audio.items[static_cast<size_t>(S->audio.sel)].title;
+        return std::string(tr("Sound")) + ": " + (S->audio.bank.empty() ? std::string(tr("pick a sound")) : S->audio.bank);
+    default: return std::string(tr("Movie")) + ": " + (S->movieName.empty() ? std::string(tr("pick a movie")) : S->movieName);
+    }
+}
+
+} // namespace
 
 void drawMediaEditor(const StageBrowser &b) {
     (void)b;
-    if (S.want) {
-        S.want = false;
-        S.open = true;
-        S.forceTab = static_cast<int>(S.wantTab);
-        if (S.text.openedMod != S.mod || S.text.lang < 0) openText(S.text.file >= 0 ? S.text.lang : defaultLang(), S.text.file);
-        refreshModFiles(S.text);
-        S.audio.banks = soundBanks();
-        ImGui::OpenPopup("###mediaEditor");
-    }
-    if (!S.open) return;
-    const float em = ImGui::GetFontSize();
-    const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 78, vp->Size.y * 0.92f), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 50, em * 24), ImVec2(vp->Size.x * 0.97f, vp->Size.y * 0.97f));
-    const std::string title = std::string(tr("Texts and sounds")) + (S.mod.empty() ? "" : " - " + S.mod) + "###mediaEditor";
-    bool keepOpen = true;
-    if (!ImGui::BeginPopupModal(title.c_str(), &keepOpen, ImGuiWindowFlags_NoSavedSettings)) {
-        S.open = false;
-        soundPreviewStop();
-        return;
-    }
-    ImGui::BeginChild("##mediabody", ImVec2(0, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() - ImGui::GetStyle().ItemSpacing.y * 2), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-    if (ImGui::BeginTabBar("##mediatabs")) {
-        const int force = S.forceTab;
-        S.forceTab = -1;
-        const ImGuiTabItemFlags want = ImGuiTabItemFlags_SetSelected;
-        if (ImGui::BeginTabItem(trId("Texts"), nullptr, force == 0 ? want : 0)) {
-            drawTextsTab();
-            ImGui::EndTabItem();
+    for (size_t i = 0; i < gDocs.size(); i++) { // (a picker opens the document it hands over to while it draws: index, not iterator)
+        S = gDocs[i].get();
+        if (S->wantFocus) {
+            S->wantFocus = false;
+            if (S->text.openedMod != S->mod || S->text.lang < 0) openText(S->text.file >= 0 ? S->text.lang : defaultLang(), S->text.file);
+            refreshModFiles(S->text);
+            S->audio.banks = soundBanks();
+            documentFocus(S->id);
         }
-        if (ImGui::BeginTabItem(trId("Audio"), nullptr, force == 1 ? want : 0)) {
-            drawAudioTab();
-            ImGui::EndTabItem();
+        const bool text = S->kind == MediaTab::Texts;
+        DocumentSpec spec;
+        spec.workspace = text ? Workspace::Data : Workspace::Media;
+        spec.id = S->id;
+        spec.title = titleOf();
+        spec.dirty = text && textsDirty(); // (the tab has its own Save and Revert next to the lines)
+        if (text && !S->mod.empty()) spec.save = [](std::string &why) { return !textsDirty() || S->text.doc.save(why); };
+        const DocumentFrame frame = documentBegin(spec);
+        if (frame == DocumentFrame::Closed) {
+            if (S->kind == MediaTab::Audio) soundPreviewStop();
+            gDocs.erase(gDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            i--;
+            continue;
         }
-        if (ImGui::BeginTabItem(trId("Movies"), nullptr, force == 2 ? want : 0)) {
-            drawMoviesTab();
-            ImGui::EndTabItem();
+        if (frame == DocumentFrame::Shown) {
+            ImGui::BeginChild("##mediabody", ImVec2(0, 0), false, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            if (text) {
+                if (S->text.file < 0) drawTextPicker();
+                else drawTextsTab();
+            } else if (S->kind == MediaTab::Audio) {
+                if (S->audio.itemFile.empty()) drawAudioPicker();
+                else drawSoundItem();
+            } else {
+                if (S->movieName.empty()) drawMoviePicker();
+                else drawMovieItem();
+            }
+            ImGui::EndChild();
+            documentEnd();
         }
-        ImGui::EndTabBar();
+        if (S->done) { // the picker handed over to an item's document: nothing is left in it
+            documentForget(S->id);
+            gDocs.erase(gDocs.begin() + static_cast<std::ptrdiff_t>(i));
+            i--;
+        }
     }
-    ImGui::EndChild();
-    ImGui::Separator();
-    if (ImGui::Button(trId("Close"))) ImGui::CloseCurrentPopup();
-    ImGui::EndPopup();
 }

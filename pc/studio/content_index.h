@@ -41,11 +41,15 @@ struct ContentEntry {
     std::string file, container, member;
 };
 
+// A starter team of a mod (a row of content/teams.json): listed under its own "Teams" node, not among the partners.
+bool contentIsTeam(const ContentEntry &e);
+
 struct ContentIndex {
     std::vector<ContentEntry> entries;
     std::vector<std::vector<int>> groups; // by group id (see contentGroup): indexes in entries
     std::vector<std::string> groupKeys;   // "<source>\n<type>" by group id
     bool exported = false;                // the data folder has the exported content
+    int generation = 0;                   // how many times buildContentIndex made it: what lists derived from the files (the Battle browser's DNA animations) rebuild by
 };
 
 const char *contentTypeName(ContentType t);   // plural, in the Studio's language: "Stages"

@@ -35,7 +35,7 @@ static int parseMesh(Rd *r, size_t base, MvBone *b) {
     long v = entryAt(r, base, 0), n = entryAt(r, base, 1), c = entryAt(r, base, 2);
     size_t cap = 0, at;
     int quad = 0, lit = 0, tex = 0, k, i;
-    int ub = 0, vb = 0, cx = 0, cy = 0;
+    int ub = 0, vb = 0, cx = 0, cy = 0, page = 0, tpm = 0, abr = 0;
     if (v <= 0 || n <= 0 || c <= 0) return bad(r, "a mesh entry is missing");
     b->nv = s16(r->p + v);
     b->nn = s16(r->p + n);
@@ -54,13 +54,16 @@ static int parseMesh(Rd *r, size_t base, MvBone *b) {
             if (hi == 8) quad = (int)lo;
             if (hi == 9) tex = (int)lo;
             if (hi == 12) lit = (int)lo;
+            if (hi == 14) abr = (int)lo;
             at++;
         } else if (hi == 0 && lo == 1) {
             if (at + 7 > r->len) return bad(r, "a texture command is cut short");
             ub = r->p[at + 1];
+            page = r->p[at + 2];
             vb = r->p[at + 3];
             cx = r->p[at + 4];
             cy = r->p[at + 5];
+            tpm = r->p[at + 6];
             at += 7;
         } else if (hi == 0 && lo >= 2 && lo <= 5) {
             at += 4;
@@ -98,6 +101,10 @@ static int parseMesh(Rd *r, size_t base, MvBone *b) {
                     }
                     pl->clutX = (uint8_t)cx;
                     pl->clutY = (uint8_t)cy;
+                    pl->page = (uint8_t)page;
+                    pl->abr = (uint8_t)abr;
+                    pl->tpMode = (uint8_t)tpm;
+                    pl->textured = (uint8_t)(tex != 0);
                 }
                 at += need;
             }
@@ -130,16 +137,15 @@ static int parseKeys(Rd *r, size_t base, MvBone *b) {
     return 0;
 }
 
-static int parseTexture(Rd *r, size_t base, ModelView *mv) {
-    size_t at, n, got = 0;
+/* One TIM of the texture archive at `at` (stored whole or run-length coded: "RLEN"): a 16 bit image of 64 halfwords a row (4 bit pixels packed, with the CLUTs in its high rows), as the
+   game's TimLoader puts a model's texture in VRAM. A narrower or shorter image fills the top left of its page. */
+static int parseTim(Rd *r, size_t at, uint16_t *page) {
+    size_t n, got = 0;
     uint8_t *raw;
-    long t = entryAt(r, base, 2);
-    if (t <= 0) return 0; /* no texture */
-    if ((size_t)t + 8 + 8 > r->len) return bad(r, "the texture is cut short");
-    at = (size_t)t + u32(r->p + t);
+    int w, h, y, x;
     if (at + 8 > r->len || memcmp(r->p + at, "RLEN", 4) != 0) return bad(r, "the texture is not RLEN");
     n = u32(r->p + at + 4);
-    if (n < 20 + 2 * MV_TEX * 64 || n > 1u << 20) return bad(r, "the texture has the wrong size");
+    if (n < 20 + 2 * 64 || n > 1u << 20) return bad(r, "the texture has the wrong size");
     raw = (uint8_t *)malloc(n);
     if (raw == NULL) return bad(r, "out of memory");
     at += 8;
@@ -158,22 +164,43 @@ static int parseTexture(Rd *r, size_t base, ModelView *mv) {
             got += c;
         }
     }
-    if (got != n || u32(raw) != 0x10 || u32(raw + 4) != 2 || (raw[16] | raw[17] << 8) != 64 || (raw[18] | raw[19] << 8) != MV_TEX) {
+    w = got == n ? (raw[16] | raw[17] << 8) : 0;
+    h = got == n ? (raw[18] | raw[19] << 8) : 0;
+    if (got != n || u32(raw) != 0x10 || u32(raw + 4) != 2 || w < 1 || w > 64 || h < 1 || h > MV_TEX || n < 20 + 2 * (size_t)w * (size_t)h) {
         free(raw);
-        return bad(r, "the texture is not the 64x256 image of a model");
+        return bad(r, "the texture is not an image of at most 64x256 for a model");
     }
-    {
-        int i;
-        for (i = 0; i < MV_TEX * 64; i++) mv->tex[i] = (uint16_t)(raw[20 + 2 * i] | raw[21 + 2 * i] << 8);
-    }
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++) page[y * 64 + x] = (uint16_t)(raw[20 + 2 * (y * w + x)] | raw[21 + 2 * (y * w + x)] << 8);
     free(raw);
-    mv->hasTexture = 1;
+    return 0;
+}
+
+/* The model's texture entry is an archive of TIMs, one a page (the entry's table lists them, a 0 ends it); a polygon's page is the TIM it takes its pixels from. */
+static int parseTexture(Rd *r, size_t base, int entry, ModelView *mv) {
+    long t = entryAt(r, base, entry);
+    uint32_t first;
+    int i;
+    if (t <= 0) return 0; /* no texture */
+    if ((size_t)t + 8 + 8 > r->len) return bad(r, "the texture is cut short");
+    first = u32(r->p + t);
+    for (i = 0; i < MV_PAGES + 1 && (size_t)i < first / 4 && (size_t)t + 4 * (size_t)(i + 1) <= r->len; i++) {
+        const uint32_t off = u32(r->p + t + 4 * (size_t)i);
+        if (off == 0) break;
+        if (i == MV_PAGES) return bad(r, "the texture has more pages than a model can use");
+        if ((size_t)t + off >= r->len) return bad(r, "the texture is cut short");
+        if (parseTim(r, (size_t)t + off, mv->tex[i]) != 0) return -1;
+        mv->npages = i + 1;
+    }
+    mv->hasTexture = mv->npages > 0;
     return 0;
 }
 
 static int parseMotions(Rd *r, size_t base, ModelView *mv) {
-    int slot;
-    for (slot = 0; slot < MV_SLOTS; slot++) {
+    int slot, slots = MV_SLOTS;
+    /* the table's first offset is its own size (4 bytes a slot), as in the game's files: an effect model has a few slots, a fighter 62 */
+    if (base + 4 <= r->len && u32(r->p + base) / 4 >= 1 && u32(r->p + base) / 4 < (uint32_t)MV_SLOTS) slots = (int)(u32(r->p + base) / 4);
+    for (slot = 0; slot < slots; slot++) {
         long e = entryAt(r, base, slot);
         size_t at, count = 0;
         MvStep *st;
@@ -201,6 +228,10 @@ static int parseMotions(Rd *r, size_t base, ModelView *mv) {
 }
 
 int modelViewParse(const uint8_t *blob, size_t len, ModelView *mv, char *err, size_t errCap) {
+    return modelViewParseAt(blob, len, 1, 0, mv, err, errCap);
+}
+
+int modelViewParseAt(const uint8_t *blob, size_t len, int modelEntry, int motionsEntry, ModelView *mv, char *err, size_t errCap) {
     Rd r;
     long model, motions;
     int i, nb;
@@ -213,8 +244,8 @@ int modelViewParse(const uint8_t *blob, size_t len, ModelView *mv, char *err, si
         bad(&r, "too short");
         return -1;
     }
-    model = entryAt(&r, 0, 1);
-    motions = entryAt(&r, 0, 0);
+    model = entryAt(&r, 0, modelEntry);
+    motions = entryAt(&r, 0, motionsEntry);
     if (model <= 0 || (size_t)model + 8 > len) {
         bad(&r, "no model entry");
         return -1;
@@ -246,7 +277,7 @@ int modelViewParse(const uint8_t *blob, size_t len, ModelView *mv, char *err, si
             return -1;
         }
     }
-    if (parseTexture(&r, 0, mv) != 0 || (motions > 0 && parseMotions(&r, (size_t)motions, mv) != 0)) {
+    if ((u32(blob + model) != 0 && parseTexture(&r, 0, (int)u32(blob + model), mv) != 0) || (motions > 0 && parseMotions(&r, (size_t)motions, mv) != 0)) {
         modelViewFree(mv);
         return -1;
     }
@@ -511,62 +542,55 @@ static int inTri(const MvPoly *p, double x, double y) {
 }
 
 void modelViewTexture(const ModelView *mv, uint8_t *rgba) {
-    static uint8_t cx[MV_TEX * MV_TEX], cy[MV_TEX * MV_TEX], set[MV_TEX * MV_TEX];
-    int b, i, x, y;
-    memset(rgba, 0, (size_t)MV_TEX * MV_TEX * 4);
+    static uint8_t cx[MV_PAGES * MV_TEX * MV_TEX], cy[MV_PAGES * MV_TEX * MV_TEX], set[MV_PAGES * MV_TEX * MV_TEX];
+    const int W = MV_TEX * (mv->npages > 0 ? mv->npages : 1);
+    int b, i, x, y, pass;
+    memset(rgba, 0, (size_t)W * MV_TEX * 4);
     if (!mv->hasTexture) return;
-    memset(set, 0, sizeof set);
-    for (b = 1; b < mv->nbones; b++) {
-        for (i = 0; i < mv->bones[b].np; i++) {
-            const MvPoly *p = &mv->bones[b].p[i];
-            int x0 = 255, x1 = 0, y0 = 255, y1 = 0, k;
-            for (k = 0; k < 3; k++) {
-                if (p->uv[k][0] < x0) x0 = p->uv[k][0];
-                if (p->uv[k][0] > x1) x1 = p->uv[k][0];
-                if (p->uv[k][1] < y0) y0 = p->uv[k][1];
-                if (p->uv[k][1] > y1) y1 = p->uv[k][1];
-            }
-            for (y = y0; y <= y1; y++)
-                for (x = x0; x <= x1; x++) {
-                    int own = inTri(p, x + 0.5, y + 0.5);
-                    for (k = 0; k < 3; k++) own = own || (p->uv[k][0] == x && p->uv[k][1] == y);
-                    if (own) {
-                        cx[y * MV_TEX + x] = p->clutX;
-                        cy[y * MV_TEX + x] = p->clutY;
-                        set[y * MV_TEX + x] = 1;
-                    }
+    memset(set, 0, (size_t)W * MV_TEX);
+    for (pass = 0; pass < 2; pass++) /* pass 0: the pixels inside a polygon; pass 1: a pixel a polygon's edge touches but whose centre fell outside takes its CLUT (a texel the sampler may reach) */
+        for (b = 1; b < mv->nbones; b++) {
+            for (i = 0; i < mv->bones[b].np; i++) {
+                const MvPoly *p = &mv->bones[b].p[i];
+                const int pg = p->page < mv->npages ? p->page : 0, ox = pg * MV_TEX;
+                int x0 = 255, x1 = 0, y0 = 255, y1 = 0, k;
+                for (k = 0; k < 3; k++) {
+                    if (p->uv[k][0] < x0) x0 = p->uv[k][0];
+                    if (p->uv[k][0] > x1) x1 = p->uv[k][0];
+                    if (p->uv[k][1] < y0) y0 = p->uv[k][1];
+                    if (p->uv[k][1] > y1) y1 = p->uv[k][1];
                 }
-        }
-    }
-    for (b = 1; b < mv->nbones; b++) { /* a pixel a polygon's edge touches but whose centre fell outside takes its CLUT (a texel the sampler may reach) */
-        for (i = 0; i < mv->bones[b].np; i++) {
-            const MvPoly *p = &mv->bones[b].p[i];
-            int x0 = 255, x1 = 0, y0 = 255, y1 = 0, k;
-            for (k = 0; k < 3; k++) {
-                if (p->uv[k][0] < x0) x0 = p->uv[k][0];
-                if (p->uv[k][0] > x1) x1 = p->uv[k][0];
-                if (p->uv[k][1] < y0) y0 = p->uv[k][1];
-                if (p->uv[k][1] > y1) y1 = p->uv[k][1];
-            }
-            for (y = y0; y <= y1; y++)
-                for (x = x0; x <= x1; x++) {
-                    if (set[y * MV_TEX + x]) continue;
-                    if (inTri(p, x, y) || inTri(p, x + 1, y) || inTri(p, x, y + 1) || inTri(p, x + 1, y + 1)) {
-                        cx[y * MV_TEX + x] = p->clutX;
-                        cy[y * MV_TEX + x] = p->clutY;
-                        set[y * MV_TEX + x] = 1;
+                for (y = y0; y <= y1; y++)
+                    for (x = x0; x <= x1; x++) {
+                        const size_t at = (size_t)y * W + ox + x;
+                        int own;
+                        if (pass == 0) {
+                            own = inTri(p, x + 0.5, y + 0.5);
+                            for (k = 0; k < 3; k++) own = own || (p->uv[k][0] == x && p->uv[k][1] == y);
+                        } else {
+                            own = !set[at] && (inTri(p, x, y) || inTri(p, x + 1, y) || inTri(p, x, y + 1) || inTri(p, x + 1, y + 1));
+                        }
+                        if (own) {
+                            cx[at] = p->clutX;
+                            cy[at] = p->clutY;
+                            set[at] = 1;
+                        }
                     }
-                }
+            }
         }
-    }
     for (y = 0; y < MV_TEX; y++)
-        for (x = 0; x < MV_TEX; x++) {
-            const unsigned hw = mv->tex[y * 64 + x / 4];
-            const unsigned idx = (hw >> ((x % 4) * 4)) & 15;
-            uint8_t *o = rgba + ((size_t)y * MV_TEX + x) * 4;
-            unsigned c;
-            if (!set[y * MV_TEX + x] || cy[y * MV_TEX + x] >= MV_TEX || cx[y * MV_TEX + x] + 15 >= 64 * 4 * 4) continue;
-            c = mv->tex[(size_t)cy[y * MV_TEX + x] * 64 + cx[y * MV_TEX + x] + idx];
+        for (x = 0; x < W; x++) {
+            const size_t at = (size_t)y * W + x;
+            const int pg = x / MV_TEX, px = x % MV_TEX;
+            unsigned hw, idx, c;
+            int col;
+            uint8_t *o = rgba + at * 4;
+            if (!set[at]) continue;
+            hw = mv->tex[pg][y * 64 + px / 4];
+            idx = (hw >> ((px % 4) * 4)) & 15;
+            col = cx[at] + (int)idx; /* the CLUT's column in VRAM, counted from the first page: it may lie in another page */
+            if (cy[at] >= MV_TEX || col / 64 >= mv->npages) continue;
+            c = mv->tex[col / 64][(size_t)cy[at] * 64 + (size_t)(col % 64)];
             if (c == 0) continue;
             o[0] = (uint8_t)((c & 31) * 255 / 31);
             o[1] = (uint8_t)(((c >> 5) & 31) * 255 / 31);
@@ -653,6 +677,7 @@ void modelViewFromRow(const MvCamRow *row, MvView *out) {
     out->at[1] = -(double)row->ref[1];
     out->at[2] = -(double)row->ref[2];
     out->proj = row->proj;
+    out->roll = 0; /* a fighter's camera has no roll (battle_camera.c sets rz to 0) */
 }
 
 void modelViewPlace(int partner, int distance, int height, double pos[3], int *yaw) {
@@ -687,6 +712,21 @@ void modelViewMatrix(const MvView *v, double rot[9], double trans[3]) {
     }
     for (i = 0; i < 3; i++) e[i] = -v->eye[i];
     for (i = 0; i < 3; i++) trans[i] = rot[i * 3] * e[0] + rot[i * 3 + 1] * e[1] + rot[i * 3 + 2] * e[2];
+    if (v->roll != 0) { /* host_gs.c GsSetRefView2: the roll matrix (rotateZMatrix by -rz) comes first, so it turns the x and y rows last */
+        const double a = -v->roll * 3.14159265358979323846 / 180.0, c = cos(a), s = sin(a);
+        double x, y;
+
+        for (i = 0; i < 3; i++) {
+            x = rot[i];
+            y = rot[3 + i];
+            rot[i] = c * x - s * y;
+            rot[3 + i] = s * x + c * y;
+        }
+        x = trans[0];
+        y = trans[1];
+        trans[0] = c * x - s * y;
+        trans[1] = s * x + c * y;
+    }
 }
 
 int modelViewProject(const MvView *v, const double p[3], double *sx, double *sy, double *sz) {

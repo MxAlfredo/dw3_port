@@ -32,6 +32,9 @@ struct NewPlace {
     int encounter = 0, slot = 1, level = 5, hp = 100, mp = 0, strength = 16;
 };
 bool newDigimonPlace(const std::string &mod, const std::string &key, const NewPlace &p, std::string &why);
+// W36a: the placements of that file that use the enemy `key` ((encounter, slot) pairs), and their removal (`removed` counts the cells; every other placement is kept).
+std::vector<std::pair<int, int>> newDigimonPlacements(const std::string &mod, const std::string &key);
+bool newDigimonUnplace(const std::string &mod, const std::string &key, int &removed, std::string &why);
 
 // The whole checklist of a new Digimon: partnerPackSteps (a partner: `key` is the partner, `team` its team) or enemySteps (an enemy), plus, for each own form: the model and its
 // fill, one line per technique the game would refuse (or the model cannot play), the 2D art files, the evolution levels, and the loaders' lines about its names. The steps with a

@@ -360,6 +360,12 @@ std::string mechStatByNumber(int stat) {
     return "";
 }
 
+int mechFormFighter(int rowPlusOne) {
+    readFormIds();
+    const auto it = gFormId.find(rowPlusOne);
+    return it == gFormId.end() ? 0 : it->second;
+}
+
 std::string mechFormName(int rowPlusOne) {
     readFormIds();
     const auto it = gFormId.find(rowPlusOne);

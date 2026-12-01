@@ -66,7 +66,6 @@ bool runModesTest(std::unique_ptr<StageView> &pv, const std::string &modsDir, st
         {Tool::Select, Tool::HiddenSpot, Tool::Piece},                    // Objects: pieces and hidden spots
         {Tool::Select, Tool::Spawn, Tool::Actor, Tool::Exit},             // Characters & events: who and what happens (W17: no second place for a tool)
         {Tool::Select},                                                                  // Story
-        {Tool::Select},                                                                  // Test
     };
     for (int m = 0; m < static_cast<int>(Mode::Count); m++) {
         const std::vector<Tool> got = modeToolsOffered(static_cast<Mode>(m));

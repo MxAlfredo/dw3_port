@@ -52,6 +52,13 @@ typedef struct ModelExportOut {
 int modelExportIds(const ModelExportIo *io, int *ids, int cap);
 /* One fighter's four files in memory (plus `cameras`, the fighter's camera table as cameras.json, docs/formats.md 5b: not part of the model, so not in the parity with model_export.py). 0, or -1 with the reason in err. unitScale is 1/1000 unless a test says otherwise */
 int modelExportBuild(const ModelExportIo *io, int fighterId, double unitScale, ModelExportOut *out, char *err, size_t errCap);
+/* What a fighter's row and motion table say, without building its model: its side, how many camera rows it has, where the game stands it and which of the 62 motion
+   slots have a motion (bit n). The Studio's "which fighters can use this technique" report reads it for every original. 0, or -1 with the reason in err. */
+typedef struct ModelExportInfo {
+    int enemy, cameras, distance, height;
+    uint64_t slots;
+} ModelExportInfo;
+int modelExportInfo(const ModelExportIo *io, int fighterId, ModelExportInfo *out, char *err, size_t errCap);
 void modelExportFree(ModelExportOut *o);
 
 /* ---- the job: where the files go and which fighters ---- */

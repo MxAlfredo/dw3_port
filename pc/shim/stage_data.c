@@ -806,6 +806,7 @@ int sdExportPutFile(int number, const char *name, const void *bytes, size_t len,
     const char *man;
 
     if (!sManLoaded) return -1;
+    expTick("stages");
     snprintf(rel, sizeof rel, "s%03d/%s", number, name);
     man = tdManifestFind(&sMan, rel);
     snprintf(dir, sizeof dir, "%s/stages/s%03d", sDataDir, number); /* the stage's own folder */

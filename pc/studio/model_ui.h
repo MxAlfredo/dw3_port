@@ -14,6 +14,11 @@ struct StageBrowser;
 
 // The panel's title (View menu, docking).
 extern const char *const kModelWindow;
+// The docks of the open model (Battle, beside the Inspector): the technique and slot lists, the model.json form and the battle stage behind it.
+extern const char *const kSlotsWindow;
+extern const char *const kTechniquesWindow;
+extern const char *const kModelFormWindow;
+extern const char *const kStageWindow;
 // Asks for the panel on the model `key` of `mod` (digimon/<key>/model/); when the mod has none the window offers to make one from an original ("New model").
 // An empty key opens the "New model" panel.
 void modelEditorRequest(const std::string &mod, const std::string &key);
@@ -45,6 +50,10 @@ ModelProbe modelEditorProbe();
 void modelEditorShow(const std::string &mod, const std::string &key, int slot, bool scrollEnd = false, int tab = -1, bool battle = false);
 // The same for the read-only view of original fighter `id` (the screenshots: "dw3:<id>[:<slot>][:battle]").
 void modelEditorShowOriginal(int id, int slot, bool battle);
+// W37g: the screenshots' stage ("...:stage<n>" on --studio-shot-model): the player's battle stage and the model view's, -1 none, -2 as it is by default.
+void modelEditorPresetStage(int stage);
+// W38b: shows battle stage `stage` in the 3D view under the battle camera (behind the technique when one plays). With no model open it opens the original fighter `fallbackFighter` to stand in front of it.
+void modelEditorShowStage(int stage, int fallbackFighter);
 // Opens (or brings forward) the panel on the Digimon `key` of `mod`: its own model/ folder, its model by reference, or the offer to create one. `tab`: 0 Slots,
 // 1 Techniques, 2 Model (-1: the one it had). What "View model", "3D model..." and the Digimon form's 3D view call.
 void modelEditorOpen(const std::string &mod, const std::string &key, int tab = -1);

@@ -256,4 +256,10 @@ int tdFitLine(const char *text, int maxWidth, char *out, size_t cap);
 int tdTraceEnabled(void);
 void tdLogServed(int index, const char *source, const void *data, size_t len);
 
+/* The per-file tick of a start that shows its progress (shim/first_run.h): the exporters call expTick(tag) once for every file they handle
+   (tag is their log tag; NULL from the file writer itself: no count, only a chance to redraw), and the host that opened a window sets the function with expSetTick. No function set: nothing happens. */
+typedef void (*ExpTickFn)(const char *tag);
+void expSetTick(ExpTickFn fn);
+void expTick(const char *tag);
+
 #endif

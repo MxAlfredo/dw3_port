@@ -635,6 +635,16 @@ int inputCfgParse(const char *text, InputCfg *cfg, InputCfgLog log) {
         char msg[200];
 
         lineNo++;
+        {
+            /* a comment line says nothing to parse, whatever its length (an option's help the writer itself puts above it can pass LINE_MAX_LEN) */
+            const char *c = p;
+            while (c < p + len && (*c == ' ' || *c == '\t')) c++;
+            if (c < p + len && (*c == ';' || *c == '#')) {
+                p += len;
+                if (*p == '\n') p++;
+                continue;
+            }
+        }
         if (len > LINE_MAX_LEN && section.dev == INPUT_SECTION_MODS && len <= MODS_LINE_MAX_LEN) {
             /* a [mods] line can list every mod: it is parsed from the heap, not refused */
             big = (char *)malloc(len + 1);
@@ -1321,9 +1331,12 @@ void inputCfgInit(void) {
     if (inputCfgResolvePath(path, sizeof(path))) {
         inputCfgSetPath(path);
         if (inputCfgLoadFile(path, &cur, logLine) == -1) {
-            /* no file yet: write today's defaults so the player can edit them */
+            /* no file yet: write today's defaults so the player can edit them, then read them back like any start. The settings the
+               file's sections apply as they are read (the touch controls' mode, ...) start from their file default only that way:
+               without it the first start ran with the touch controls hidden */
             if (saveCurrent(path) == 0) {
                 fprintf(stderr, "controls: wrote the defaults to %s\n", path);
+                if (inputCfgLoadFile(path, &cur, logLine) != -1) inputCfgApply(&cur);
             }
         } else {
             inputCfgApply(&cur);

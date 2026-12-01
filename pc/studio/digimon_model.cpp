@@ -381,6 +381,7 @@ namespace {
 struct TechTable {
     std::map<int, int> scripts;
     std::map<int, std::string> names;
+    std::map<int, TechScriptData> data;
 };
 
 const TechTable &techTable() {
@@ -396,6 +397,18 @@ const TechTable &techTable() {
         const ExtJson *id = extJsonGet(&e->v[i], "id"), *sc = extJsonGet(&e->v[i], "script"), *nm = extJsonGet(&e->v[i], "eng");
         if (id == nullptr || id->t != 0) continue;
         if (sc != nullptr && sc->t == 0) table.scripts[static_cast<int>(id->num)] = static_cast<int>(sc->num);
+        if (sc != nullptr && sc->t == 0) { // what the technique gives its script (the game's pcPreviewTech reads the same fields)
+            auto num = [&](const char *key, int fallback) {
+                const ExtJson *v = extJsonGet(&e->v[i], key);
+                return v != nullptr && v->t == 0 ? static_cast<int>(v->num) : fallback;
+            };
+            TechScriptData d;
+            d.script = static_cast<int>(sc->num);
+            d.effect = num("scriptEffect", 0);
+            d.sound = num("scriptSound", 0);
+            d.stage = num("element", 0) >= 2 || num("family", 0) >= 2 ? num("scriptStage", -1) : -1; // ELEMENT_FIRST, FAMILY_FIRST (battle.h): WFIGHTMN_startTech's rule
+            table.data[static_cast<int>(id->num)] = d;
+        }
         if (nm != nullptr && nm->t == 1 && nm->str != nullptr) table.names[static_cast<int>(id->num)] = nm->str;
     }
     extJsonFree(&j);
@@ -415,6 +428,13 @@ int originalTech(const std::string &ref) {
 int recordTechScript(int tech) {
     const auto it = techScripts().find(tech);
     return it == techScripts().end() ? -1 : it->second;
+}
+
+bool recordTechScriptData(int tech, TechScriptData &out) {
+    const auto it = techTable().data.find(tech);
+    if (it == techTable().data.end()) return false;
+    out = it->second;
+    return true;
 }
 
 std::vector<std::string> recordTechNamesOfScripts(const std::vector<int> &scripts, int max) {
@@ -537,6 +557,73 @@ bool RecordDoc::setFill(int slot, std::string &why) {
             break;
         }
     if (slot >= 0) modelExtra_.push_back({"fill", std::to_string(slot)});
+    return true;
+}
+
+// "scripts" of the model object (W37e): the raw text of the object is kept in modelExtra_, so the entries are read and rebuilt from it.
+std::string RecordDoc::scriptEntry(int slot) const {
+    for (const Raw &r : modelExtra_) {
+        if (r.key != "scripts") continue;
+        ExtJson j;
+        std::string out;
+        if (extJsonParse(reinterpret_cast<const uint8_t *>(r.text.data()), r.text.size(), &j) != 0) return out;
+        const ExtJson *e = extJsonGet(&j, std::to_string(slot).c_str());
+        if (e != nullptr) {
+            ExtJsonBuf b;
+            std::memset(&b, 0, sizeof b);
+            extJsonPutValue(&b, e, 0);
+            out = b.data != nullptr ? b.data : "";
+            extJsonBufFree(&b);
+        }
+        extJsonFree(&j);
+        return out;
+    }
+    return std::string();
+}
+
+bool RecordDoc::setScriptEntry(int slot, const std::string &entryJson, std::string &why) {
+    if (!editable() || changesOriginal_ || !hasModel_) {
+        why = tr("the scripts belong to a model by reference: give this Digimon one first (its \"3D model\" in the form)");
+        return false;
+    }
+    if (slot < 0 || slot > 17) {
+        why = tr("a script slot is 0 to 17");
+        return false;
+    }
+    ExtJson cur, entry;
+    std::memset(&cur, 0, sizeof cur);
+    std::memset(&entry, 0, sizeof entry);
+    size_t at = modelExtra_.size();
+    for (size_t i = 0; i < modelExtra_.size(); i++)
+        if (modelExtra_[i].key == "scripts") at = i;
+    if (at < modelExtra_.size() && extJsonParse(reinterpret_cast<const uint8_t *>(modelExtra_[at].text.data()), modelExtra_[at].text.size(), &cur) != 0) at = modelExtra_.size();
+    if (!entryJson.empty() && extJsonParse(reinterpret_cast<const uint8_t *>(entryJson.data()), entryJson.size(), &entry) != 0) {
+        why = tr("the script entry is not valid JSON");
+        return false;
+    }
+    ExtJsonBuf b;
+    std::memset(&b, 0, sizeof b);
+    extJsonBufPut(&b, "{");
+    bool any = false;
+    const std::string mine = std::to_string(slot);
+    for (int i = 0; at < modelExtra_.size() && i < cur.n; i++) {
+        if (mine == cur.keys[i]) continue;
+        extJsonPutKey(&b, 3, !any, cur.keys[i]);
+        extJsonPutValue(&b, &cur.v[i], 3);
+        any = true;
+    }
+    if (!entryJson.empty()) {
+        extJsonPutKey(&b, 3, !any, mine.c_str());
+        extJsonPutValue(&b, &entry, 3);
+        any = true;
+    }
+    extJsonPutClose(&b, 2, any ? 1 : 0, '}');
+    const std::string text = b.data != nullptr ? b.data : "{}";
+    extJsonBufFree(&b);
+    extJsonFree(&cur);
+    extJsonFree(&entry);
+    if (at < modelExtra_.size()) modelExtra_.erase(modelExtra_.begin() + static_cast<long>(at));
+    if (any) modelExtra_.push_back({"scripts", text});
     return true;
 }
 

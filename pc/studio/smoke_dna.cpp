@@ -150,8 +150,8 @@ bool runDnaTest(StageBrowser &b, const std::function<void()> &rescan, std::strin
 
     // 3. the browser lists the pair under Partners
     rescan();
-    if (contentAt(b.content, ContentType::Partner, mod, mod + ":river-dragon") == nullptr) return fail(err, "the browser does not list the DNA pair");
-    std::printf("dna: the browser lists the pair under Partners\n");
+    if (contentAt(b.content, ContentType::Partner, mod, mod + ":river-dragon") != nullptr) return fail(err, "the browser lists a DNA pair: the pairs are in the partner's document");
+    std::printf("dna: the browser lists no DNA pair (they are the \"Pair / DNA\" tab of the partner)\n");
 
     // 4. the five blast forms of a form of the mod
     const std::array<std::string, 5> blast = {sea, sea, ex, ex, sting};

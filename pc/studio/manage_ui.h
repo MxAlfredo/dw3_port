@@ -15,14 +15,20 @@ struct ManageUi {
     int kindChoice = 0;          // NewMod: 0 assets, 1 content
     bool openRequested = false;  // the dialog opens next frame
     std::string detail;          // a delete: the lines that say exactly what goes and where
+    bool blocked = false;        // W36a: a delete that cannot be done (an original): `detail` says why and the button is off
     std::string openStageNote;   // the open stage is affected: it is closed first
+    std::string previewFor;      // W38c: a rename or duplicate of content: the name `detail` is the preview of (it is made again when the name changes)
     bool resultRequested = false;
     ManageResult result;         // what the last action did (the second dialog)
     std::string resultTitle;
 };
 
-// Opens the dialog for `kind` on a mod (and a stage). `open` is the open stage, or null.
+// Opens the dialog for `kind` on a mod (and a stage; for DeleteDigimon / DeletePartner `stage` is the folder name of the Digimon or partner). `open` is the open stage, or null.
 void manageBegin(ManageUi &u, ManageKind kind, const std::string &mod, const std::string &stage, const std::string &modsDir, const StageView *open);
+
+// W38c: opens the dialog for a delete, rename or duplicate of any other thing a mod added (`kind` DeleteContent, RenameContent or DuplicateContent): the preview of what moves to the trash, what is
+// cleaned or written, and the warnings; a rename or duplicate asks the new name and shows its preview again as it changes.
+void manageBeginContent(ManageUi &u, ManageKind kind, const ContentTarget &target);
 
 // Shows what an action did, or why it failed.
 void manageShowResult(ManageUi &u, const std::string &title, const ManageResult &r);

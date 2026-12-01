@@ -1920,6 +1920,37 @@ int modelExportBuild(const ModelExportIo *io, int fighterId, double us, ModelExp
     return 0;
 }
 
+int modelExportInfo(const ModelExportIo *io, int fighterId, ModelExportInfo *out, char *err, size_t errCap) {
+    Ex x;
+
+    memset(&x, 0, sizeof x);
+    memset(out, 0, sizeof *out);
+    if (setjmp(x.jb)) {
+        if (err != NULL && errCap) snprintf(err, errCap, "%s", x.err);
+        xfree(&x);
+        return -1;
+    }
+    {
+        Sp fighters = loadFile(&x, io, MODEL_EXPORT_FILE_FIGHTERS), md;
+        Fighter f;
+        Motions mo;
+        int i;
+
+        memset(&mo, 0, sizeof mo);
+        if (!findFighter(&x, fighters, fighterId, &f)) fail(&x, "no fighter %d", fighterId);
+        md = loadFile(&x, io, (int)(f.motions >> 16));
+        parseMotions(&x, md, rd32(&x, md, (size_t)(f.motions & 0xFFFF) * 4), &mo);
+        out->enemy = f.enemy;
+        out->cameras = f.cams;
+        out->distance = f.distance;
+        out->height = f.height;
+        for (i = 0; i < mo.n && i < 64; i++)
+            if (mo.slot[i].n > 0) out->slots |= (uint64_t)1 << i;
+    }
+    xfree(&x);
+    return 0;
+}
+
 /* ---------------------------------------------------------------- the job and the data folder */
 
 static char sDataDir[1024];

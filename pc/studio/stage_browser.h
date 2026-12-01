@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "content_delete.h"
 #include "content_index.h"
 #include "stage_view.h"
 
@@ -29,10 +30,11 @@ void setPlaceLookup(PlaceLookup lookup);
 bool isOriginalStageName(const char *name);
 
 // What the user asked for in the panel's buttons and context menus; the Studio runs it (dialogs, trash, rescan).
-enum class BrowserAct { None, NewMod, NewStage, ToggleEnabled, OpenFolder, RenameMod, DeleteMod, RenameStage, DuplicateStage, DeleteStage, ExportZip, InstallZip };
+enum class BrowserAct { None, NewMod, NewStage, ToggleEnabled, OpenFolder, RenameMod, DeleteMod, RenameStage, DuplicateStage, DeleteStage, ExportZip, InstallZip, DeleteDigimon, DeletePartner, OpenStage, DeleteContent, RenameContent, DuplicateContent };
 struct BrowserAction {
     BrowserAct act = BrowserAct::None;
-    std::string mod, stage;
+    ContentTarget target; // DeleteContent / RenameContent / DuplicateContent (W38c): what the row model handed over (content_actions.h)
+    std::string mod, stage; // DeleteDigimon / DeletePartner (W36a): `stage` is the folder name of the Digimon or partner inside `mod`
     bool enable = false; // ToggleEnabled: turn it on (true) or off (false)
 };
 
@@ -52,6 +54,9 @@ struct StageBrowser {
     std::string notice;                                // the result of the last "New..." in the browser, shown under the bar
     std::string newTableMod;                           // the mod whose "New table" list is open
     std::string pendingTableMod, pendingTable;         // a table picked in that list; made after the rows were drawn
+    bool recordNodes = false;                          // the proof: drawStageBrowser lists the kind nodes it drew in drawnNodes ("<source>|<name>")
+    std::vector<std::string> drawnNodes;
+    bool wantNewTable = false;                         // the "+" menu asked for the table list of newTableMod: the browser opens it
     std::vector<OriginalStage> originals; // filled by scanStages, ascending by name; empty when nothing is exported
     std::vector<std::vector<std::string>> stagesOfMod; // by index in modsReportAt; filled by scanStages
     std::vector<std::vector<std::string>> patchesOfMod; // by index in modsReportAt: the "sNNN" folders whose stage.json is a stage-patch-v1; filled by scanStages
@@ -74,10 +79,7 @@ std::string originalStageFolder(const std::string &name);
 // The folder of a new stage: <mod dir>/stages/<name>. Empty when no such mod is in the report.
 std::string stageFolder(const std::string &mod, const std::string &name);
 
-// The context menu of a mod's stage or patch (rename, duplicate, delete); `rightClicked` opens it, and so does openMenuOf naming "<mod>:<stage>".
-void drawStageContextMenu(StageBrowser &b, const std::string &mod, const std::string &stage, bool isPatch, bool rightClicked);
-// Draws the panel: the search and filters, the mods with their content, then the original game's. When the user clicks a stage it returns true and fills mod (kOriginalMod for an
-// original stage) and name.
-bool drawStageBrowser(StageBrowser &b, const char *modsDir, const StageView *open, std::string &mod, std::string &name);
+// Draws the panel: the search and filters, the mods with their content, then the original game's. Opening a stage (double-click, Enter, the menu's Open) sets b.action to OpenStage.
+void drawStageBrowser(StageBrowser &b, const char *modsDir, const StageView *open);
 
 #endif

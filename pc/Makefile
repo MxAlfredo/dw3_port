@@ -513,7 +513,7 @@ BOOT_ENGINE_OBJS := $(FILE_OBJS) $(TEXT_OBJS) $(SHIM_CORE_OBJS) $(BUILD)/task.o 
 	$(BUILD)/pad.o $(BUILD)/port.o $(BUILD)/demo.o $(BUILD)/sound.o \
 	$(BUILD)/memcard.o $(BUILD)/random.o $(BUILD)/eu_settings.o $(BUILD)/all_files_pattern.o \
 	$(BUILD)/get_digimon.o $(BUILD)/matrices.o $(BOOT_FIELD_ENGINE_OBJS)
-BOOT_SHIM_OBJS := $(BUILD)/lab_sheet.o $(BUILD)/lab_chart.o $(BUILD)/lab_chart_game.o $(BUILD)/script_mirror.o $(BUILD)/test_profile.o $(BUILD)/gym_labels.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/game_tables.o $(BUILD)/tech_ext.o $(BUILD)/digimon_ext.o $(BUILD)/dna_ext.o $(BUILD)/partner_ext.o $(BUILD)/partner_art.o $(BUILD)/partner_art_vram.o $(BUILD)/emote_mods.o $(BUILD)/emote_vram.o $(BUILD)/model_bake.o $(BUILD)/model_view.o $(BUILD)/model_export.o $(BUILD)/video_export.o $(BUILD)/stage_export.o $(BUILD)/stage_mod.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/core/stage_vocab.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_new.o $(BUILD)/stage_art.o $(BUILD)/field_ext.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o $(BUILD)/core/stage.o $(BUILD)/raw_export.o $(BUILD)/partner_export.o $(BUILD)/menu_export.o $(BUILD)/stage_obj_export.o $(BUILD)/card_export.o $(BUILD)/sprite_export.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_pack.o $(BUILD)/partner_bundle.o $(BUILD)/partner_train.o $(BUILD)/audio_export.o $(BUILD)/wav_write.o $(BUILD)/wav_read.o $(BUILD)/vag_encode.o $(BUILD)/audio_mod.o $(BUILD)/midi_write.o $(BUILD)/jpeg_write.o $(BUILD)/avi_write.o $(BUILD)/jpeg_read.o $(BUILD)/avi_read.o $(BUILD)/video_mod.o $(BUILD)/save_view.o $(BUILD)/save_file.o $(BUILD)/talk_box_wide.o $(BUILD)/text_fit.o $(BUILD)/host_cd.o $(BUILD)/file_cache_pc.o $(BUILD)/text_data.o $(BUILD)/exp_job.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/mod_tools.o $(BUILD)/port_log.o $(BUILD)/fault_report.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/core/zip.o $(BUILD)/core/image_read.o $(BUILD)/port_config.o $(BUILD)/table_mods.o $(BUILD)/host_gte.o $(BUILD)/host_gs.o $(BUILD)/host_snd.o $(BUILD)/snd_spu.o $(BUILD)/app_lifecycle.o $(BUILD)/app_lifecycle_sdl.o $(BUILD)/touch_pad.o $(BUILD)/touch_router.o $(BUILD)/touch_menu.o $(BUILD)/touch_tap.o $(BUILD)/touch_sdl.o \
+BOOT_SHIM_OBJS := $(BUILD)/lab_sheet.o $(BUILD)/lab_chart.o $(BUILD)/lab_chart_game.o $(BUILD)/script_mirror.o $(BUILD)/script_decode.o $(BUILD)/script_json.o $(BUILD)/sprite_fx.o $(BUILD)/sprite_fx_mod.o $(BUILD)/sprite_fx_hook.o $(BUILD)/effect_model_mod.o $(BUILD)/effect_model_hook.o $(BUILD)/sprite_fx_game.o $(BUILD)/battle_tables.o $(BUILD)/battle_stage.o $(BUILD)/tech_play.o $(BUILD)/test_profile.o $(BUILD)/gym_labels.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/card_ext.o $(BUILD)/game_tables.o $(BUILD)/tech_ext.o $(BUILD)/digimon_ext.o $(BUILD)/dna_ext.o $(BUILD)/partner_ext.o $(BUILD)/partner_art.o $(BUILD)/partner_art_vram.o $(BUILD)/emote_mods.o $(BUILD)/emote_vram.o $(BUILD)/model_bake.o $(BUILD)/model_view.o $(BUILD)/model_export.o $(BUILD)/video_export.o $(BUILD)/stage_export.o $(BUILD)/stage_mod.o $(BUILD)/stage_data.o $(BUILD)/core/stage_codes.o $(BUILD)/core/stage_vocab.o $(BUILD)/stage_mods.o $(BUILD)/mod_stages.o $(BUILD)/stage_new.o $(BUILD)/stage_art.o $(BUILD)/field_ext.o $(BUILD)/core/map_layers.o $(BUILD)/core/map_pack.o $(BUILD)/core/stage.o $(BUILD)/raw_export.o $(BUILD)/partner_export.o $(BUILD)/menu_export.o $(BUILD)/stage_obj_export.o $(BUILD)/card_export.o $(BUILD)/sprite_export.o $(BUILD)/menu_pack.o $(BUILD)/stage_obj_pack.o $(BUILD)/partner_bundle.o $(BUILD)/partner_train.o $(BUILD)/audio_export.o $(BUILD)/wav_write.o $(BUILD)/wav_read.o $(BUILD)/vag_encode.o $(BUILD)/audio_mod.o $(BUILD)/midi_write.o $(BUILD)/jpeg_write.o $(BUILD)/avi_write.o $(BUILD)/jpeg_read.o $(BUILD)/avi_read.o $(BUILD)/video_mod.o $(BUILD)/save_view.o $(BUILD)/save_file.o $(BUILD)/talk_box_wide.o $(BUILD)/text_fit.o $(BUILD)/host_cd.o $(BUILD)/file_cache_pc.o $(BUILD)/text_data.o $(BUILD)/exp_job.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/mods.o $(BUILD)/mod_tools.o $(BUILD)/port_log.o $(BUILD)/fault_report.o $(BUILD)/port_fs.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/core/zip.o $(BUILD)/core/image_read.o $(BUILD)/port_config.o $(BUILD)/table_mods.o $(BUILD)/host_gte.o $(BUILD)/host_gs.o $(BUILD)/host_snd.o $(BUILD)/snd_spu.o $(BUILD)/app_lifecycle.o $(BUILD)/app_lifecycle_sdl.o $(BUILD)/touch_pad.o $(BUILD)/touch_router.o $(BUILD)/touch_menu.o $(BUILD)/touch_tap.o $(BUILD)/touch_sdl.o $(BUILD)/first_run.o \
 	$(BUILD)/snd_sep.o $(BUILD)/snd_vol.o $(BUILD)/host_xa.o $(BUILD)/host_press.o $(BUILD)/host_mdec.o \
 	$(BUILD)/host_st.o $(BUILD)/host_overlay.o $(BUILD)/host_battle.o $(BUILD)/preview_args.o $(BUILD)/battle_preview.o $(BUILD)/dna_fit.o $(BUILD)/model_size.o $(BUILD)/preview_quit.o $(BUILD)/host_memcard.o $(BUILD)/card_image.o $(BUILD)/input_cfg.o $(BUILD)/port_paths_sdl.o $(BUILD)/controls_screen.o $(BUILD)/options_video.o $(BUILD)/options_language.o $(BUILD)/options_audio.o $(BUILD)/options_system.o $(BUILD)/exp_types.o $(BUILD)/options_mods.o $(BUILD)/auto_text.o $(BUILD)/battle_speed.o $(BUILD)/stage_banner.o $(BUILD)/fast_transitions.o $(BUILD)/state_scope.o \
 	$(BUILD)/input_device.o $(BUILD)/prompt_icons.o $(BUILD)/prompt_atlas_data.o $(BUILD)/text_icons.o $(BUILD)/menu_frame.o \
@@ -522,7 +522,7 @@ ifeq ($(TARGET),android)
 # no native file dialog on Android: shim/disc_picker.c opens the system's document picker (T7b, decisions in shim/disc_flow.c)
 BOOT_SHIM_OBJS := $(filter-out $(BUILD)/tinyfiledialogs.o,$(BOOT_SHIM_OBJS)) $(BUILD)/l10n_install.o $(BUILD)/android_perms.o $(BUILD)/disc_flow.o # the APK carries the es-419 overlay (shim/l10n_install.c)
 endif
-BOOT_DRAW_OBJS := $(BUILD)/gfx_engine.o $(BUILD)/battle_trace.o $(BUILD)/stage_timing.o $(BUILD)/host_shot.o $(BUILD)/host_video.o $(BUILD)/controls_draw.o $(BUILD)/text_icons_draw.o \
+BOOT_DRAW_OBJS := $(BUILD)/first_run_ui.o $(BUILD)/gfx_engine.o $(BUILD)/battle_trace.o $(BUILD)/stage_timing.o $(BUILD)/host_shot.o $(BUILD)/host_video.o $(BUILD)/controls_draw.o $(BUILD)/text_icons_draw.o \
 	$(BUILD)/sprite_drawer.o $(BUILD)/card_drawer.o \
 	$(BUILD)/country_select.o $(BUILD)/tim_loader.o $(BUILD)/host_pad.o $(BUILD)/boot.o \
 	$(TITLE_OBJS) $(PLAYER_OBJS) $(BUILD)/text_window.o $(BOOT_FIELD_OBJS) \
@@ -567,7 +567,7 @@ IMGUI := $(ROOT)/external/imgui
 STUDIO_CXXFLAGS = -std=c++17 -O2 -g -Wall -MMD -MP -I$(IMGUI) -I$(IMGUI)/backends $(SDL_CFLAGS) $(WIN_DEFS) # "=": SDL_CFLAGS is set further down
 IMGUI_SRCS := imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp backends/imgui_impl_sdl2.cpp backends/imgui_impl_opengl3.cpp
 IMGUI_OBJS := $(addprefix $(BUILD)/imgui/,$(notdir $(IMGUI_SRCS:.cpp=.o)))
-STUDIO_SRCS := studio lab_view dna_model dna_shots dna_ui smoke_dna art_image art_import material_library anim_model art_ui smoke_art_import emotes usage icon_font_data font_data kick_tree i18n strings_es tool_select tool_brush tool_place tool_exit places map_view stage_view layer_colors stage_browser inspector problems_panel screenshot ui_scale theme tools scene_tree panels menu_bar edit_history edit_commands smoke_edit stage_copy copy_dialog process_launch first_open smoke_export catalogue actor_kinds thumbs pickers smoke_pickers mod_texts behaviour behaviour_ui ui_widgets flags_panel smoke_behaviour mod_manage mod_zip manage_ui smoke_manage smoke_zip content_index character_section smoke_character content_browser smoke_browser table_model table_editor smoke_tables card_face records_model digimon_model record_editor smoke_records item_groups smoke_item_groups smoke_digimon partner_model partner_editor smoke_partners content_named stage_patch smoke_patch test_profile smoke_profile story story_parts story_extras story_guide smoke_story mechanics smoke_mechanics talk_text pieces pieces_found pieces_select pieces_select_ui pieces_ui smoke_pieces smoke_piece_capture smoke_floor_parts smoke_play_pieces smoke_piece_stretch texture_brush tool_texture smoke_texture smoke_materials smoke_defaults smoke_pieces_all game_texts audio_model media_ui smoke_media model_doc model_techs model_scene model_ui smoke_models session_copy file_dialog smoke_undo smoke_scene_tree connections connections_ui smoke_connections modes smoke_modes asset_grid smoke_assets smoke_asset_library smoke_patch_tools tech_script_names table_labels table_notes_es card_steps purposes original_copy new_digimon smoke_new_digimon previews smoke_previews help_menu smoke_menus
+STUDIO_SRCS := studio documents tech_doc tech_script tech_fit tech_fit_ui tech_player dna_player effect_models battle_stages smoke_battle_stages smoke_scripts smoke_technique_play smoke_script_edit smoke_effects tech_edit tech_edit_ui tech_timeline effects_ui effect_doc effect_model_doc effect_edit_ui lab_view dna_model dna_shots dna_ui smoke_dna art_image art_import material_library anim_model art_ui smoke_art_import emotes usage icon_font_data font_data kick_tree i18n strings_es tool_select tool_brush tool_place tool_exit places map_view stage_view layer_colors stage_browser inspector problems_panel screenshot ui_scale theme tools scene_tree panels menu_bar edit_history edit_commands smoke_edit stage_copy copy_dialog process_launch first_open smoke_export catalogue actor_kinds thumbs pickers smoke_pickers mod_texts behaviour behaviour_ui ui_widgets flags_panel smoke_behaviour mod_manage mod_zip manage_ui smoke_manage smoke_zip content_index character_section smoke_character content_browser smoke_browser table_model table_editor smoke_tables card_face records_model digimon_model record_editor smoke_records item_groups smoke_item_groups smoke_digimon partner_model partner_editor smoke_partners content_named stage_patch smoke_patch test_profile smoke_profile story story_parts story_extras story_guide smoke_story mechanics smoke_mechanics talk_text pieces pieces_found pieces_select pieces_select_ui pieces_ui smoke_pieces smoke_piece_capture smoke_floor_parts smoke_play_pieces smoke_piece_stretch texture_brush tool_texture smoke_texture smoke_materials smoke_defaults smoke_pieces_all game_texts audio_model media_ui smoke_media model_doc model_techs model_scene model_ui smoke_models session_copy file_dialog smoke_undo smoke_scene_tree connections connections_ui smoke_connections modes smoke_modes workspaces smoke_workspaces battle_browser asset_grid smoke_assets smoke_asset_library smoke_patch_tools tech_script_names table_labels table_notes_es card_steps purposes original_copy new_digimon content_delete content_copy content_actions smoke_new_digimon previews smoke_previews help_menu smoke_menus
 STUDIO_OBJS := $(addprefix $(BUILD)/studio/,$(addsuffix .o,$(STUDIO_SRCS))) $(IMGUI_OBJS)
 BOOT_DRAW_OBJS += $(STUDIO_OBJS)
 BOOT_DEFS_STUDIO := -DDW3_STUDIO
@@ -700,8 +700,8 @@ BOOT_RES := $(BUILD)/dw3_res.o
 $(BUILD)/dw3.ico: win/installer.png win/installer_art.py
 	python3 win/installer_art.py --icon $< $@
 
-$(BOOT_RES): win/dw3.rc $(BUILD)/dw3.ico
-	x86_64-w64-mingw32-windres -I$(BUILD) $< -o $@
+$(BOOT_RES): win/dw3.rc win/dw3.manifest $(BUILD)/dw3.ico
+	x86_64-w64-mingw32-windres -I$(BUILD) -Iwin $< -o $@
 else
 BOOT_RES :=
 endif
@@ -709,19 +709,25 @@ endif
 $(BUILD)/$(BOOT_NAME)$(EXE): ovl_sections.ld check_scopes.py $(BUILD)/ovl_stages.ld $(SCOPE_LD) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o $(BUILD)/main.o $(BOOT_ENGINE_OBJS) $(BOOT_SHIM_OBJS) $(BOOT_DRAW_OBJS) $(BOOT_RES) psycross
 	$(CC) $(BUILD)/main.o $(BOOT_ENGINE_OBJS) $(BOOT_SHIM_OBJS) $(BOOT_DRAW_OBJS) $(BOOT_RES) \
 		$(PSYCROSS_BUILD)/libpsycross.a $(PSYCROSS_LIBS) $(GL_LIB) $(STUDIO_LIBS) \
-		$(BOOT_LDFLAGS) $(LINK_FLAGS) -Wl,--wrap=PadChkVsync $(GTE_WRAPS) $(SCOPE_LDFLAGS) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o -o $@
+		$(BOOT_LDFLAGS) $(LINK_FLAGS) -Wl,--wrap=PadChkVsync $(GTE_WRAPS) $(SFX_WRAPS) $(SCOPE_LDFLAGS) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o -o $@
 	python3 check_scopes.py check $@ $(BUILD) ovl_sections.ld $(BUILD)/ovl_stages.ld
 
 # TARGET=android: the game's objects and the linker inputs, for pc/android's CMake (which links libmain.so).
 # The print-* targets only name things (no build), one item per line, so CMake can read them at configure time.
-.PHONY: android-objs print-android-objects print-android-ldflags print-android-psycross
+.PHONY: android-objs print-android-objects print-android-ldflags print-android-psycross check-android-wraps
 ANDROID_LINK_OBJS := $(BUILD)/main.o $(BOOT_ENGINE_OBJS) $(BOOT_SHIM_OBJS) $(BOOT_DRAW_OBJS) $(BUILD)/stage_scopes.o $(BUILD)/stage_setups.o
 android-objs: ovl_sections.ld check_scopes.py $(BUILD)/ovl_stages.ld $(SCOPE_LD) $(ANDROID_LINK_OBJS) psycross
 print-android-objects:
 	@for o in $(ANDROID_LINK_OBJS); do echo $(CURDIR)/$$o; done
 # the overlay scripts and the wraps of the boot rule above, as the linker takes them
 print-android-ldflags:
-	@for f in -Wl,--wrap=PadChkVsync $(GTE_WRAPS) -Wl,-T,$(CURDIR)/$(SCOPE_LD) -Wl,-T,$(CURDIR)/$(BUILD)/ovl_stages.ld; do echo $$f; done
+	@for f in -Wl,--wrap=PadChkVsync $(GTE_WRAPS) $(SFX_WRAPS) -Wl,-T,$(CURDIR)/$(SCOPE_LD) -Wl,-T,$(CURDIR)/$(BUILD)/ovl_stages.ld; do echo $$f; done
+# W37 L259 probe: the Android link takes a --wrap for every __wrap_FIGHTSTG_* function the shim defines (a wrap missing there links and then calls the game's own table)
+check-android-wraps:
+	@flags=$$($(MAKE) --no-print-directory print-android-ldflags); n=0; \
+	for fn in $$(grep -ho '^[^ /*].*__wrap_FIGHTSTG_[A-Za-z0-9_]*(' shim/*.c | grep -o 'FIGHTSTG_[A-Za-z0-9_]*'); do \
+		n=$$((n+1)); echo "$$flags" | grep -qxe "-Wl,--wrap=$$fn" || { echo "check-android-wraps: __wrap_$$fn is defined and missing from print-android-ldflags"; exit 1; }; \
+	done; [ $$n -ge 4 ] || { echo "check-android-wraps: found only $$n wrapped FIGHTSTG functions"; exit 1; }; echo "check-android-wraps: ok ($$n wraps)"
 print-android-psycross:
 	@echo $(PSYCROSS_BUILD)/libpsycross.a
 
@@ -749,6 +755,9 @@ $(BUILD)/host_gs.o: shim/host_gs.c $(CURDIR)/psx_compat.h
 # the game's calls are redirected at link time, whatever flags a unit has.
 GTE_WRAPS := -Wl,--wrap=ScaleMatrix -Wl,--wrap=MulMatrix -Wl,--wrap=MulMatrix2 \
 	-Wl,--wrap=RotMatrixZYX_gte
+
+# W37f: the 2D effects and the 3D effect models a mod brings (shim/sprite_fx_hook.c, effect_model_hook.c) are answered in front of the game's own functions that read their tables, which have no room to add to.
+SFX_WRAPS := -Wl,--wrap=FIGHTSTG_findEffectSheet -Wl,--wrap=FIGHTSTG_startSpriteEffect -Wl,--wrap=FIGHTSTG_getEffectModelFile -Wl,--wrap=FIGHTSTG_startEffectModel
 
 $(BUILD)/host_gte.o: shim/host_gte.c $(CURDIR)/psx_compat.h
 	@mkdir -p $(dir $@)
@@ -1297,7 +1306,7 @@ $(BUILD)/tech_ext.o: shim/tech_ext.c shim/tech_ext.h shim/content.h shim/ext_sta
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
 # Digimon slice 1 (ADR-009): changes to existing Digimon from content mods (shim/digimon_ext.c).
-$(BUILD)/digimon_ext.o: shim/digimon_ext.c shim/digimon_ext.h shim/script_mirror.h shim/model_bake.h shim/content.h shim/tech_ext.h shim/item_ext.h shim/mods.h shim/text_data.h shim/port_log.h $(ROOT)/include/engine/tech_access.h
+$(BUILD)/digimon_ext.o: shim/digimon_ext.c shim/digimon_ext.h shim/script_json.h shim/script_mirror.h shim/model_bake.h shim/content.h shim/tech_ext.h shim/item_ext.h shim/mods.h shim/text_data.h shim/port_log.h $(ROOT)/include/engine/tech_access.h
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -c $< -o $@
 
@@ -1693,6 +1702,26 @@ $(BUILD)/touchtest.o: touchtest.c shim/touch_pad.h shim/touch_router.h shim/touc
 $(BUILD)/touchtest: $(BUILD)/touchtest.o $(BUILD)/touch_pad.o $(BUILD)/touch_router.o $(BUILD)/touch_menu.o $(BUILD)/touch_tap.o
 	$(CC) $^ -lm -o $@
 
+# The first-run screen (shim/first_run.h): the model is pure and tested by firstruntest; first_run_ui.c is a drawing unit (PsyCross' overlay shapes).
+$(BUILD)/first_run.o: shim/first_run.c shim/first_run.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/first_run_ui.o: shim/first_run_ui.c shim/first_run_ui.h shim/first_run.h shim/exp_core.h shim/exp_types.h $(PSYCROSS_ROOT)/include/PsyX/PsyX_overlay.h $(CURDIR)/psx_compat.h
+	@mkdir -p $(dir $@)
+	$(CC) $(DRAW_CFLAGS) $(GAME_DEFS) $(DRAW_INC) -I$(PSYCROSS_ROOT)/include -I. -Ishim -c $< -o $@
+
+.PHONY: firstruntest
+firstruntest: $(BUILD)/firstruntest
+	$(BUILD)/firstruntest
+
+$(BUILD)/firstruntest.o: firstruntest.c shim/first_run.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I. -MMD -MP -g $(WIN_DEFS) -c $< -o $@
+
+$(BUILD)/firstruntest: $(BUILD)/firstruntest.o $(BUILD)/first_run.o
+	$(CC) $^ -o $@
+
 # T7b: the Android disc start's pure decisions (start order, .cue detection, retry loop, messages).
 .PHONY: discflowtest
 discflowtest: $(BUILD)/discflowtest
@@ -1834,7 +1863,7 @@ $(BUILD)/digimontest.o: digimontest.c shim/digimon_ext.h shim/content.h shim/ite
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/digimontest: $(BUILD)/digimontest.o $(BUILD)/digimon_ext.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/core/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/digimontest: $(BUILD)/digimontest.o $(BUILD)/digimon_ext.o $(BUILD)/script_json.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/core/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@ -lm
 
 # Host test of DNA (dna.json): records, the symmetric lookup, replacing a pair, refusals, the battle state.
@@ -1846,7 +1875,7 @@ $(BUILD)/dnatest.o: dnatest.c shim/dna_ext.h shim/digimon_ext.h shim/content.h s
 	@mkdir -p $(dir $@)
 	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
 
-$(BUILD)/dnatest: $(BUILD)/dnatest.o $(BUILD)/model_size.o $(BUILD)/dna_ext.o $(BUILD)/digimon_ext.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/core/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+$(BUILD)/dnatest: $(BUILD)/dnatest.o $(BUILD)/model_size.o $(BUILD)/dna_ext.o $(BUILD)/digimon_ext.o $(BUILD)/script_json.o $(BUILD)/script_mirror.o $(BUILD)/model_bake.o $(BUILD)/core/png_read.o $(BUILD)/table_mods.o $(BUILD)/ext_state.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/item_ext.o $(BUILD)/tech_ext.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
 	$(CC) $^ -o $@ -lm
 
 # Model baker (model-import I5, ADR-011): the neutral source (glTF + PNG + model.json) to the game's battle model at load. It is
@@ -1872,6 +1901,72 @@ scriptmirrortest: $(BUILD)/scriptmirrortest
 $(BUILD)/scriptmirrortest: scriptmirrortest.c $(BUILD)/script_mirror.o
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. $^ -o $@
+
+# W37a: a battle script as a list of commands on the game's clock (shim/script_decode.c), with hand-made scripts. The disc's own scripts are checked
+# by the Studio's proof (--studio-test-scripts).
+$(BUILD)/script_decode.o: shim/script_decode.c shim/script_decode.h shim/script_mirror.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g -I. -Ishim -c $< -o $@
+
+.PHONY: scriptdecodetest
+scriptdecodetest: $(BUILD)/scriptdecodetest
+	$(BUILD)/scriptdecodetest
+
+$(BUILD)/scriptdecodetest: scriptdecodetest.c $(BUILD)/script_decode.o $(BUILD)/script_mirror.o
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. $^ -o $@
+
+# W37e: a battle script as rows with named fields and as a JSON file (shim/script_json.c), with hand-made scripts. The disc's own scripts are round-tripped by the
+# Studio's proof (--studio-test-script-edit).
+$(BUILD)/script_json.o: shim/script_json.c shim/script_json.h shim/script_mirror.h core/json.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g -I. -Ishim -c $< -o $@
+
+.PHONY: scriptjsontest
+scriptjsontest: $(BUILD)/scriptjsontest
+	$(BUILD)/scriptjsontest
+
+$(BUILD)/scriptjsontest: scriptjsontest.c $(BUILD)/script_json.o $(BUILD)/script_mirror.o $(BUILD)/core/json.o
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. $^ -o $@
+
+# W37b: the 2D battle effects as pictures (shim/sprite_fx.c), with a hand-made sheet, animations and TIMs. The disc's own effects are checked by the Studio's
+# proof (--studio-test-scripts).
+$(BUILD)/sprite_fx.o: shim/sprite_fx.c shim/sprite_fx.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g -I. -Ishim -c $< -o $@
+
+.PHONY: spritefxtest
+spritefxtest: $(BUILD)/spritefxtest
+	$(BUILD)/spritefxtest
+
+$(BUILD)/spritefxtest: spritefxtest.c $(BUILD)/sprite_fx.o
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. $^ -lm -o $@
+
+# Host test of the 2D effects a mod brings (W37f): the file, the build into the game's layouts (drawn back with sprite_fx.c), the registry, the names a script says.
+.PHONY: spritefxmodtest
+spritefxmodtest: $(BUILD)/spritefxmodtest
+	DW3_TEST_TMP=$(or $(DW3_TEST_TMP),/tmp) $(BUILD)/spritefxmodtest $(ROOT)/src/battle/battle_mode/sprite_effect.c
+
+$(BUILD)/spritefxmodtest.o: spritefxmodtest.c shim/sprite_fx_hook.h shim/sprite_fx_mod.h shim/sprite_fx.h shim/script_json.h
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
+
+$(BUILD)/spritefxmodtest: $(BUILD)/spritefxmodtest.o $(BUILD)/sprite_fx_hook.o $(BUILD)/sprite_fx.o $(BUILD)/sprite_fx_mod.o $(BUILD)/script_json.o $(BUILD)/script_mirror.o $(BUILD)/core/json.o $(BUILD)/core/png_read.o $(BUILD)/core/png_write.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+	$(CC) $^ -o $@ -lm
+
+# Host test of the 3D effect models a mod brings (W37f): a model source folder baked when the mods load, ids that stay, the names a script says.
+.PHONY: effectmodelmodtest
+effectmodelmodtest: $(BUILD)/effectmodelmodtest
+	DW3_TEST_TMP=$(or $(DW3_TEST_TMP),/tmp) $(BUILD)/effectmodelmodtest test_fixtures/studio_models/model-fixture/digimon/boxbot/model $(ROOT)/src/battle/battle_mode/effect_model.c
+
+$(BUILD)/effectmodelmodtest.o: effectmodelmodtest.c shim/effect_model_hook.h shim/effect_model_mod.h shim/script_json.h
+	@mkdir -p $(dir $@)
+	$(CC) $(HOST_CFLAGS) $(GAME_DEFS) $(GAME_INC) -I. -c $< -o $@
+
+$(BUILD)/effectmodelmodtest: $(BUILD)/effectmodelmodtest.o $(BUILD)/effect_model_hook.o $(BUILD)/effect_model_mod.o $(BUILD)/model_bake.o $(BUILD)/content.o $(BUILD)/script_json.o $(BUILD)/script_mirror.o $(BUILD)/core/json.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o $(BUILD)/port_fs.o
+	$(CC) $^ -o $@ -lm
 
 # Host test of the model baker: the committed demo robot against the blob tools/model_import.py makes, the parity cases that the
 # tool's test file writes (every conversion branch, if python3 is there), the cache, the registry, bad input and a byte-flip fuzz.
@@ -2873,3 +2968,30 @@ $(BUILD)/labpictest.o: labpictest.c shim/lab_sheet.h shim/partner_art.h core/png
 
 $(BUILD)/labpictest: $(BUILD)/labpictest.o $(BUILD)/lab_sheet.o $(BUILD)/partner_art.o $(BUILD)/image_data.o $(BUILD)/sprite_data.o $(BUILD)/content.o $(BUILD)/core/json.o $(BUILD)/core/png_write.o $(BUILD)/core/png_read.o $(BUILD)/mods.o $(BUILD)/port_log.o $(BUILD)/port_fs.o $(BUILD)/text_data.o $(BUILD)/exp_core.o $(BUILD)/port_paths.o $(BUILD)/text_codec.o $(BUILD)/text_reflow.o
 	$(CC) $^ -o $@
+
+# W37c: a decoded battle script played on one clock (shim/tech_play.c), with hand-made scripts. The disc's own scripts are checked by the Studio's proof
+# (--studio-test-technique-play).
+$(BUILD)/tech_play.o: shim/tech_play.c shim/tech_play.h shim/script_decode.h shim/model_view.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g -I. -Ishim -c $< -o $@
+
+# W37g: the battle stage table (shim/battle_stage.c) on a synthetic table; the disc's own table is read by the Studio's proof (--studio-test-battle-stages).
+$(BUILD)/battle_stage.o: shim/battle_stage.c shim/battle_stage.h
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -MMD -MP -g -I. -Ishim -c $< -o $@
+
+.PHONY: battlestagetest
+battlestagetest: $(BUILD)/battlestagetest
+	$(BUILD)/battlestagetest
+
+$(BUILD)/battlestagetest: battlestagetest.c $(BUILD)/battle_stage.o
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. -Ishim $^ -lm -o $@
+
+.PHONY: techplaytest
+techplaytest: $(BUILD)/techplaytest
+	$(BUILD)/techplaytest
+
+$(BUILD)/techplaytest: techplaytest.c $(BUILD)/tech_play.o $(BUILD)/script_decode.o $(BUILD)/script_mirror.o
+	@mkdir -p $(dir $@)
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -g -I. -Ishim $^ -lm -o $@

@@ -113,6 +113,14 @@ void digimonExtSetFileResolver(int (*resolve)(const char *name));
    slots replaced by the fighters' scripts, converted to the form's side when the fighter is of the other (script_mirror.h). NULL: no check. */
 void digimonExtSetDiscReader(unsigned char *(*read)(int file, size_t *len));
 
+/* The bytes of disc file number `file` (malloc'd, the caller frees), NULL when there is no disc reader or the file cannot be read. */
+unsigned char *digimonExtDiscFile(int file, size_t *len);
+
+/* The bytes of script `slot` (0..17) of the effects archive of original fighter `fighter` (up to and including its closing command; malloc'd, the caller
+   frees), or NULL with *len 0 when the slot is empty, the fighter is not an original one, the disc cannot be read (digimonExtSetDiscReader) or the bytes
+   are no script: `why` (when not NULL) then says what ("no such fighter" for an id without a row), and is empty for an empty slot. */
+unsigned char *digimonExtEffectsScript(int fighter, int slot, size_t *len, char *why, size_t whyCap);
+
 /* The battle table and the fighters file with the new enemies added: malloc'd, whole sectors long (longer than the disc's
    file when the rows no longer fit), the original bytes untouched; NULL when there is nothing to add. The host serves them
    in place of the disc files (pfsSetGenerated); the post-read hook then patches the former as before. */
@@ -147,6 +155,10 @@ int digimonExtScriptModel(int fighter, int slot, int model);
    the scene of an original pair: its script 12, and checks the motions that scene plays on the Digimon of a record. */
 unsigned digimonExtEffectsRef(int fighter);
 int digimonExtFighterHeight(int fighter);
+/* The file references (file number << 16 | entry) of original fighter `fighter`'s model, motions and effects archives; 0, or -1 when the fighter is not there. */
+int digimonExtFighterFiles(int fighter, unsigned refs[3]);
+/* The FighterInfo distance of original fighter `fighter` (script_mirror.h ScriptPlace), -1 when unknown. */
+int digimonExtFighterDistance(int fighter);
 int digimonExtHasMotion(int id, int slot);
 
 /* The original fighter whose effects archive animates Digimon `id` (the script the DNA animation plays is that fighter's): `id` itself for an original, a

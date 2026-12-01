@@ -759,10 +759,19 @@ static int mkdirs(const char *path)
     return portMkdirs(path) ? 0 : -1;
 }
 
+static ExpTickFn sTick;
+
+void expSetTick(ExpTickFn fn) { sTick = fn; }
+
+void expTick(const char *tag) {
+    if (sTick != NULL) sTick(tag);
+}
+
 static int writeAtomic(const char *path, const void *data, size_t len)
 {
     char tmp[1100];
     FILE *f;
+    expTick(NULL); /* every file the data exporters write goes through here: the first-run screen redraws on it (no tag: the exporter counted it) */
     snprintf(tmp, sizeof tmp, "%s.tmp", path);
     f = fopen(tmp, "wb");
     if (!f) return -1;

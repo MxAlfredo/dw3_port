@@ -72,7 +72,7 @@ bool runAssetsTest(std::unique_ptr<StageView> &pv, std::string &err) {
     toolsSetStage(false, false);
 
     // ---- the categories each mode shows ----
-    const char *const expected[] = {"Materials,Game textures", "Pieces,Elements", "Characters", "", ""}; // Terrain (W16d: materials and the originals' textures, never pieces), Objects, Characters & events, Story, Test
+    const char *const expected[] = {"Materials,Game textures", "Pieces,Elements", "Characters", ""}; // Terrain (W16d: materials and the originals' textures, never pieces), Objects, Characters & events, Story
     for (int m = 0; m < static_cast<int>(Mode::Count); m++) {
         const std::string got = catNames(assetCategoriesFor(static_cast<Mode>(m)));
         if (got != expected[m]) return fail(err, std::string("mode ") + modeName(static_cast<Mode>(m)) + " shows \"" + got + "\", expected \"" + expected[m] + "\"");
@@ -81,9 +81,9 @@ bool runAssetsTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (assetsDockShown(static_cast<Mode>(m)) != !got.empty()) return fail(err, std::string("the Assets dock is ") + (assetsDockShown(static_cast<Mode>(m)) ? "shown" : "hidden") + " in " + modeName(static_cast<Mode>(m)) + " but the mode shows [" + got + "]");
         if (assetsOffersNewPiece(static_cast<Mode>(m)) != (got.find("Pieces") != std::string::npos)) return fail(err, std::string("New piece... is offered in a mode without Pieces: ") + modeName(static_cast<Mode>(m)));
     }
-    if (assetsDockShown(Mode::Story) || assetsDockShown(Mode::Test) || !assetsDockShown(Mode::Terrain) || !assetsDockShown(Mode::Objects) || !assetsDockShown(Mode::Events))
-        return fail(err, "the Assets dock must be hidden in Story and Test and shown in Terrain, Objects and Characters & events");
-    std::printf("studio: assets: the dock is shown in Terrain, Objects and Characters & events only (hidden in Story, Test)\n");
+    if (assetsDockShown(Mode::Story) || !assetsDockShown(Mode::Terrain) || !assetsDockShown(Mode::Objects) || !assetsDockShown(Mode::Events))
+        return fail(err, "the Assets dock must be hidden in Story and shown in Terrain, Objects and Characters & events");
+    std::printf("studio: assets: the dock is shown in Terrain, Objects and Characters & events only (hidden in Story)\n");
 
     // ---- the grids and the search ----
     AssetFilter pf;

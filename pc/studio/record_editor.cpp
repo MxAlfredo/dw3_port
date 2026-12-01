@@ -1,5 +1,7 @@
 // The item and technique forms' windows; see record_editor.h.
 #include "record_editor.h"
+#include "tech_doc.h"
+#include "tech_fit_ui.h"
 #include "card_steps.h"
 
 #include <algorithm>
@@ -8,8 +10,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <sstream>
 
+#include "content_delete.h"
+#include "documents.h"
+#include "inspector.h"
 #include "file_dialog.h"
 #include "card_face.h"
 #include "i18n.h"
@@ -34,25 +40,17 @@ struct CellBuf {
     bool active = false;
 };
 
+// One open document: a record of an item, technique, card or Digimon. Every function below that says S-> works on the document being drawn (S is set while it is).
 struct State {
+    std::string id;     // the document's id (documents.h)
     RecordDoc doc;
-    bool want = false, open = false, confirmClose = false;
+    bool want = true, open = false, forceClose = false; // want: opens `doc` in the next draw. forceClose (W36a): what it edits was deleted
     std::string wantSource, wantKey;
     ContentType wantType = ContentType::Item;
     std::string error, message;
     bool messageOk = true;
     std::map<int, CellBuf> cells;
     char baseSearch[96] = "";
-    // the New dialog
-    bool newWant = false, newOpen = false, newKeyEdited = false;
-    std::string newMod;
-    ContentType newType = ContentType::Item;
-    int newBase = 0;
-    char newSearch[96] = "";
-    char newKey[64] = "";
-    std::string newErr;
-    RecordNewPick pick;
-    bool pickReady = false;
     // the card face import
     std::string facePath, faceError, faceMessage;
     bool faceMessageOk = true;
@@ -67,7 +65,22 @@ struct State {
     std::string jumpSource;         // the mod whose table that is ("" = the game's), when it is not the form's own
 };
 
-State S;
+// The "New ..." dialog (a small wizard: it stays modal).
+struct NewState {
+    bool newWant = false, newOpen = false, newKeyEdited = false;
+    std::string newMod;
+    ContentType newType = ContentType::Item;
+    int newBase = 0;
+    char newSearch[96] = "";
+    char newKey[64] = "";
+    std::string newErr;
+    RecordNewPick pick;
+    bool pickReady = false;
+};
+
+NewState N;
+std::vector<std::unique_ptr<State>> gDocs; // the open documents, in the order they were opened
+State *S = nullptr;
 
 // The searchable list of the originals with their names; true when one was clicked (its number in `picked`).
 // W31a: a list row says the name first; the number shows only when two rows of the list would otherwise read the same (the search still finds numbers).
@@ -170,7 +183,7 @@ void drawNamedCell(RecordDoc &d, int f) {
         for (long v : fd.allowed) {
             if (ImGui::Selectable((valueText(d, f, v) + "##v" + std::to_string(v)).c_str(), !current.empty() && std::atol(current.c_str()) == v)) {
                 std::string why;
-                if (!d.setField(f, std::to_string(v), why)) S.error = why;
+                if (!d.setField(f, std::to_string(v), why)) S->error = why;
             }
         }
         ImGui::EndCombo();
@@ -182,7 +195,7 @@ void drawEditCell(RecordDoc &d, int f) {
         drawNamedCell(d, f);
         return;
     }
-    CellBuf &cb = S.cells[f];
+    CellBuf &cb = S->cells[f];
     if (!cb.active && cb.err.empty()) cb.text = d.editText(f);
     char buf[32];
     std::snprintf(buf, sizeof buf, "%s", cb.text.c_str());
@@ -251,7 +264,7 @@ void drawValues(RecordDoc &d) {
         if (d.editable() && d.hasChange(f)) {
             if (ImGui::Button((std::string(ICON_UNDO_2) + "###rv").c_str())) {
                 d.revertField(f);
-                S.cells.erase(f);
+                S->cells.erase(f);
             }
             if (ImGui::IsItemHovered()) uiTooltipText(tr("Revert: the mod stops changing this value."));
         }
@@ -337,13 +350,13 @@ void drawBasePicker(RecordDoc &d, const StageBrowser &b) {
         ImGui::PopTextWrapPos();
         int picked = 0;
         ImGui::PushItemWidth(ImGui::GetFontSize() * 26);
-        if (drawBaseList(b.content, d.type(), S.baseSearch, sizeof S.baseSearch, d.baseId(), picked, ImGui::GetTextLineHeightWithSpacing() * 14)) {
+        if (drawBaseList(b.content, d.type(), S->baseSearch, sizeof S->baseSearch, d.baseId(), picked, ImGui::GetTextLineHeightWithSpacing() * 14)) {
             std::string why;
             if (d.setBase(picked, why)) {
-                S.cells.clear();
+                S->cells.clear();
                 ImGui::CloseCurrentPopup();
             } else {
-                S.error = why;
+                S->error = why;
             }
         }
         ImGui::PopItemWidth();
@@ -428,27 +441,27 @@ void drawCardEffect(RecordDoc &d) {
 }
 
 void freeFace() {
-    cardFaceFreeTexture(S.srcTex);
-    cardFaceFreeTexture(S.redTex);
-    cardFaceFreeTexture(S.modTex);
-    S.modTexStamp.clear();
-    S.faceHave = false;
-    S.facePath.clear();
-    S.faceError.clear();
-    S.faceMessage.clear();
+    cardFaceFreeTexture(S->srcTex);
+    cardFaceFreeTexture(S->redTex);
+    cardFaceFreeTexture(S->modTex);
+    S->modTexStamp.clear();
+    S->faceHave = false;
+    S->facePath.clear();
+    S->faceError.clear();
+    S->faceMessage.clear();
 }
 
 void loadFaceFile(const std::string &path) {
-    S.facePath = path;
-    S.faceMessage.clear();
-    S.faceHave = false;
-    if (!cardFaceLoadFile(S.facePath, S.faceSrc, S.faceError)) return;
-    if (!cardFaceReduce(S.faceSrc, S.faceReduced, S.faceError)) return;
-    S.faceError.clear();
-    S.faceHave = true;
-    S.srcTex = cardFaceTexture(S.srcTex, S.faceSrc.rgba.data(), S.faceSrc.w, S.faceSrc.h);
-    const std::vector<uint8_t> rgba = cardFaceRgba(S.faceReduced);
-    S.redTex = cardFaceTexture(S.redTex, rgba.data(), kCardFaceSize, kCardFaceSize);
+    S->facePath = path;
+    S->faceMessage.clear();
+    S->faceHave = false;
+    if (!cardFaceLoadFile(S->facePath, S->faceSrc, S->faceError)) return;
+    if (!cardFaceReduce(S->faceSrc, S->faceReduced, S->faceError)) return;
+    S->faceError.clear();
+    S->faceHave = true;
+    S->srcTex = cardFaceTexture(S->srcTex, S->faceSrc.rgba.data(), S->faceSrc.w, S->faceSrc.h);
+    const std::vector<uint8_t> rgba = cardFaceRgba(S->faceReduced);
+    S->redTex = cardFaceTexture(S->redTex, rgba.data(), kCardFaceSize, kCardFaceSize);
 }
 
 void pickFace() {
@@ -479,36 +492,36 @@ void drawFace(RecordDoc &d) {
     const float box = ImGui::GetFontSize() * 9;
     // the base's picture (a file of the exported data) and the mod's own, when it has one (reloaded when the file changes)
     const Thumb *orig = thumbGet(d.originalFacePath());
-    const std::string stamp = d.hasFace() ? d.facePath() + "|" + std::to_string(S.faceRev) : "";
-    if (stamp != S.modTexStamp) {
-        S.modTexStamp = stamp;
+    const std::string stamp = d.hasFace() ? d.facePath() + "|" + std::to_string(S->faceRev) : "";
+    if (stamp != S->modTexStamp) {
+        S->modTexStamp = stamp;
         FaceSource fs;
         std::string why;
-        if (!stamp.empty() && cardFaceLoadFile(d.facePath(), fs, why)) S.modTex = cardFaceTexture(S.modTex, fs.rgba.data(), fs.w, fs.h);
-        else cardFaceFreeTexture(S.modTex);
+        if (!stamp.empty() && cardFaceLoadFile(d.facePath(), fs, why)) S->modTex = cardFaceTexture(S->modTex, fs.rgba.data(), fs.w, fs.h);
+        else cardFaceFreeTexture(S->modTex);
     }
     drawFacePic(d.editable() ? tr("Original (the base's)") : tr("Original"), orig != nullptr ? orig->tex : 0, 32, 32, box);
     if (d.editable()) {
         ImGui::SameLine();
-        drawFacePic(d.hasFace() ? tr("This card's face (in the mod)") : tr("This card's face: the base's"), S.modTex, 32, 32, box);
+        drawFacePic(d.hasFace() ? tr("This card's face (in the mod)") : tr("This card's face: the base's"), S->modTex, 32, 32, box);
         ImGui::SameLine();
-        drawFacePic(tr("Picture to import"), S.srcTex, std::max(S.faceSrc.w, 1), std::max(S.faceSrc.h, 1), box);
+        drawFacePic(tr("Picture to import"), S->srcTex, std::max(S->faceSrc.w, 1), std::max(S->faceSrc.h, 1), box);
         ImGui::SameLine();
-        drawFacePic(tr("Reduced: what the game will use"), S.redTex, 32, 32, box);
+        drawFacePic(tr("Reduced: what the game will use"), S->redTex, 32, 32, box);
     }
     if (!d.editable()) return;
     if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Choose a picture...") + "###facepick").c_str())) pickFace();
     if (ImGui::IsItemHovered()) uiTooltipText(tr("Any PNG. The Studio cuts it to a centred square, shrinks it to 32x32 and keeps at most 256 colours of the 15-bit palette the game has."));
-    if (S.faceHave) {
+    if (S->faceHave) {
         ImGui::SameLine();
         if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Use this face") + "###faceuse").c_str())) {
             std::string why;
-            S.faceMessageOk = d.saveFace(S.faceReduced, why);
-            S.faceRev++;
-            S.faceMessage = S.faceMessageOk ? (d.faceAccepted() ? tr("Saved face.png; the game's loader read this picture.") : tr("Saved face.png, but the loader did not take it (see below).")) : why;
+            S->faceMessageOk = d.saveFace(S->faceReduced, why);
+            S->faceRev++;
+            S->faceMessage = S->faceMessageOk ? (d.faceAccepted() ? tr("Saved face.png; the game's loader read this picture.") : tr("Saved face.png, but the loader did not take it (see below).")) : why;
         }
         if (ImGui::IsItemHovered()) uiTooltipText(tr("Writes the reduced picture as cards/<key>/face.png and runs the game's loader on it."));
-        const CardFace &f = S.faceReduced;
+        const CardFace &f = S->faceReduced;
         std::string line = trf("%dx%d", f.srcW, f.srcH);
         if (f.cropped) line += ", " + std::string(tr("cut to a square"));
         if (f.resized) line += ", " + std::string(tr("resized to 32x32"));
@@ -517,8 +530,8 @@ void drawFace(RecordDoc &d) {
         if (f.transparent) line += ", " + std::string(tr("with transparency"));
         ImGui::TextColored(themeTextMuted(), "%s", line.c_str());
     }
-    if (!S.faceError.empty()) ImGui::TextColored(themeError(), "%s", S.faceError.c_str());
-    if (!S.faceMessage.empty()) ImGui::TextColored(S.faceMessageOk && d.faceAccepted() ? themeOk() : themeWarn(), "%s", S.faceMessage.c_str());
+    if (!S->faceError.empty()) ImGui::TextColored(themeError(), "%s", S->faceError.c_str());
+    if (!S->faceMessage.empty()) ImGui::TextColored(S->faceMessageOk && d.faceAccepted() ? themeOk() : themeWarn(), "%s", S->faceMessage.c_str());
     else if (d.hasFace() && d.checked()) ImGui::TextColored(d.faceAccepted() ? themeOk() : themeWarn(), "%s", d.faceAccepted() ? tr("The game's loader read this card's face.png.") : tr("The loader did not take this card's face.png."));
 }
 
@@ -533,8 +546,8 @@ void drawCardTables(RecordDoc &d) {
         ImGui::SameLine();
         ImGui::BeginDisabled(d.changed());
         if (ImGui::Button((std::string(ICON_GRID_2X2 "  ") + tr("Edit in table") + "###intable").c_str())) {
-            S.jumpTable = refs[i].table;
-            S.jumpRow = refs[i].row;
+            S->jumpTable = refs[i].table;
+            S->jumpRow = refs[i].row;
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered()) uiTooltipText(d.changed() ? tr("Save this card first.") : tr("Opens the table at this row."));
@@ -542,7 +555,7 @@ void drawCardTables(RecordDoc &d) {
     }
     for (const char *t : {"card_shop_stock", "card_pack_slots"}) {
         ImGui::PushID(t);
-        if (ImGui::SmallButton((std::string(ICON_GRID_2X2 "  ") + trf("Open %s", t) + "###opentable").c_str())) S.jumpTable = t;
+        if (ImGui::SmallButton((std::string(ICON_GRID_2X2 "  ") + trf("Open %s", t) + "###opentable").c_str())) S->jumpTable = t;
         ImGui::PopID();
         ImGui::SameLine();
     }
@@ -629,22 +642,64 @@ bool drawRefList(const ContentIndex &ix, bool tech, bool optional, char *search,
     return clicked;
 }
 
-void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
+// The technique slot picked in a table of slots is the Inspector's selection: what the slot plays, and the button that opens that technique. The snapshot is refreshed by the
+// table every frame it is drawn, so a slot changed in the table shows its new technique, and the selection goes when the table is not drawn any more (the document closed).
+struct SlotSelection {
+    const RecordDoc *doc = nullptr;
+    int ref = -1;
+    std::string slot, title, result;
+    int frame = -1000;
+} gSlotSel;
+int gSlotWant = -1; // the proof's click on a slot: the next table that has it makes it the selection
+
+void drawSlotInspector() {
+    ImGui::TextColored(themeTextMuted(), "%s", gSlotSel.slot.c_str());
+    ImGui::TextWrapped("%s", gSlotSel.title.c_str());
+    const bool openable = !gSlotSel.result.empty() && gSlotSel.result != "0" && gSlotSel.result.find(':') != std::string::npos;
+    ImGui::BeginDisabled(!openable);
+    if (ImGui::Button((std::string(ICON_ARROW_UP_RIGHT "  ") + tr("Open the technique") + "###slotopen").c_str())) recordEditorOpenTech(gSlotSel.result);
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("Opens this technique: its stats, script, player and who can play it."));
+}
+
+// `error` is where a refused pick says why (the document's own error line, or the caller's).
+void drawDigimonRefs(RecordDoc &d, const StageBrowser &b, std::string &error, const std::function<void(int ref)> &note) {
     if (d.refs() == 0) return;
     ImGui::TextColored(themeTextMuted(), "%s", d.partnerFacet() ? tr("The techniques a partner form learns, each with its level above (Skill slot N: level). Pick them by name.") : tr("The techniques an enemy uses and the item it may drop. The first technique cannot be empty.")); 
-    if (!ImGui::BeginTable("##refs", 4, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
+    if (!ImGui::BeginTable("##refs", note ? 5 : 4, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
     ImGui::TableSetupColumn(tr("Slot"), ImGuiTableColumnFlags_WidthStretch, 1.2f);
     ImGui::TableSetupColumn(d.editable() ? tr("Original (the base's)") : tr("Value"), ImGuiTableColumnFlags_WidthStretch, 1.4f);
     ImGui::TableSetupColumn(tr("Mod's value"), ImGuiTableColumnFlags_WidthStretch, 1.6f);
-    ImGui::TableSetupColumn("##revert", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() * 1.2f);
+    ImGui::TableSetupColumn("##revert", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight() * 2.6f);
+    if (note) ImGui::TableSetupColumn(tr("Plays here"), ImGuiTableColumnFlags_WidthStretch, 1.1f);
     ImGui::TableHeadersRow();
     for (int r = 0; r < d.refs(); r++) {
         const RecordDoc::Ref &ref = d.ref(r);
         ImGui::PushID(r);
         ImGui::TableNextRow();
+        const std::string effective = ref.tech ? d.refResult(r) : std::string();
+        const std::string playing = refTitle(b.content, ref.tech, effective.empty() ? ref.original : effective);
+        const bool picked = gSlotSel.doc == &d && gSlotSel.ref == r;
+        const bool asked = gSlotWant == r; // (the proof)
+        if (picked) { // the Inspector's snapshot follows the table
+            gSlotSel.slot = ref.plain;
+            gSlotSel.title = playing;
+            gSlotSel.result = effective;
+            gSlotSel.frame = ImGui::GetFrameCount();
+        }
         ImGui::TableSetColumnIndex(0);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(ref.plain.c_str());
+        if (ImGui::Selectable((ref.plain + "###slot").c_str(), picked, ImGuiSelectableFlags_AllowDoubleClick) || asked) {
+            gSlotWant = -1;
+            gSlotSel.doc = &d;
+            gSlotSel.ref = r;
+            gSlotSel.slot = ref.plain;
+            gSlotSel.title = playing;
+            gSlotSel.result = effective;
+            gSlotSel.frame = ImGui::GetFrameCount();
+            inspectorSetSelection(ref.plain, drawSlotInspector, []() { return ImGui::GetFrameCount() - gSlotSel.frame <= 2; });
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !effective.empty() && effective != "0" && effective.find(':') != std::string::npos) recordEditorOpenTech(effective);
+        }
         ImGui::TableSetColumnIndex(1);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(refTitle(b.content, ref.tech, ref.original).c_str());
@@ -661,8 +716,8 @@ void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
                 ImGui::PushItemWidth(ImGui::GetFontSize() * 26);
                 if (drawRefList(b.content, ref.tech, ref.optional, search, sizeof search, picked, &d)) {
                     std::string why;
-                    if (d.setRef(r, picked, why)) S.error.clear();
-                    else S.error = why;
+                    if (d.setRef(r, picked, why)) error.clear();
+                    else error = why;
                     ImGui::CloseCurrentPopup();
                 }
                 ImGui::PopItemWidth();
@@ -673,6 +728,11 @@ void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
         }
         ImGui::TableSetColumnIndex(3);
         if (d.editable() && !ref.value.empty() && ImGui::Button((std::string(ICON_UNDO_2) + "###rv").c_str())) d.revertRef(r);
+        if (note) {
+            ImGui::TableSetColumnIndex(4);
+            ImGui::AlignTextToFramePadding();
+            note(r);
+        }
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -680,12 +740,8 @@ void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
 
 } // namespace
 
-void recordEditorRefsTable(RecordDoc &d, const StageBrowser &b, std::string &error) {
-    const std::string before = S.error;
-    S.error.clear();
-    drawDigimonRefs(d, b);
-    if (!S.error.empty()) error = S.error;
-    S.error = before;
+void recordEditorRefsTable(RecordDoc &d, const StageBrowser &b, std::string &error, const std::function<void(int ref)> &note) {
+    drawDigimonRefs(d, b, error, note);
 }
 
 // The searchable list of original fighters (by name or number) behind a button that shows the current one; shared by the Digimon form's donors and the model
@@ -747,8 +803,8 @@ void drawDonors(RecordDoc &d, const StageBrowser &b) {
         std::string picked;
         if (recordFighterPicker("donor", b.content, d.partnerFacet() ? 1 : 0, d.donor(i), true, nullptr, ImGui::GetFontSize() * 18, picked)) {
             std::string why;
-            if (d.setDonor(i, picked, why)) S.error.clear();
-            else S.error = why;
+            if (d.setDonor(i, picked, why)) S->error.clear();
+            else S->error = why;
         }
         ImGui::PopID();
     }
@@ -794,12 +850,12 @@ void drawAppearances(RecordDoc &d) {
         ImGui::SameLine();
         ImGui::BeginDisabled(d.changed());
         if (ImGui::SmallButton((std::string(ICON_GRID_2X2 "  ") + tr("Open in table") + "###jump").c_str())) {
-            S.jumpSource = a.source;
-            S.jumpTable = "field_encounters";
-            S.jumpRow = a.encounter;
+            S->jumpSource = a.source;
+            S->jumpTable = "field_encounters";
+            S->jumpRow = a.encounter;
         }
         ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(d.changed() ? tr("Save this Digimon first.") : tr("Closes the form and opens the encounters table at this row."));
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(d.changed() ? tr("Save this Digimon first.") : tr("Opens the encounters table at this row, in its own tab."));
         ImGui::TextColored(themeTextMuted(), "    %s", (a.stages.empty() ? std::string(tr("no stage battle uses it")) : trf("stages: %s", a.stages.c_str())).c_str());
         ImGui::PopID();
     }
@@ -808,64 +864,64 @@ void drawAppearances(RecordDoc &d) {
 // ---- the New dialog ----
 
 void drawNewDialog(const StageBrowser &b) {
-    if (S.newWant) {
-        S.newWant = false;
-        S.newOpen = true;
-        S.newBase = 0;
-        S.newSearch[0] = 0;
-        S.newKey[0] = 0;
-        S.newKeyEdited = false;
-        S.newErr.clear();
+    if (N.newWant) {
+        N.newWant = false;
+        N.newOpen = true;
+        N.newBase = 0;
+        N.newSearch[0] = 0;
+        N.newKey[0] = 0;
+        N.newKeyEdited = false;
+        N.newErr.clear();
         ImGui::OpenPopup("###newrecord");
     }
-    if (!S.newOpen) return;
+    if (!N.newOpen) return;
     const float em = ImGui::GetFontSize();
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(em * 34, em * 30), ImGuiCond_Appearing);
-    const std::string title = trf("New %s in %s", typeNoun(S.newType), S.newMod.c_str()) + "###newrecord";
+    const std::string title = trf("New %s in %s", typeNoun(N.newType), N.newMod.c_str()) + "###newrecord";
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
-        S.newOpen = false;
+        N.newOpen = false;
         return;
     }
     ImGui::TextWrapped("%s", tr("Start from... one of the game's originals: it supplies its type, menus and values, and you change what you want afterwards. Every field stays editable."));
     int picked = 0;
-    if (drawBaseList(b.content, S.newType, S.newSearch, sizeof S.newSearch, S.newBase, picked, ImGui::GetTextLineHeightWithSpacing() * 12)) {
-        S.newBase = picked;
-        S.newErr.clear();
-        if (!S.newKeyEdited) {
+    if (drawBaseList(b.content, N.newType, N.newSearch, sizeof N.newSearch, N.newBase, picked, ImGui::GetTextLineHeightWithSpacing() * 12)) {
+        N.newBase = picked;
+        N.newErr.clear();
+        if (!N.newKeyEdited) {
             std::string name;
-            for (const RecordBase &r : recordBaseChoices(b.content, S.newType, std::to_string(picked)))
+            for (const RecordBase &r : recordBaseChoices(b.content, N.newType, std::to_string(picked)))
                 if (r.id == picked) name = r.title;
-            std::snprintf(S.newKey, sizeof S.newKey, "%s", recordSuggestKey(S.newMod, S.newType, name, picked).c_str());
+            std::snprintf(N.newKey, sizeof N.newKey, "%s", recordSuggestKey(N.newMod, N.newType, name, picked).c_str());
         }
     }
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(tr("Key"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    const char *keyHint = S.newType == ContentType::Item ? tr("e.g. my-item") : S.newType == ContentType::Tech ? tr("e.g. my-technique") : S.newType == ContentType::Digimon ? tr("e.g. my-digimon") : tr("e.g. my-card");
-    if (ImGui::InputTextWithHint("##newkey", keyHint, S.newKey, sizeof S.newKey)) {
-        S.newKeyEdited = true;
-        S.newErr.clear();
+    const char *keyHint = N.newType == ContentType::Item ? tr("e.g. my-item") : N.newType == ContentType::Tech ? tr("e.g. my-technique") : N.newType == ContentType::Digimon ? tr("e.g. my-digimon") : tr("e.g. my-card");
+    if (ImGui::InputTextWithHint("##newkey", keyHint, N.newKey, sizeof N.newKey)) {
+        N.newKeyEdited = true;
+        N.newErr.clear();
     }
     if (ImGui::IsItemHovered()) uiTooltipText(tr("Its name inside the mod: lower case letters, digits, - and _. The full name is <mod>:<key>; the game stores that name, never a number."));
-    if (!S.newErr.empty()) ImGui::TextColored(themeError(), "%s", S.newErr.c_str());
+    if (!N.newErr.empty()) ImGui::TextColored(themeError(), "%s", N.newErr.c_str());
     ImGui::Separator();
-    ImGui::BeginDisabled(S.newBase == 0 || S.newKey[0] == 0);
+    ImGui::BeginDisabled(N.newBase == 0 || N.newKey[0] == 0);
     if (ImGui::Button((std::string(ICON_PLUS "  ") + tr("Create and edit") + "###newcreate").c_str())) {
-        S.pick.mod = S.newMod;
-        S.pick.type = S.newType;
-        S.pick.baseId = S.newBase;
-        S.pick.key = S.newKey;
-        S.pickReady = true;
-        S.newOpen = false;
+        N.pick.mod = N.newMod;
+        N.pick.type = N.newType;
+        N.pick.baseId = N.newBase;
+        N.pick.key = N.newKey;
+        N.pickReady = true;
+        N.newOpen = false;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(trId("Cancel"))) {
-        S.newOpen = false;
+        N.newOpen = false;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -876,174 +932,225 @@ void drawNewDialog(const StageBrowser &b) {
 std::string recordRefTitle(const ContentIndex &ix, bool tech, const std::string &text) { return refTitle(ix, tech, text); }
 bool recordRefList(const ContentIndex &ix, bool tech, bool optional, char *search, size_t cap, std::string &picked) { return drawRefList(ix, tech, optional, search, cap, picked); }
 
-void recordEditorRequest(const std::string &source, ContentType type, const std::string &key) {
-    S.want = true;
-    S.wantSource = source;
-    S.wantType = type;
-    S.wantKey = key;
+namespace {
+
+Workspace recordWorkspace(ContentType type) { return type == ContentType::Digimon ? Workspace::Characters : type == ContentType::Tech ? Workspace::Battle : Workspace::Data; }
+
+std::string documentId(const std::string &source, ContentType type, const std::string &key) { return "record:" + source + ":" + std::to_string(static_cast<int>(type)) + ":" + key; }
+
+State *findDoc(const std::string &id) {
+    for (const std::unique_ptr<State> &d : gDocs)
+        if (d->id == id) return d.get();
+    return nullptr;
 }
 
-void recordEditorLoadFace(const std::string &path) { S.preloadFace = path; }
+// Writes the document the way its Save does and keeps the message the toolbar shows.
+bool saveDocument(State &st) {
+    std::string why;
+    st.messageOk = st.doc.save(why);
+    st.message = st.messageOk ? trf("Saved %s", st.doc.file().c_str()) : why;
+    return st.messageOk;
+}
 
-bool recordEditorIsOpen() { return S.open || S.newOpen; }
+// Opens (or opens again) the record of `st` from what it was asked for.
+void openRecord(State &st, const StageBrowser &b) {
+    S = &st;
+    st.error.clear();
+    st.message.clear();
+    st.cells.clear();
+    st.baseSearch[0] = 0;
+    freeFace();
+    std::string why;
+    if (!st.doc.open(st.wantSource, st.wantType, st.wantKey, &b.content, why)) st.error = why;
+    st.open = true;
+}
+
+// The tab title: "<kind>: <name>" (an original says so).
+std::string documentTitle(const RecordDoc &d) {
+    const std::string kind = d.isItem() ? tr("Item") : d.isCard() ? tr("Card") : d.isDigimon() ? tr("Digimon") : tr("Technique");
+    return kind + ": " + d.title() + (d.editable() ? "" : " (" + std::string(tr("original game")) + ")");
+}
+
+// Draws one document (S is its state). False when it closed.
+bool drawDocument(const StageBrowser &b) {
+    State &st = *S;
+    RecordDoc &d = st.doc;
+    DocumentSpec spec;
+    spec.workspace = recordWorkspace(d.isOpen() ? d.type() : st.wantType);
+    spec.id = st.id;
+    spec.title = d.isOpen() ? documentTitle(d) : std::string(tr("Item, technique or card")) + ": " + st.wantKey;
+    const bool tech = d.isOpen() && d.type() == ContentType::Tech;
+    spec.dirty = d.isOpen() && (d.changed() || (tech && techDocScriptDirty(st.id))); // a technique's script is part of its document
+    if (d.isOpen() && d.editable()) {
+        spec.save = [&st, tech](std::string &why) {
+            if (tech && !techDocSaveScript(st.id, why)) return false;
+            return !st.doc.changed() || saveDocument(st);
+        };
+        spec.revert = [&st, &b, tech]() {
+            if (tech) techDocRevertScript(st.id);
+            openRecord(st, b);
+        };
+    }
+    const DocumentFrame frame = documentBegin(spec);
+    if (frame == DocumentFrame::Closed) return false;
+    if (frame != DocumentFrame::Shown) return true;
+    S = &st; // (a nested editor request may have moved it)
+    if (!st.preloadFace.empty() && d.isOpen() && d.editable() && d.isCard()) {
+        loadFaceFile(st.preloadFace);
+        st.preloadFace.clear();
+    }
+    if (!d.isOpen()) {
+        ImGui::TextColored(themeError(), "%s", st.error.c_str());
+        documentEnd();
+        return true;
+    }
+    documentToolbar(spec, st.message, st.messageOk);
+
+    const std::function<void()> body = [&]() {
+    const ImVec4 colour = contentTypeColour(d.type());
+    uiBadge(contentTypeNoun(d.type()), colour);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(d.title().c_str());
+    ImGui::SameLine();
+    ImGui::TextColored(themeTextMuted(), "%s", d.key().c_str());
+    if (d.editable()) drawBasePicker(d, b);
+    else ImGui::TextWrapped("%s", tr("This is an original of the game: read-only. To change it, make a new one based on it in a mod (the mod's Items or Techniques > New...), or patch its price with the item_prices table."));
+    if (!st.error.empty()) ImGui::TextColored(themeError(), "%s", st.error.c_str());
+    if (d.isCard() && uiHeaderRow((std::string(tr("Face")) + "###recface").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawFace(d); // first: the picture is what a card is
+    if (!d.isDigimon() && uiHeaderRow((std::string(tr("Values")) + "###recvalues").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawValues(d);
+    if (d.isDigimon()) {
+        if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+            const size_t colon = d.key().find(':');
+            modelInlineView(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1), d.partnerFacet(), b);
+        } else if (uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+            // W28: an original (read-only) or a Digimon that changes an original: the model the game builds it from, turning, with the motions it has
+            previewLive(d.key(), d.mod(), d.partnerFacet(), ImGui::GetFontSize() * 15);
+        }
+        { // W14d: the stats and resistances at a glance, the result against the original, and the family
+            const MechSummary summary = mechSummary(d);
+            if (summary.ok() && uiHeaderRow((std::string(tr("Stats and resistances")) + "###recmech").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawMechanicsSummary(summary, d.editable());
+        }
+        if (d.partnerFacet() && d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Digimon Lab picture")) + "###reclabpic").c_str(), 0)) { // W34j
+            const size_t colon = d.key().find(':');
+            labPictureSlot(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1));
+        }
+        if (d.refs() > 0 && uiHeaderRow((std::string(d.partnerFacet() ? tr("Techniques") : tr("Techniques and item")) + "###recrefs").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDigimonRefs(d, b, S->error, d.editable() && d.partnerFacet() ? std::function<void(int)>([&](int r) { drawTechSlotNote(d.mod(), d.key(), d.ref(r).tech ? d.refResult(r) : std::string(), b.content); }) : std::function<void(int)>());
+        if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Model by reference")) + "###recmodel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDonors(d, b);
+        if (uiHeaderRow((std::string(tr("Where it appears")) + "###recwhere").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawAppearances(d);
+        if (uiHeaderRow((std::string(tr("Texts")) + "###rectexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
+        if (uiHeaderRow((std::string(tr("Values")) + "###recvalues").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawValues(d); // 49 rows: last, so the references and the model come first
+    }
+    if (d.isCard()) {
+        if (uiHeaderRow((std::string(tr("Effect")) + "###receffect").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawCardEffect(d);
+        if (d.editable() && uiHeaderRow((std::string(tr("Shop and packs")) + "###rectables").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawCardTables(d);
+    }
+    if (!d.isDigimon() && uiHeaderRow((std::string(tr("Texts")) + "###rectexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
+    drawVerdict(d);
+    };
+    if (d.type() == ContentType::Tech) {
+        techDocDraw(st.id, d.mod(), d.key(), b, body); // a technique is one document: stats, script, player, fit and users
+    } else {
+        ImGui::BeginChild("##recbody", ImVec2(0, 0));
+        body();
+        ImGui::EndChild();
+    }
+    documentEnd();
+    if (!st.jumpTable.empty()) { // "Open in table": the table opens as another document (this one has nothing unsaved: the button needs a saved record)
+        const std::string src = st.jumpSource.empty() && !d.isDigimon() ? d.mod() : st.jumpSource, table = st.jumpTable, row = st.jumpRow;
+        st.jumpTable.clear();
+        st.jumpRow.clear();
+        st.jumpSource.clear();
+        tableEditorRequest(src, table, row);
+    }
+    return true;
+}
+
+} // namespace
+
+void recordEditorRequest(const std::string &source, ContentType type, const std::string &key) {
+    const std::string id = documentId(source, type, key);
+    setWorkspace(recordWorkspace(type));
+    documentFocus(id);
+    if (findDoc(id) != nullptr) return; // already open: its tab comes forward
+    std::unique_ptr<State> st(new State());
+    st->id = id;
+    st->wantSource = source;
+    st->wantType = type;
+    st->wantKey = key;
+    gDocs.push_back(std::move(st));
+}
+
+void recordEditorSelectSlot(int ref) { gSlotWant = ref; }
+
+bool recordEditorSlotSelected(std::string &slot, std::string &title) {
+    if (!inspectorHasSelection() || ImGui::GetFrameCount() - gSlotSel.frame > 2) return false;
+    slot = gSlotSel.slot;
+    title = gSlotSel.title;
+    return true;
+}
+
+void recordEditorOpenTech(const std::string &ref) {
+    const size_t colon = ref.find(':');
+    recordEditorRequest(colon == std::string::npos || ref.compare(0, colon, "dw3") == 0 ? std::string() : ref.substr(0, colon), ContentType::Tech, ref);
+}
+
+void recordEditorCloseFor(const std::string &mod, const std::string &key) {
+    for (const std::unique_ptr<State> &d : gDocs)
+        if (d->doc.isOpen() && d->doc.mod() == mod && d->doc.key() == key) d->forceClose = true;
+}
+
+void recordEditorLoadFace(const std::string &path) {
+    if (!gDocs.empty()) gDocs.back()->preloadFace = path;
+}
+
+bool recordEditorTestEdit(const std::string &id) {
+    State *st = findDoc(id);
+    if (st == nullptr || !st->doc.isOpen() || !st->doc.editable()) return false;
+    for (int f = 0; f < st->doc.fields(); f++) {
+        std::string why;
+        if (st->doc.setField(f, std::to_string(st->doc.result(f) + 1), why)) return true;
+    }
+    return false;
+}
+
+bool recordEditorIsOpen() { return !gDocs.empty() || N.newOpen; }
+
+std::string recordEditorId(const std::string &source, ContentType type, const std::string &key) { return documentId(source, type, key); }
 
 void recordNewRequest(const std::string &mod, ContentType type) {
-    S.newWant = true;
-    S.newMod = mod;
-    S.newType = type;
+    N.newWant = true;
+    N.newMod = mod;
+    N.newType = type;
 }
 
 bool recordNewTake(RecordNewPick &out) {
-    if (!S.pickReady) return false;
-    S.pickReady = false;
-    out = S.pick;
+    if (!N.pickReady) return false;
+    N.pickReady = false;
+    out = N.pick;
     return true;
 }
 
 void drawRecordEditor(const StageBrowser &b) {
+    S = nullptr;
     drawNewDialog(b);
-    if (S.want) {
-        S.want = false;
-        S.error.clear();
-        S.message.clear();
-        S.cells.clear();
-        S.confirmClose = false;
-        S.baseSearch[0] = 0;
-        freeFace();
-        std::string why;
-        if (!S.doc.open(S.wantSource, S.wantType, S.wantKey, &b.content, why)) S.error = why;
-        S.open = true;
-        ImGui::OpenPopup("###recordEditor");
+    for (size_t i = 0; i < gDocs.size();) {
+        State &st = *gDocs[i];
+        S = &st;
+        if (st.want) {
+            st.want = false;
+            openRecord(st, b);
+        }
+        const bool keep = !st.forceClose && drawDocument(b);
+        S = &st;
+        if (!keep) {
+            documentForget(st.id);
+            techDocClose(st.id);
+            freeFace();
+            st.doc.close();
+            gDocs.erase(gDocs.begin() + static_cast<long>(i));
+            continue;
+        }
+        i++;
     }
-    if (!S.open) return;
-    if (!S.preloadFace.empty() && S.doc.isOpen() && S.doc.editable() && S.doc.isCard()) {
-        loadFaceFile(S.preloadFace);
-        S.preloadFace.clear();
-    }
-    RecordDoc &d = S.doc;
-    const float em = ImGui::GetFontSize();
-    const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 56, vp->Size.y * 0.85f), ImGuiCond_Appearing);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(em * 40, em * 18), ImVec2(vp->Size.x * 0.95f, vp->Size.y * 0.95f));
-    std::string title = d.isOpen() ? std::string(d.isItem() ? tr("Item") : d.isCard() ? tr("Card") : d.isDigimon() ? tr("Digimon") : tr("Technique")) + " " + d.title() + (d.editable() ? " - " + d.mod() : " - " + std::string(tr("original game")))
-                                   : std::string(tr("Item, technique or card"));
-    title += "###recordEditor";
-    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
-        if (d.isOpen() && d.changed()) { // closed with Escape while there are unsaved changes: ask
-            S.confirmClose = true;
-            ImGui::OpenPopup("###recordEditor");
-        } else {
-            S.open = false;
-            d.close();
-        }
-        return;
-    }
-    bool close = false;
-    if (!d.isOpen()) {
-        ImGui::TextColored(themeError(), "%s", S.error.c_str());
-        close = ImGui::Button(trId("Close"));
-    } else {
-        const ImVec4 colour = contentTypeColour(d.type());
-        uiBadge(contentTypeNoun(d.type()), colour);
-        ImGui::SameLine();
-        ImGui::TextUnformatted(d.title().c_str());
-        ImGui::SameLine();
-        ImGui::TextColored(themeTextMuted(), "%s", d.key().c_str());
-        if (d.editable()) drawBasePicker(d, b);
-        else ImGui::TextWrapped("%s", tr("This is an original of the game: read-only. To change it, make a new one based on it in a mod (the mod's Items or Techniques > New...), or patch its price with the item_prices table."));
-        if (!S.error.empty()) ImGui::TextColored(themeError(), "%s", S.error.c_str());
-        const float footer = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().ItemSpacing.y;
-        ImGui::BeginChild("##recbody", ImVec2(0, -footer));
-        if (d.isCard() && uiHeaderRow((std::string(tr("Face")) + "###recface").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawFace(d); // first: the picture is what a card is
-        if (!d.isDigimon() && uiHeaderRow((std::string(tr("Values")) + "###recvalues").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawValues(d);
-        if (d.isDigimon()) {
-            if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                const size_t colon = d.key().find(':');
-                modelInlineView(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1), d.partnerFacet(), b);
-            } else if (uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                // W28: an original (read-only) or a Digimon that changes an original: the model the game builds it from, turning, with the motions it has
-                previewLive(d.key(), d.mod(), d.partnerFacet(), ImGui::GetFontSize() * 15);
-            }
-            { // W14d: the stats and resistances at a glance, the result against the original, and the family
-                const MechSummary summary = mechSummary(d);
-                if (summary.ok() && uiHeaderRow((std::string(tr("Stats and resistances")) + "###recmech").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawMechanicsSummary(summary, d.editable());
-            }
-            if (d.partnerFacet() && d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Digimon Lab picture")) + "###reclabpic").c_str(), 0)) { // W34j
-                const size_t colon = d.key().find(':');
-                labPictureSlot(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1));
-            }
-            if (d.refs() > 0 && uiHeaderRow((std::string(d.partnerFacet() ? tr("Techniques") : tr("Techniques and item")) + "###recrefs").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDigimonRefs(d, b);
-            if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Model by reference")) + "###recmodel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDonors(d, b);
-            if (uiHeaderRow((std::string(tr("Where it appears")) + "###recwhere").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawAppearances(d);
-            if (uiHeaderRow((std::string(tr("Texts")) + "###rectexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
-            if (uiHeaderRow((std::string(tr("Values")) + "###recvalues").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawValues(d); // 49 rows: last, so the references and the model come first
-        }
-        if (d.isCard()) {
-            if (uiHeaderRow((std::string(tr("Effect")) + "###receffect").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawCardEffect(d);
-            if (d.editable() && uiHeaderRow((std::string(tr("Shop and packs")) + "###rectables").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawCardTables(d);
-        }
-        if (!d.isDigimon() && uiHeaderRow((std::string(tr("Texts")) + "###rectexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
-        drawVerdict(d);
-        ImGui::EndChild();
-        ImGui::Separator();
-        if (d.editable()) {
-            ImGui::BeginDisabled(!d.changed());
-            if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Save") + "###recsave").c_str())) {
-                std::string why;
-                S.messageOk = d.save(why);
-                S.message = S.messageOk ? trf("Saved %s", d.file().c_str()) : why;
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-        }
-        if (ImGui::Button(trId("Close"))) {
-            if (d.changed()) S.confirmClose = true;
-            else close = true;
-        }
-        if (!S.message.empty()) {
-            ImGui::SameLine();
-            ImGui::TextColored(S.messageOk ? themeOk() : themeError(), "%s", S.message.c_str());
-        } else if (d.changed()) {
-            ImGui::SameLine();
-            ImGui::TextColored(themeWarn(), "%s", tr("Edited, not saved"));
-        }
-    }
-    if (S.confirmClose) ImGui::OpenPopup("##closeconfirm");
-    if (ImGui::BeginPopupModal("##closeconfirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        S.confirmClose = false;
-        ImGui::TextUnformatted(tr("This record has changes that are not saved."));
-        if (ImGui::Button(trId("Save and close"))) {
-            std::string why;
-            if (d.save(why)) close = true;
-            else {
-                S.message = why;
-                S.messageOk = false;
-            }
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(trId("Discard changes"))) {
-            close = true;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(trId("Keep editing"))) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
-    if (!S.jumpTable.empty()) { // "Edit in table": the form closes (nothing unsaved: the button needs a saved card) and the table opens
-        const std::string src = S.jumpSource.empty() && !d.isDigimon() ? d.mod() : S.jumpSource, table = S.jumpTable, row = S.jumpRow;
-        S.jumpTable.clear();
-        S.jumpRow.clear();
-        S.jumpSource.clear();
-        close = true;
-        tableEditorRequest(src, table, row);
-    }
-    if (close) {
-        S.open = false;
-        d.close();
-        freeFace();
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
+    S = nullptr;
 }

@@ -4,6 +4,7 @@
 #ifndef DW3_STUDIO_INSPECTOR_H
 #define DW3_STUDIO_INSPECTOR_H
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -17,7 +18,16 @@ extern const char *const kInspectorWindow;
 // --studio-shot-modal fights|prizes: opens that dialog for the selected item (the screenshot).
 void inspectorRequestModal(const char *which);
 
-void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser);
+void drawInspector(int selectedMod, StageView *view, StageBrowser *browser);
+// True when the last frame's Inspector drew something of the field's stage (its banner, the selected item, the stage's own properties or its test profile): Battle never does (W38b).
+bool inspectorShowedField();
+
+// W37f: a selection inside a big centre view (a row of a script, an effect) shows its own properties here, like Unity's Inspector for the selected object: the view hands
+// the Inspector what to draw (`draw` runs inside the panel, every frame) and the title. It goes away when the user selects something else on the map or in the Mods panel, or
+// when the view clears it. `stillValid` (optional) says when what it shows is gone (the script was closed).
+void inspectorSetSelection(const std::string &title, std::function<void()> draw, std::function<bool()> stillValid = nullptr);
+void inspectorClearSelection();
+bool inspectorHasSelection();
 
 // The groups (collapsible headers) the Inspector draws for the item, in order, by their English names: "Exit" / "Destination" / "Spot values" (a place), "Position", "Appearance"
 // (an actor's character, an object's picture), "Behaviour", "Battle", "Prizes", "Notes" (collapsed until wanted) and "Other fields". The name of the item sits above them. Empty for no item.

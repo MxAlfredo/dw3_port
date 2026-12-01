@@ -1432,7 +1432,16 @@ static void testScripts(void) {
             "\"same\":{\"base\":3,\"name\":{\"eng\":\"Same\"},\"model\":{\"from\":4,\"effects\":\"dw3:digimon/4\",\"scripts\":{"
             "\"8\":{\"from\":\"dw3:digimon/3\",\"slot\":5}}}},"
             "\"few\":{\"base\":3,\"name\":{\"eng\":\"Few\"},\"model\":{\"from\":4,\"effects\":\"dw3:digimon/3\",\"scripts\":{"
-            "\"15\":{\"from\":\"dw3:digimon/207\",\"slot\":5}}}}}}");
+            "\"15\":{\"from\":\"dw3:digimon/207\",\"slot\":5}}}},"
+            /* W37e: the mod's own scripts: slot 5 a good file, 6 a file with a row the interpreter would not run, 7 outside the folder, 8 missing */
+            "\"own\":{\"base\":3,\"name\":{\"eng\":\"Own\"},\"model\":{\"from\":4,\"effects\":\"dw3:digimon/4\",\"scripts\":{"
+            "\"5\":{\"file\":\"scripts/mine.json\"},\"6\":{\"file\":\"scripts/bad.json\"},\"7\":{\"file\":\"../x.json\"},"
+            "\"8\":{\"file\":\"scripts/none.json\"}}}}}}");
+    putFile("mods/sc/digimon/own/scripts/mine.json",
+            "{\"format\":\"digimon-script-v1\",\"commands\":[{\"do\":\"motion\",\"model\":0,\"motion\":14},{\"do\":\"wait\",\"ticks\":12},"
+            "{\"do\":\"effect\",\"effect\":9999,\"at\":[1,2,3]},{\"do\":\"end\"}]}");
+    putFile("mods/sc/digimon/own/scripts/bad.json",
+            "{\"format\":\"digimon-script-v1\",\"commands\":[{\"do\":\"motion\",\"model\":0,\"motion\":99},{\"do\":\"end\"}]}");
     digimonExtSetDiscReader(scriptDisc);
     logBegin();
     loadAll();
@@ -1445,7 +1454,10 @@ static void testScripts(void) {
     CHECK(strstr(log, "sc:mir: field \"model.scripts.3\" rejected: dw3:digimon/207 has no script in slot 3 of its effects archive") != NULL);
     CHECK(strstr(log, "sc:mir: field \"model.scripts.7\" rejected: dw3:digimon/207 slot 4: ") != NULL && strstr(log, "view of its own") != NULL);
     CHECK(strstr(log, "model.scripts.2\" rejected: {\"from\"") != NULL && strstr(log, "model.scripts.9\" rejected: {\"from\"") != NULL);
-    CHECK(countOf(log, "rejected") == 6);
+    CHECK(strstr(log, "model.scripts.6\" rejected: ") != NULL && strstr(log, "row 1 (motion)") != NULL);
+    CHECK(strstr(log, "model.scripts.7\" rejected: \"file\" is a .json path inside the Digimon's folder") != NULL);
+    CHECK(strstr(log, "model.scripts.8\" rejected: ") != NULL && strstr(log, "scripts/none.json cannot be read") != NULL);
+    CHECK(countOf(log, "rejected") == 9);
     CHECK(ft != NULL);
     if (ft != NULL) {
         unsigned pStart = get32(ft + 8);
@@ -1474,7 +1486,23 @@ static void testScripts(void) {
             }
         }
         {
-            const unsigned char *same = ft + pStart + 4 * 0xC4;
+            /* the mod's own slot 5 is its bytes as written (the refused slots 6, 7 and 8 stay the donor's) */
+            const unsigned char *own = ft + pStart + 4 * 0xC4;
+            unsigned oref = get32(own + 8);
+            size_t olen = 0;
+            const unsigned char *of = (oref >> 16) >= 3000 ? pfsResolve((int)(oref >> 16), &olen, 0, NULL) : NULL;
+
+            CHECK(of != NULL);
+            if (of != NULL) {
+                unsigned at = get32(of), s5 = at + get32(of + at + 4 * 5);
+
+                CHECK(s5 + 24 <= olen && get16(of + s5) == 2 && get16(of + s5 + 2) == 0 && get16(of + s5 + 6) == 14 && get16(of + s5 + 8) == 11 &&
+                      get16(of + s5 + 10) == 12 && get16(of + s5 + 12) == 3 && get16(of + s5 + 18) == 1 && get16(of + s5 + 22) == 3 && get16(of + s5 + 24) == 0);
+                CHECK(get32(of + at + 4 * 6) == 72 + 20 && get32(of + at + 4 * 7) == 0 && get32(of + at + 4 * 8) == 0);
+            }
+        }
+        {
+            const unsigned char *same = ft + pStart + 5 * 0xC4;
             unsigned sref = get32(same + 8);
             size_t slen = 0;
             const unsigned char *sf = (sref >> 16) >= 3000 ? pfsResolve((int)(sref >> 16), &slen, 0, NULL) : NULL;

@@ -14,9 +14,14 @@
 
 #define MV_SLOTS 62
 #define MV_TEX 256
+#define MV_PAGES 4 /* the most TIM pages a model's texture archive may hold (the game's fighters and effects have one, a battle stage up to three) */
 
 typedef struct MvPoly {
     uint8_t idx[3], nrm[3], uv[3][2], clutX, clutY;
+    uint8_t page;     /* the texture page (the TIM of the model's archive; the mesh's texture command byte 2): the image sits 0x40 halfwords to the right of the first one */
+    uint8_t abr;      /* the blend: 0 opaque, else the PS1's semi-transparency mode + 1 (the mesh's 0xE1..0xE4 command): 1 B/2+F/2, 2 B+F, 3 B-F, 4 B+F/4 */
+    uint8_t tpMode;   /* the texture command's last byte (the PS1 colour depth of the page: 0 is the 4 bit the viewer reads) */
+    uint8_t textured; /* the mesh's 0x91 flag: a polygon with no texture has no UVs and the viewer draws it flat */
 } MvPoly;
 
 typedef struct MvKey {
@@ -43,11 +48,15 @@ typedef struct ModelView {
     int nsteps[MV_SLOTS]; /* 0: the slot is empty */
     MvStep *steps[MV_SLOTS];
     int hasTexture;
-    uint16_t tex[MV_TEX * 64]; /* the TIM's halfwords: 4 bit pixels packed, the CLUTs in the high rows */
+    int npages; /* the TIMs the texture archive holds (1 for a fighter), at most MV_PAGES */
+    uint16_t tex[MV_PAGES][MV_TEX * 64]; /* each TIM's halfwords, 64 a row: 4 bit pixels packed, the CLUTs in the high rows (a CLUT's column counts across the pages side by side) */
 } ModelView;
 
 /* 0 and *mv filled (free it with modelViewFree), or -1 with the reason in err */
 int modelViewParse(const uint8_t *blob, size_t len, ModelView *mv, char *err, size_t errCap);
+/* The same for a file of the game whose model is entry `modelEntry` and whose motion table is entry `motionsEntry` (an effect model: FIGHTSTG_effectModels' file
+   references are (disc file << 16) | entry): the texture is the entry the model's first word names. modelViewParse is (1, 0), the baked layout. */
+int modelViewParseAt(const uint8_t *blob, size_t len, int modelEntry, int motionsEntry, ModelView *mv, char *err, size_t errCap);
 void modelViewFree(ModelView *mv);
 
 /* The world matrix (rows of 3, row-major) and position of every bone at keyframe `frame` of the model's shared timeline (docs/formats.md 4.6, 4):
@@ -59,7 +68,8 @@ void modelViewPose(const ModelView *mv, int frame, double (*R)[9], double (*T)[3
    slot). *loopFrom is the tick the motion returns to when it ends, or -1 when it ends (the game then goes back to the idle). */
 int modelViewMotion(const ModelView *mv, int slot, int *frames, int cap, int *loopFrom);
 
-/* The texture as RGBA (MV_TEX x MV_TEX x 4): every pixel takes the colour its polygons' CLUT gives it; a pixel no polygon uses, and colour 0, are transparent. */
+/* The texture as RGBA, the pages side by side ((MV_TEX * npages) x MV_TEX x 4; the caller gives room for MV_PAGES): every pixel takes the colour its polygons' CLUT gives it; a
+   pixel no polygon uses, and colour 0, are transparent. A polygon's u is its page * MV_TEX + uv[][0] in this picture. */
 void modelViewTexture(const ModelView *mv, uint8_t *rgba);
 
 /* The model of one fighter with the motions of another, as a Digimon's FighterInfo row takes them (the model file/entry of one fighter and the motions
@@ -101,6 +111,7 @@ typedef struct MvCamRow {
 typedef struct MvView {
     double eye[3], at[3];
     int proj;
+    double roll; /* W37e: the screw about the view's axis in degrees (GsRVIEW2.rz >> 12: a script camera's roll); GsSetRefView2 turns the view by -roll */
 } MvView;
 void modelViewFromRow(const MvCamRow *row, MvView *out);
 
@@ -108,7 +119,7 @@ void modelViewFromRow(const MvCamRow *row, MvView *out);
    z = -(0x1400 + distance) turned 0x800; an enemy at z = 0x1400 + distance, not turned; y = -height for both. */
 void modelViewPlace(int partner, int distance, int height, double pos[3], int *yaw);
 
-/* A stage point seen through the view: GsSetRefView2's matrix (the view looks from `eye` to `at`, no roll) then RTPS with the offset 0 (SetGeomOffset(0, 0)):
+/* A stage point seen through the view: GsSetRefView2's matrix (the view looks from `eye` to `at`, then the roll turns the picture) then RTPS with the offset 0 (SetGeomOffset(0, 0)):
    *sx, *sy are the screen's pixels from its centre (y down) and *sz the depth along the view. 0 and the values, or -1 when the point is at or behind the eye
    (or the view has no direction). `rot` (9) and `trans` (3) of modelViewMatrix are the same matrix for a caller that projects many points. */
 void modelViewMatrix(const MvView *v, double rot[9], double trans[3]);

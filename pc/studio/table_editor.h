@@ -8,11 +8,13 @@
 
 struct StageBrowser;
 
-// Asks for the editor on the table of `source` ("" = the original game, read-only), optionally with `rowKey` picked. Drawn by the next drawTableEditor.
+// Opens the table of `source` ("" = the original game, read-only) as a document, optionally with `rowKey` picked, or brings its tab forward when it is open. Drawn by the next drawTableEditor.
 void tableEditorRequest(const std::string &source, const std::string &table, const std::string &rowKey = "");
-// Draws the dialog when it is open; call it every frame from a window (the Inspector).
+// The document id (documents.h) of a table: for the proof.
+std::string tableEditorId(const std::string &source, const std::string &table);
+// Draws the open tables (one tab each, in the centre of Data); call it once a frame from the main loop.
 void drawTableEditor(const StageBrowser &b);
-// True while the dialog is open (the screenshot waits for it).
+// True while a table is open (the screenshot waits for it).
 bool tableEditorIsOpen();
 
 #endif

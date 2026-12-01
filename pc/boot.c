@@ -119,6 +119,7 @@
 #include "shim/mod_stages.h"
 #include "shim/options_language.h"
 #include "shim/raw_export.h"
+#include "shim/first_run_ui.h"
 #include "shim/menu_export.h"
 #include "shim/card_export.h"
 #include "shim/sprite_export.h"
@@ -1210,6 +1211,19 @@ static void pcStageExportMaps(const SdSetup *su, const SdStage *s, SdExportStats
             plogLine("stages", "%s: background: PACK file %d could not be assembled\n", su->name, s->mapFile);
         }
     }
+}
+
+/* 1 when an enabled mod has a stages/ folder: its stages may start from an original one, whose exported data (stage.json, background) they read */
+static int pcAnyModHasStages(void) {
+    char path[1400];
+    int i;
+
+    for (i = 0; i < modsCount(); i++) {
+        if (assetModDir(i, NULL, "stages", path, sizeof path)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static void pcExportStageData(const char *dataDir) {
@@ -3106,41 +3120,41 @@ static const ExpType kExporters[] = {
     /* only at start (about 15 MB, skipped by exporter version afterwards): no on-demand job */
     {"export_raw", "Raw",
      "; Copies the disc files that have no open format yet (field collision maps, battle effects, overlays, ...) to the data/raw folder when "
-     "the game starts (about 15 MB): all (the default when the line is absent), off, or kinds separated by commas (stage-map, battle-effect).\n"
+     "the game starts (about 15 MB): off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or kinds separated by commas (stage-map, battle-effect).\n"
      "; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupRaw, rawExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupRaw, rawExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
     /* only at start (about 6000 small files, skipped by exporter version afterwards): no on-demand job. Runs after raw, whose `after` closes the disc handle
        the two share. */
     {"export_partners", "Partners",
      "; Writes the eight original partners as readable bundles to the data/partners folder when the game starts: portrait, memory card icon, field sprite and the\n"
-     "; gym training scene of each (and the effects they share to data/menus/gym/effects): all (the default when the line is absent), off, or partner names\n"
+     "; gym training scene of each (and the effects they share to data/menus/gym/effects): off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or partner names\n"
      "; separated by commas (agumon, veemon).\n; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupPartners, partnerExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupPartners, partnerExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
     /* only at start (about 700 files, skipped by exporter version afterwards): no on-demand job. Shares data/menus/manifest.json with the gym effects of the partners. */
     {"export_menus", "Menus",
      "; Writes the game's screens by piece to the data/menus folder when the game starts: one PNG per piece with the colours the game draws it with, and a menu.json\n"
-     "; per screen: all (the default when the line is absent), off, or screen names separated by commas (stmcrd, stdglb).\n"
+     "; per screen: off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or screen names separated by commas (stmcrd, stdglb).\n"
      "; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupMenus, menuExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupMenus, menuExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
     /* only at start (about 5000 files, skipped by exporter version afterwards): no on-demand job. Reads data/stages/s<nnn>/stage.json, which pcExportStageData writes before the
        settings.ini keys run. Shares data/stages/manifest.json with the stage data. */
     {"export_stage_objects", "Stage objects",
      "; Writes the map objects of every field stage by piece to the data/stages/s<nnn>/objects folders when the game starts: one PNG per piece with the colours the game\n"
-     "; draws it with, and an objects.json per stage: all (the default when the line is absent), off, or stage names separated by commas (s202, s920).\n"
+     "; draws it with, and an objects.json per stage: off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or stage names separated by commas (s202, s920).\n"
      "; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupStageObjects, stageObjExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupStageObjects, stageObjExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
     /* only at start (about 630 small files, skipped by exporter version afterwards): no on-demand job. */
     {"export_cards", "Cards",
      "; Writes the game's cards to the data/cards folder when the game starts: a c<nnn> folder per card (the game's own card number) with its face.png and a card.json:\n"
-     "; all (the default when the line is absent), off, or card numbers separated by commas (c012, 12).\n"
+     "; off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or card numbers separated by commas (c012, 12).\n"
      "; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupCards, cardExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupCards, cardExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
     /* only at start (about 170 sprites, skipped by exporter version afterwards): no on-demand job. */
     {"export_sprites", "Sprites",
      "; Writes the game's field sprites (characters, NPCs, objects) to the data/sprites folder when the game starts: a folder per sprite (the lower case name of its disc file)\n"
-     "; with one PNG per frame and a sprite.json with its animations: all (the default when the line is absent), off, or sprite names separated by commas (p001play).\n"
+     "; with one PNG per frame and a sprite.json with its animations: off (the default when the line is absent: the game does not read these copies to play; the Studio and --export-all write them), all, or sprite names separated by commas (p001play).\n"
      "; Each start checks them again; the files you edited are never overwritten.\n",
-     "all", pcSetupSprites, spriteExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL},
+     "all", pcSetupSprites, spriteExportRun, pcRawAfter, NULL, NULL, NULL, NULL, NULL, NULL, 1},
 };
 #undef EXP_JOB_FNS
 
@@ -5246,6 +5260,7 @@ int main(int argc, char **argv) {
 
         if (studioTakeArgs(&argc, argv, &studioOpt)) {
             studioOpt.disc = argc >= 2 && argv[1][0] != '-' ? argv[1] : NULL; /* "boot <disc> --studio ...": the disc a Test launch is given */
+            pcInstallFaultReport(); /* the Studio has no log file: a crash (an uncaught C++ exception ends in SIGABRT) prints its backtrace to stderr */
             return pcRunStudio(studioOpt);
         }
     }
@@ -5384,10 +5399,37 @@ int main(int argc, char **argv) {
     } else {
         pcCdReaderInit(argv[1]);
     }
+    if (!haveTool && !exportAll) {
+        /* The window opens before the data exports (text, images, raw files, partners, menus, ...: thousands of files, minutes on a phone), so the
+           first-run screen (shim/first_run_ui.c) can show what is going on instead of a black window. It only appears when the work is not
+           quick, so a start with the data up to date never flashes it. */
+        atexit(pcBootExitNote);
+        optionsSystemRegisterExit(); /* before PsyCross: its handlers (audio, window) run before the restart */
+
+        /* PsyCross's window and renderer, which the game's main() (ResetGraph on
+           the PS1) does not do itself. T41: the size comes from DW3_WINDOW, with
+           the game's own 320x240 as the default. */
+        pcWindowSize(&windowWidth, &windowHeight);
+#ifdef __ANDROID__
+        extern int setenv(const char *name, const char *value, int overwrite); /* stdlib.h clashes with the game's headers here */
+        /* the game is landscape: without the hint SDL picks the activity's orientation from the window's shape and, on a phone held
+           upright, the fullscreen window came out portrait (1220x2712 on the Poco X7) */
+        setenv("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1); /* SDL_HINT_ORIENTATIONS (this unit does not include SDL.h) */
+#endif
+        PsyX_Initialise("dw3_pc_spike", windowWidth, windowHeight, 0);
+        PsyX_GetScreenSize(&width, &height);
+        if (width <= 0 || height <= 0) {
+            fprintf(stderr, "boot: PsyX_Initialise did not open a window "
+                            "(no display or no OpenGL context)\n");
+            return 1;
+        }
+        frUiOpen();
+    }
     {
         /* L2b: the text data folder and the es-419 overlay folder (see shim/text_data.h) */
         char dataDir[1024], l10nDir[1024], modsDir[1024];
         char *modsOrder;
+        int gameStart = 0, stageData = 1;
         int haveData = portPath(PP_DATA, dataDir, (int)sizeof(dataDir));
         assetSetData(haveData ? dataDir : NULL); /* the last asset layer (mods.h) */
 
@@ -5430,12 +5472,24 @@ int main(int argc, char **argv) {
         expTypesSetup(haveData ? dataDir : NULL);
         if (exportAll) {
             expProgressEnable(); /* "export: <n>/<total> <name>" per step on stdout (the Studio's first-open panel reads them) */
+        } else {
+            /* The game's own start writes only what the game reads to play. The readable copies for modders (raw, partners, menus, stage objects,
+               cards, sprites: ExpType.modOnly) wait for the Studio / --export-all, or a settings.ini line. The stage data (stage.json, background,
+               tiles; the slowest part) is read only by the stages a mod brings (shim/stage_new.c, shim/stage_art.c), so it runs when an enabled
+               mod has a stages/ folder. */
+            gameStart = !haveTool;
+            expTypesSetGameStart(gameStart);
+            stageData = !gameStart || pcAnyModHasStages();
+            expProgressArm(stageData); /* the same count for the first-run screen, without the lines */
         }
         pcInstallModStageStatus();
         gameTablesRegisterEvents(); /* S3: the condition tables (the executable's data, patched once) and the mods' own special conditions, which the patches below name */
         pcInstallStageMods();
-        pcExportStageData(haveData ? dataDir : NULL);
-        expTypesRunSettings(haveData ? dataDir : NULL); /* settings.ini [data] export_*: done now, before the window opens */
+        if (stageData) {
+            pcExportStageData(haveData ? dataDir : NULL);
+        }
+        expTypesRunSettings(haveData ? dataDir : NULL); /* settings.ini [data] export_*: done now, before the game starts (the first-run screen shows the progress) */
+        frUiClose();
         stageObjPackStart(); /* the stages with edited objects/ pieces: indexed once, packed into their MASK file when loaded (readable-assets A6.3); after the export, which writes the pieces and their manifest */
         pcInstallVideoMod();
         pcInstallAudioMod();
@@ -5449,27 +5503,6 @@ int main(int argc, char **argv) {
             return haveData ? optionsSystemExportAllRun() : 1;
         }
     }
-    atexit(pcBootExitNote);
-    optionsSystemRegisterExit(); /* before PsyCross: its handlers (audio, window) run before the restart */
-
-    /* PsyCross's window and renderer, which the game's main() (ResetGraph on
-       the PS1) does not do itself. T41: the size comes from DW3_WINDOW, with
-       the game's own 320x240 as the default. */
-    pcWindowSize(&windowWidth, &windowHeight);
-#ifdef __ANDROID__
-    extern int setenv(const char *name, const char *value, int overwrite); /* stdlib.h clashes with the game's headers here */
-    /* the game is landscape: without the hint SDL picks the activity's orientation from the window's shape and, on a phone held
-       upright, the fullscreen window came out portrait (1220x2712 on the Poco X7) */
-    setenv("SDL_IOS_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1); /* SDL_HINT_ORIENTATIONS (this unit does not include SDL.h) */
-#endif
-    PsyX_Initialise("dw3_pc_spike", windowWidth, windowHeight, 0);
-    PsyX_GetScreenSize(&width, &height);
-    if (width <= 0 || height <= 0) {
-        fprintf(stderr, "boot: PsyX_Initialise did not open a window "
-                        "(no display or no OpenGL context)\n");
-        return 1;
-    }
-
 #ifdef __ANDROID__
     appLifecycleInit(); /* the app in the background: clock and audio frozen, settings saved; back: resume without catch-up */
 #endif

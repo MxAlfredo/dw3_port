@@ -364,14 +364,12 @@ void loadTechs() { techExtLoad(); }
 void loadCards() { cardExtLoad(); }
 
 // Writes <file> as {"format": ..., <other members>, "new": {<entries>}} with entry `key` replaced by `entry` (added when missing; text at depth 2).
-bool writeContentFile(const fs::path &file, ContentType t, const std::string &key, const std::string &entry, std::string &why) {
+bool composeContentText(const std::string &srcText, bool exists, const std::string &name, ContentType t, const std::string &key, const std::string &entry, bool erase, std::string &result, std::string &why) {
     ExtJson j = ExtJson();
     bool parsed = false;
-    std::error_code ec;
-    if (fs::exists(file, ec)) {
-        const std::string text = readFile(file);
-        if (extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) {
-            why = trf("%s is not valid JSON; fix it first", file.string().c_str());
+    if (exists) {
+        if (extJsonParse(reinterpret_cast<const uint8_t *>(srcText.data()), srcText.size(), &j) != 0) {
+            why = trf("%s is not valid JSON; fix it first", name.c_str());
             return false;
         }
         parsed = true;
@@ -396,6 +394,10 @@ bool writeContentFile(const fs::path &file, ContentType t, const std::string &ke
     const ExtJson *nw = parsed ? extJsonGet(&j, "new") : nullptr;
     bool firstEntry = true, replaced = false;
     for (int i = 0; nw != nullptr && nw->t == 2 && i < nw->n; i++) {
+        if (erase && key == nw->keys[i]) { // W36a: the entry goes, the others stay
+            replaced = true;
+            continue;
+        }
         extJsonPutKey(&b, 2, firstEntry, nw->keys[i]);
         if (key == nw->keys[i]) {
             extJsonBufPut(&b, entry.c_str());
@@ -405,7 +407,7 @@ bool writeContentFile(const fs::path &file, ContentType t, const std::string &ke
         }
         firstEntry = false;
     }
-    if (!replaced) {
+    if (!replaced && !erase) {
         extJsonPutKey(&b, 2, firstEntry, key.c_str());
         extJsonBufPut(&b, entry.c_str());
         firstEntry = false;
@@ -421,29 +423,45 @@ bool writeContentFile(const fs::path &file, ContentType t, const std::string &ke
         why = tr("out of memory");
         return false;
     }
+    result = out;
+    return true;
+}
+
+// A file is replaced whole or not at all: the new bytes go to a temporary file beside it, then a rename puts them in place.
+bool writeFileAtomic(const fs::path &file, const std::string &text, std::string &why) {
+    std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
-    std::ofstream f(file, std::ios::binary | std::ios::trunc);
-    f << out;
-    f.close();
-    if (!f.good()) {
+    const fs::path tmp = file.string() + ".studio-tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f << text;
+        f.close();
+        if (!f.good()) {
+            fs::remove(tmp, ec);
+            why = trf("could not write %s", file.string().c_str());
+            return false;
+        }
+    }
+    fs::rename(tmp, file, ec);
+    if (ec) {
+        fs::remove(tmp, ec);
         why = trf("could not write %s", file.string().c_str());
         return false;
     }
     return true;
 }
 
+bool writeContentFile(const fs::path &file, ContentType t, const std::string &key, const std::string &entry, std::string &why, bool erase = false) {
+    std::error_code ec;
+    const bool exists = fs::exists(file, ec);
+    std::string out;
+    if (!composeContentText(exists ? readFile(file) : std::string(), exists, file.string(), t, key, entry, erase, out, why)) return false;
+    return writeFileAtomic(file, out, why);
+}
+
 // Writes a card's card.json (the whole file is the entry), making cards/<key>/ when missing.
 bool writeCardFile(const fs::path &file, const std::string &entry, std::string &why) {
-    std::error_code ec;
-    fs::create_directories(file.parent_path(), ec);
-    std::ofstream f(file, std::ios::binary | std::ios::trunc);
-    f << entry << "\n";
-    f.close();
-    if (!f.good()) {
-        why = trf("could not write %s", file.string().c_str());
-        return false;
-    }
-    return true;
+    return writeFileAtomic(file, entry + "\n", why);
 }
 
 // Does the JSON value name `name` anywhere (a string equal to it, in a list or an object)?
@@ -464,7 +482,71 @@ std::string recordCaptureStderr(void (*fn)()) { return captureStderr(fn); }
 bool recordWriteContentEntry(const std::string &file, ContentType type, const std::string &key, const std::string &entry, std::string &why) {
     return writeContentFile(fs::path(file), type, key, entry, why);
 }
+bool recordRemoveContentEntry(const std::string &file, ContentType type, const std::string &key, std::string &why) {
+    std::error_code ec;
+    if (!fs::exists(fs::path(file), ec)) return true; // nothing to remove from
+    return writeContentFile(fs::path(file), type, key, "", why, true);
+}
 bool recordWriteWholeFile(const std::string &file, const std::string &text, std::string &why) { return writeCardFile(fs::path(file), text, why); }
+bool recordContentFileText(const std::string &srcText, bool exists, ContentType type, const std::string &key, const std::string &entry, bool erase, std::string &out, std::string &why) {
+    return composeContentText(srcText, exists, "the content file", type, key, entry, erase, out, why);
+}
+
+bool recordWriteFilesAtomic(const std::vector<std::pair<std::string, std::string>> &files, std::string &why) {
+    std::error_code ec;
+    std::vector<std::string> before(files.size());
+    std::vector<bool> existed(files.size(), false), replaced(files.size(), false);
+    auto tmpOf = [&](size_t i) { return fs::path(files[i].first + ".studio-new"); };
+    auto dropTemps = [&]() {
+        for (size_t i = 0; i < files.size(); i++) fs::remove(tmpOf(i), ec);
+    };
+    // 1. nothing is touched when a file cannot be replaced: a read-only file is refused before any write
+    for (size_t i = 0; i < files.size(); i++) {
+        const fs::path f = files[i].first;
+        existed[i] = fs::exists(f, ec);
+        if (!existed[i]) continue;
+        if (!fs::is_regular_file(f, ec) || (fs::status(f, ec).permissions() & fs::perms::owner_write) == fs::perms::none) {
+            why = trf("%s is read-only: nothing was changed", f.string().c_str());
+            return false;
+        }
+        before[i] = readFile(f);
+    }
+    // 2. every new text goes to a temporary file beside its file
+    for (size_t i = 0; i < files.size(); i++) {
+        std::ofstream o(tmpOf(i), std::ios::binary | std::ios::trunc);
+        o << files[i].second;
+        o.close();
+        if (!o.good()) {
+            dropTemps();
+            why = trf("could not write %s: nothing was changed", files[i].first.c_str());
+            return false;
+        }
+        if (existed[i]) fs::permissions(tmpOf(i), fs::status(files[i].first, ec).permissions(), ec);
+    }
+    // 3. the renames; a failure puts the files already replaced back from their originals
+    for (size_t i = 0; i < files.size(); i++) {
+        fs::rename(tmpOf(i), files[i].first, ec);
+        if (!ec) {
+            replaced[i] = true;
+            continue;
+        }
+        const std::string msg = ec.message();
+        std::string left;
+        for (size_t k = 0; k < i; k++) {
+            if (!replaced[k]) continue;
+            std::string w2;
+            bool back = true;
+            if (existed[k]) back = writeFileAtomic(fs::path(files[k].first), before[k], w2);
+            else fs::remove(files[k].first, ec);
+            if (!back) left += " " + files[k].first;
+        }
+        dropTemps();
+        why = trf("could not replace %s: %s", files[i].first.c_str(), msg.c_str());
+        if (!left.empty()) why += " " + trf("and these could not be put back:%s", left.c_str());
+        return false;
+    }
+    return true;
+}
 
 // ---- languages ----
 

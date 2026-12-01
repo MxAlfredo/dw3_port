@@ -580,6 +580,72 @@ bool addModTableRow(const std::string &mod, const char *table, const char *forma
     return true;
 }
 
+bool removeModTableRow(const std::string &mod, const char *table, const std::string &name, std::string &why) {
+    namespace fs = std::filesystem;
+    const std::string dir = modDirOf(mod);
+    if (dir.empty()) {
+        why = trf("the mod \"%s\" has no folder", mod.c_str());
+        return false;
+    }
+    const fs::path file = fs::path(dir) / "tables" / (std::string(table) + ".json");
+    std::error_code ec;
+    if (!fs::exists(file, ec)) return true; // no table, no row
+    std::ifstream in(file, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    in.close();
+    bool ok = false;
+    ExtJson root = parseText(ss.str(), ok);
+    if (!ok) {
+        why = trf("tables/%s.json of the mod is not valid JSON", table);
+        return false;
+    }
+    const std::string key = mod + ":" + name;
+    bool removed = false;
+    for (int r = 0; r < root.n; r++) {
+        if (root.keys == nullptr || root.keys[r] == nullptr || std::strcmp(root.keys[r], "rows") != 0 || root.v[r].t != 2) continue;
+        ExtJson *rows = &root.v[r];
+        for (int i = 0; i < rows->n && !removed; i++) {
+            if (std::strcmp(rows->keys[i], key.c_str()) != 0) continue;
+            std::free(rows->keys[i]);
+            extJsonFree(&rows->v[i]);
+            for (int k = i; k + 1 < rows->n; k++) {
+                rows->keys[k] = rows->keys[k + 1];
+                rows->v[k] = rows->v[k + 1];
+            }
+            rows->n--;
+            removed = true;
+        }
+    }
+    if (!removed) {
+        extJsonFree(&root);
+        return true;
+    }
+    char *out = nullptr;
+    size_t len = 0;
+    bool written = false;
+    if (extJsonWrite(&root, &out, &len) == 0) {
+        fs::path tmp = file;
+        tmp += ".tmp";
+        {
+            std::ofstream f(tmp, std::ios::binary);
+            f.write(out, static_cast<std::streamsize>(len));
+            written = f.good();
+        }
+        if (written) {
+            fs::rename(tmp, file, ec);
+            written = !ec;
+        }
+        std::free(out);
+    }
+    extJsonFree(&root);
+    if (!written) {
+        why = trf("could not write %s", file.string().c_str());
+        return false;
+    }
+    return true;
+}
+
 bool addModEncounter(const NewEncounter &e, std::string &key, std::string &why) {
     if (!extValidKey(e.name.c_str())) {
         why = tr("the name must be 1 to 48 characters of a-z, 0-9, - and _");
@@ -602,6 +668,12 @@ bool addModSpecial(const std::string &mod, const std::string &name, int primitiv
     const bool number = !arg.empty() && arg.find_first_not_of("0123456789") == std::string::npos;
     const std::string row = "{\"primitive\": " + std::to_string(primitive) + ", \"op\": " + std::to_string(op) + ", \"arg\": " + (number ? arg : "\"" + arg + "\"") + "}";
     if (!addModTableRow(mod, "special_conditions", "special_conditions-v1", name, row, key, why)) return false;
+    refEntriesReload();
+    return true;
+}
+
+bool removeModSpecial(const std::string &mod, const std::string &name, std::string &why) {
+    if (!removeModTableRow(mod, "special_conditions", name, why)) return false;
     refEntriesReload();
     return true;
 }

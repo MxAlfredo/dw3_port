@@ -19,6 +19,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:hasFragileUserData="true"
         android:theme="@style/AppTheme"
         android:hardwareAccelerated="true" >
 

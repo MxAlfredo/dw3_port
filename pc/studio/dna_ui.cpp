@@ -1,5 +1,7 @@
 // The "Pair / DNA" panel and window; see dna_ui.h.
 #include "dna_ui.h"
+#include "documents.h"
+#include "dna_player.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -46,7 +48,7 @@ struct Shots {
     DnaShotPlan plan;
 };
 
-struct Panel {
+struct DnaPanel {
     DnaView view;
     std::map<std::string, FramingDraft> drafts; // by record key
     std::map<std::string, Shots> shots;         // by record key
@@ -70,7 +72,7 @@ struct Panel {
     long long game = 0; // the game "Test this DNA" started (process_launch.h), 0 when none runs
 };
 
-std::map<std::string, Panel> gPanels;
+std::map<std::string, DnaPanel> gPanels;
 
 std::string lastPart(const std::string &ref) {
     const size_t c = ref.find(':');
@@ -151,7 +153,7 @@ std::vector<PartnerChoice> resultChoices(const ContentIndex &ix, const DnaView &
     return out;
 }
 
-void refresh(Panel &p, const std::string &sig, const std::vector<std::string> &forms) {
+void refresh(DnaPanel &p, const std::string &sig, const std::vector<std::string> &forms) {
     if (p.viewSig == sig && p.viewGeneration == p.generation) return;
     p.view = dnaView(forms);
     p.viewSig = sig;
@@ -278,7 +280,7 @@ void shotsPoll(Shots &s) {
 }
 
 // Stops what runs (the window closed: nobody is waiting for the pictures).
-void shotsStopAll(Panel &p) {
+void shotsStopAll(DnaPanel &p) {
     for (auto &kv : p.shots) {
         Shots &s = kv.second;
         if (s.stage != 0) {
@@ -292,7 +294,7 @@ void shotsStopAll(Panel &p) {
 
 // The close-ups of one record: the original form's where its shot holds, the new model's at the same frame with `up` / `back`, and the form that stays. Made by the game itself
 // from the player's disc, in the background, one run at a time; cached by the pair, the framing and the mod's files.
-void drawShots(Panel &p, const ContentIndex &ix, const std::string &mod, const DnaDoc::Rec &rec, int up, int back) {
+void drawShots(DnaPanel &p, const ContentIndex &ix, const std::string &mod, const DnaDoc::Rec &rec, int up, int back) {
     Shots &s = p.shots[rec.key];
     const float em = ImGui::GetFontSize();
     shotsPoll(s);
@@ -398,7 +400,7 @@ void drawFramingSliders(int &up, int &back) {
 }
 
 // The framing of a record already in the file: the numbers are read only until "Edit framing"; the sliders move a draft that reaches the file only with Save.
-void drawFramingOfRecord(Panel &p, const ContentIndex &ix, const std::string &mod, const std::string &record) {
+void drawFramingOfRecord(DnaPanel &p, const ContentIndex &ix, const std::string &mod, const std::string &record) {
     for (const DnaDoc::Rec &r : p.doc.records()) {
         if (mod + ":" + r.key != record) continue;
         FramingDraft &d = p.drafts[r.key];
@@ -432,7 +434,7 @@ void drawFramingOfRecord(Panel &p, const ContentIndex &ix, const std::string &mo
     }
 }
 
-void drawPairRow(Panel &p, const ContentIndex &ix, const std::string &mod, const DnaPair &pr, const std::string &form, int idx, bool canEdit) {
+void drawPairRow(DnaPanel &p, const ContentIndex &ix, const std::string &mod, const DnaPair &pr, const std::string &form, int idx, bool canEdit) {
     const float em = ImGui::GetFontSize();
     ImGui::PushID(idx);
     ImGui::Separator();
@@ -483,6 +485,9 @@ void drawPairRow(Panel &p, const ContentIndex &ix, const std::string &mod, const
         ImGui::EndDisabled();
         if ((!ok || running) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(why.c_str());
         else if (ok && ImGui::IsItemHovered()) uiTooltipText(tr("Starts the game in its battle test and plays this pair's DNA animation with the game's own code: the models, effects, camera and sound. Esc or the window's close button ends it."));
+        ImGui::SameLine();
+        if (ImGui::Button((std::string(ICON_PLAY "  ") + tr("Play in the Studio") + "###studiodna").c_str())) dnaPlayerOpen(form, pr.other, pr.tech);
+        if (ImGui::IsItemHovered()) uiTooltipText(tr("Plays this pair's animation (script 12 of the first form) in the Studio, in its own tab: the first form's model, the effects and the camera, on a clock you can pause and scrub. The models the script brings in are drawn when the Studio can load them, else as boxes."));
     }
     if (!pr.original && canEdit) {
         if (ImGui::Button((std::string(ICON_PENCIL "  ") + tr("Edit") + "###edit").c_str())) {
@@ -516,7 +521,7 @@ void drawPairRow(Panel &p, const ContentIndex &ix, const std::string &mod, const
 
 // A record swaps ONE form of one of the game's pairs for another form, so the editor starts from the game's pair and asks which of its two forms the new one replaces: an
 // original can never sit in a foreign slot, and the result is the pair's own (never moved) unless the record names another.
-void drawEditor(Panel &p, const ContentIndex &ix, const std::string &mod, const std::string &form, bool allowFormPick) {
+void drawEditor(DnaPanel &p, const ContentIndex &ix, const std::string &mod, const std::string &form, bool allowFormPick) {
     const float em = ImGui::GetFontSize();
     (void)form;
     (void)allowFormPick;
@@ -645,7 +650,7 @@ void drawEditor(Panel &p, const ContentIndex &ix, const std::string &mod, const 
     if (!p.error.empty()) ImGui::TextColored(themeError(), "%s", p.error.c_str());
 }
 
-void drawBlast(Panel &p, const ContentIndex &ix, const std::string &mod, const std::string &form, bool canEdit) {
+void drawBlast(DnaPanel &p, const ContentIndex &ix, const std::string &mod, const std::string &form, bool canEdit) {
     const float em = ImGui::GetFontSize();
     const auto it = p.view.blast.find(form);
     if (it == p.view.blast.end()) return;
@@ -684,8 +689,17 @@ void drawBlast(Panel &p, const ContentIndex &ix, const std::string &mod, const s
 
 } // namespace
 
+namespace {
+struct ShotAsk {
+    bool pending = false;
+    std::string id, record;
+    int frames = 0;
+};
+ShotAsk gShotAsk;
+} // namespace
+
 void drawDnaPanel(const char *id, const std::string &mod, const std::vector<std::string> &forms, const ContentIndex &ix) {
-    Panel &p = gPanels[id];
+    DnaPanel &p = gPanels[id];
     if (forms.empty()) {
         ImGui::TextColored(themeTextMuted(), "%s", tr("No forms yet: pick the form it starts as."));
         return;
@@ -751,38 +765,26 @@ void drawDnaPanel(const char *id, const std::string &mod, const std::vector<std:
     const bool own = !mod.empty() && p.form.rfind(mod + ":", 0) == 0;
     drawBlast(p, ix, mod, p.form, own);
     if (!p.message.empty()) ImGui::TextColored(p.messageOk ? themeOk() : themeError(), "%s", p.message.c_str());
+    if (gShotAsk.pending && gShotAsk.id == id && p.doc.isOpen()) { // the screenshot: that record's framing in edit mode and its pictures made
+        p.drafts[gShotAsk.record].begin(p.doc, gShotAsk.record);
+        p.shots[gShotAsk.record].open = true;
+        p.shots[gShotAsk.record].wantRun = true;
+        gShotAsk.pending = false;
+    }
 }
 
-// ---- the window of a mod's DNA pairs ----
+// ---- the panel's unsaved framings, its pictures made by the game and the screenshot's request ----
 
-namespace {
-struct Window {
-    bool want = false, open = false;
-    std::string mod, key;
-};
-Window W;
-} // namespace
-
-namespace {
-struct ShotAsk {
-    bool pending = false;
-    std::string mod, record;
-    int frames = 0;
-};
-ShotAsk gShotAsk;
-} // namespace
-
-void dnaShotRequest(const std::string &mod, const std::string &record) {
-    dnaWindowRequest(mod, record);
+void dnaShotRequest(const std::string &panelId, const std::string &record) {
     gShotAsk.pending = true;
-    gShotAsk.mod = mod;
+    gShotAsk.id = panelId;
     gShotAsk.record = record;
     gShotAsk.frames = 0;
 }
 
 bool dnaShotReady() {
     if (gShotAsk.pending) return false;
-    const auto it = gPanels.find("window:" + gShotAsk.mod);
+    const auto it = gPanels.find(gShotAsk.id);
     if (it == gPanels.end()) return false;
     const auto sh = it->second.shots.find(gShotAsk.record);
     if (sh == it->second.shots.end() || !sh->second.open) return false;
@@ -790,106 +792,36 @@ bool dnaShotReady() {
     return ++gShotAsk.frames > 6; // the textures are loaded and drawn
 }
 
-void dnaWindowRequest(const std::string &mod, const std::string &key) {
-    const auto old = gPanels.find("window:" + mod);
-    if (old != gPanels.end()) { // a new session of the window: the framing "Recommended" goes back to is what the file holds now
-        shotsStopAll(old->second);
-        gPanels.erase(old);
-    }
-    W.want = true;
-    W.mod = mod;
-    W.key = key;
+void dnaPanelsPoll() {
+    for (auto &kv : gPanels) // a game making pictures is read even while no panel is drawn: its output must not fill the pipe
+        for (auto &sh : kv.second.shots) shotsPoll(sh.second);
 }
 
-bool dnaWindowIsOpen() { return W.open; }
-
-namespace {
-bool framingUnsaved(const std::string &mod) {
-    const auto it = gPanels.find("window:" + mod);
+bool dnaPanelUnsaved(const std::string &id) {
+    const auto it = gPanels.find(id);
     if (it == gPanels.end()) return false;
     for (const auto &kv : it->second.drafts)
         if (kv.second.dirty()) return true;
     return false;
 }
-} // namespace
 
-void drawDnaWindow(const ContentIndex &ix) {
-    for (auto &kv : gPanels) // a game making pictures is read even while no panel is drawn: its output must not fill the pipe
-        for (auto &sh : kv.second.shots) shotsPoll(sh.second);
-    if (W.want) {
-        W.want = false;
-        W.open = true;
-        ImGui::OpenPopup("###dnawindow");
-    }
-    if (!W.open) return;
-    const ImGuiViewport *vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(ImGui::GetFontSize() * 58, vp->Size.y * 0.8f), ImGuiCond_Appearing);
-    const std::string title = trf("DNA pairs of %s", W.mod.c_str()) + "###dnawindow";
-    if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
-        W.open = false;
-        return;
-    }
-    DnaDoc doc;
-    std::string why;
-    std::vector<std::string> forms;
-    if (doc.open(W.mod, why))
-        for (const DnaDoc::Rec &r : doc.records())
-            for (const std::string &f : {r.a, r.b})
-                if (std::find(forms.begin(), forms.end(), f) == forms.end()) forms.push_back(f);
-    if (forms.empty())
-        for (const PartnerChoice &c : partnerFormChoices(ix, "")) forms.push_back(c.ref);
-    ImGui::BeginChild("##dnabody", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()));
-    drawDnaPanel(("window:" + W.mod).c_str(), W.mod, forms, ix);
-    if (gShotAsk.pending && gShotAsk.mod == W.mod) {
-        const auto it = gPanels.find("window:" + W.mod);
-        if (it != gPanels.end() && it->second.doc.isOpen()) {
-            Panel &p = it->second;
-            p.drafts[gShotAsk.record].begin(p.doc, gShotAsk.record);
-            p.shots[gShotAsk.record].open = true;
-            p.shots[gShotAsk.record].wantRun = true;
-            gShotAsk.pending = false;
+bool dnaPanelSave(const std::string &id, std::string &why) {
+    const auto it = gPanels.find(id);
+    if (it == gPanels.end()) return true;
+    bool all = true;
+    for (auto &kv : it->second.drafts)
+        if (kv.second.dirty() && !kv.second.save(it->second.doc, kv.first, why)) {
+            all = false;
+            it->second.message = why;
+            it->second.messageOk = false;
         }
-    }
-    ImGui::EndChild();
-    const auto closeWindow = [&]() {
-        const auto it = gPanels.find("window:" + W.mod);
-        if (it != gPanels.end()) {
-            for (auto &kv : it->second.drafts) kv.second.cancel();
-            shotsStopAll(it->second);
-        }
-        W.open = false;
-        ImGui::CloseCurrentPopup();
-    };
-    bool closeNow = false;
-    if (ImGui::Button(trId("Close"))) {
-        if (framingUnsaved(W.mod)) ImGui::OpenPopup("###framingunsaved");
-        else closeNow = true;
-    }
-    if (ImGui::BeginPopupModal((std::string(tr("Save the framing?")) + "###framingunsaved").c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::TextUnformatted(tr("The framing of a pair has changes that are not saved."));
-        const auto it = gPanels.find("window:" + W.mod);
-        if (ImGui::Button((std::string(tr("Save")) + "###unsavedsave").c_str()) && it != gPanels.end()) {
-            std::string err;
-            bool all = true;
-            for (auto &kv : it->second.drafts)
-                if (kv.second.dirty() && !kv.second.save(it->second.doc, kv.first, err)) {
-                    all = false;
-                    it->second.message = err;
-                    it->second.messageOk = false;
-                }
-            ImGui::CloseCurrentPopup();
-            closeNow = all;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button((std::string(tr("Discard")) + "###unsaveddiscard").c_str())) {
-            ImGui::CloseCurrentPopup();
-            closeNow = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button((std::string(tr("Keep editing")) + "###unsavedkeep").c_str())) ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
-    }
-    if (closeNow) closeWindow();
-    ImGui::EndPopup();
+    return all;
+}
+
+void dnaPanelDrop(const std::string &id) {
+    const auto it = gPanels.find(id);
+    if (it == gPanels.end()) return;
+    for (auto &kv : it->second.drafts) kv.second.cancel();
+    shotsStopAll(it->second);
+    gPanels.erase(it); // the next open reads the framing "Recommended" goes back to from the file
 }

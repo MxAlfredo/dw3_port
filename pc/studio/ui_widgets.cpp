@@ -70,7 +70,7 @@ void uiHintLine(const char *text) {
     uiTextEllipsis(text, &muted, text);
 }
 
-bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked, const Thumb *thumb, bool thumbSlot) {
+bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked, const Thumb *thumb, bool thumbSlot, bool *opened) {
     const ImGuiStyle &st = ImGui::GetStyle();
     const float line = ImGui::GetTextLineHeight();
     const float height = detail.empty() ? line : line * 2 + st.ItemInnerSpacing.y;
@@ -78,6 +78,7 @@ bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, co
     const bool clicked = ImGui::Selectable(id, selected, 0, ImVec2(0, height));
     const bool hovered = ImGui::IsItemHovered();
     if (rightClicked != nullptr) *rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+    if (opened != nullptr) *opened = (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) || (ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter, false));
     const ImVec2 after = ImGui::GetCursorScreenPos();
     const float iconWidth = icon != nullptr ? ImGui::GetFontSize() * 1.6f : 0.0f;
     const float slot = thumbSlot ? height : 0.0f;

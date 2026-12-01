@@ -388,26 +388,6 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
         }
     }
     modContent(b, r, "teams.json", ContentType::Partner);
-    { // DNA pairs (content/dna.json, W33b): listed under Partners, each record an entry that opens the mod's "DNA pairs" window
-        ExtJson dj = ExtJson();
-        const fs::path dpath = dir / "content" / "dna.json";
-        if (readJson(dpath, dj)) {
-            const ExtJson *pairs = extJsonGet(&dj, "pairs");
-            for (int i = 0; pairs != nullptr && pairs->t == 2 && i < pairs->n; i++) {
-                auto word = [&](const char *k) { // the name the browser knows for the reference (an original's), else the key after the colon
-                    const ExtJson *v = extJsonGet(&pairs->v[i], k);
-                    const std::string full = v != nullptr && v->t == 1 && v->str != nullptr ? v->str : "";
-                    const auto known = b.names.find(full);
-                    if (known != b.names.end() && !known->second.empty()) return known->second;
-                    return full.substr(full.find(':') == std::string::npos ? 0 : full.find(':') + 1);
-                };
-                const std::string out = word("digimon");
-                b.add(ContentType::Partner, r->name, ContentOrigin::Own, std::string(r->name) + ":" + pairs->keys[i], std::string(tr("DNA")) + ": " + word("a") + " + " + word("b"),
-                      std::string(tr("DNA pair")) + ", " + word("tech") + (out.empty() ? "" : " -> " + out), dpath.string(), false, dpath.string(), "pairs", pairs->keys[i]);
-            }
-            extJsonFree(&dj);
-        }
-    }
     modContent(b, r, "techs.json", ContentType::Tech);
     modContent(b, r, "items.json", ContentType::Item);
     // cards: c<nnn> is an original card's picture, any other folder a new card
@@ -570,7 +550,7 @@ const char *contentTypeName(ContentType t) {
     case ContentType::Art: return tr("Art");
     case ContentType::Text: return tr("Texts");
     case ContentType::Audio: return tr("Audio");
-    case ContentType::Model: return tr("3D models");
+    case ContentType::Model: return tr("Models");
     case ContentType::Character: return tr("Main character");
     }
     return "";
@@ -627,6 +607,11 @@ ImVec4 contentTypeColour(ContentType t) {
     }
 }
 
+bool contentIsTeam(const ContentEntry &e) {
+    static const std::string suffix = "teams.json";
+    return e.type == ContentType::Partner && e.file.size() >= suffix.size() && e.file.compare(e.file.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
 const std::vector<int> &contentGroup(const ContentIndex &ix, const std::string &source, ContentType t) {
     static const std::vector<int> none;
     const std::string key = groupKey(source, t);
@@ -669,7 +654,9 @@ const ContentEntry *contentAt(const ContentIndex &ix, ContentType t, const std::
 
 void buildContentIndex(StageBrowser &sb) {
     ContentIndex &ix = sb.content;
+    const int generation = ix.generation + 1;
     ix = ContentIndex();
+    ix.generation = generation;
     Builder b{ix, {}};
     char dataBuf[PP_CAP];
     const bool haveData = portPath(PP_DATA, dataBuf, sizeof dataBuf) != 0;
@@ -843,10 +830,10 @@ std::string contentEditNote(ContentType t) {
     case ContentType::Card: return "";
     case ContentType::Digimon: return "";
     case ContentType::Partner: return "";
-    case ContentType::Art: return tr("Import a picture with New art... (any PNG, checked against the loader's rule and reduced to its palette); a sprite's frames and a gym training's timeline are edited from the buttons above.");
-    case ContentType::Text: return tr("Edit the game's texts from the button above (or New text...): the original beside yours, the check of the box, and only the lines you change are written. Stage talks of your own are edited in the stage.");
-    case ContentType::Model: return tr("Edit a model from the button above (or New model...): its donors and motion map beside the original, the baker's own lines and a 3D view of the result. Your glTF and PNG go in the model/ folder of the Digimon.");
-    case ContentType::Audio: return tr("Replace a sound effect or a song from the button above (or New sound...); movies from New movie.... Each file is checked by the loader's own rules.");
+    case ContentType::Art: return tr("Import a picture with + > Picture (any PNG, checked against the loader's rule and reduced to its palette); double-click a picture to open the importer, its sprite animation or the gym training's timeline.");
+    case ContentType::Text: return tr("Double-click a text to edit the game's texts (or + > Text): the original beside yours, the check of the box, and only the lines you change are written. Stage talks of your own are edited in the stage.");
+    case ContentType::Model: return tr("Double-click a model to edit it (or + > 3D model): its donors and motion map beside the original, the baker's own lines and a 3D view of the result. Your glTF and PNG go in the model/ folder of the Digimon.");
+    case ContentType::Audio: return tr("Double-click a sound bank to replace a sound effect or a song (or + > Sound); movies from + > Movie. Each file is checked by the loader's own rules.");
     case ContentType::Character: return "";
     }
     return "";

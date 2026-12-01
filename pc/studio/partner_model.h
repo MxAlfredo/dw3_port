@@ -25,6 +25,12 @@ std::vector<PartnerChoice> partnerFormChoices(const ContentIndex &ix, const std:
 std::vector<PartnerChoice> partnerMemberChoices(const ContentIndex &ix);                       // what a team can hold: the eight originals and every mod's partner
 std::string partnerFormTitle(const ContentIndex &ix, const std::string &ref);                  // "Betamon", the reference itself when nothing names it
 std::string partnerChoiceTitle(const ContentIndex &ix, const std::string &ref);                // a partner reference as a name ("Veemon")
+// W36b: the line the game gives an original partner: [0] the form it starts as, [1] the first form it learns (no earlier form needed, the lowest Lv.), [2] the form that asks
+// [1] as an earlier form (else the first that asks any). `ref` is "dw3:digimon/<id>", "" when the game's tables do not say; `title` its name.
+struct PartnerLineForm {
+    std::string ref, title;
+};
+std::vector<PartnerLineForm> partnerOriginalLine(const std::string &baseRef);
 std::string partnerFolderOfId(int id); // an original partner's folder name ("agumon"), "" when there is none
 std::string partnerStatWord(const std::string &stat); // "level" -> "Level" in the UI language; a resistance number ("9") by name, "none" for ""
 
@@ -209,7 +215,14 @@ std::string partnerSuggestKey(const std::string &mod, const std::string &name);
 
 // The lines of the partner pack checklist: what is done and what is not yet, from the files and the loaders' results.
 // W29: a step the checklist can fix with one button (new_digimon.h newDigimonFix); `fixKey` is the Digimon form (or the partner) it is about, `fixArg` a reference index.
-enum PackFix { FixNone = 0, FixFill, FixKeepBaseTech, FixCopyArt, FixPlace, FixValidate };
+// W36c: FixMakeTeam / FixAddQuest write what the checklist says is missing (the team of the first two originals, the two quest rows; `fixKey` is the partner); FixOpenTab /
+// FixOpenForm write nothing: they are the button that opens the exact place where the step is done (`fixArg` the partner window's tab, 0 Summary .. 7 Texts; `fixKey` the form
+// whose record opens), and the window that shows the checklist does it.
+enum PackFix { FixNone = 0, FixFill, FixKeepBaseTech, FixCopyArt, FixPlace, FixValidate, FixMakeTeam, FixAddQuest, FixOpenTab, FixOpenForm };
+// The partner window's tabs, in the order of its tab bar.
+enum PartnerTab { TabSummary = 0, TabForms, TabDna, TabLab, TabTechniques, TabEquipment, TabPictures, TabTexts };
+// The two originals a starter team gets when the modder picks none: the first two that are not the base (`pick` holds the picks that are set; empty ones are filled).
+void partnerDefaultTeamPicks(const std::string &base, std::string pick[2]);
 struct PackStep {
     enum State { Done, Pending, Manual } state = Pending;
     std::string label, detail;
@@ -226,19 +239,28 @@ void partnerResetLoaders();
 // `partner` is the partner's key inside `mod`; `team` the team's ("" when none). Runs the loaders once.
 std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string &partner, const std::string &team);
 // The wizards, without the window: what "New partner pack..." and "New enemy..." do. partnerMakePack writes, in this order (each step needs the one before): the forms
-// (digimon/<key>[-2|-3]/ based on the original partner's first form, optionally with every model donor set to it), the partner with its evolution links, the
+// (digimon/<key>[-2|-3]/, each based on its own original partner form (W36b), optionally with every model donor set to it), the partner with its evolution links, the
 // starter team (the base's two companions: the first two originals that are not the base) and the two unlock quest rows; then the checklist. A failed step stops
 // and says why; what was written before it stays (the checklist shows it).
+// One form of a partner pack: its name and the original partner form it starts as.
+struct PackForm {
+    std::string name; // "" = the partner's name; written for every language the record has (editable later)
+    std::string from; // "dw3:digimon/<id>": the original partner form this one starts as; "" = the base partner's own line (form 1 the one it starts as, 2 and 3 the ones it learns)
+};
 struct PackRequest {
     std::string mod, key, name, base; // base: "dw3:partner/3"
     int forms = 3;                    // 1..3
+    PackForm form[3];                 // W36b: each form starts from its own original (never one fixed template)
     bool team = true, quest = true, model = true;
+    // The starter team: the partner and these two originals ("dw3:partner/N"; "" = the first originals that are not the base).
+    std::string teamMembers[2];
     // W29 (New Digimon wizard): the model by reference (model) or the form's own model started from an original (ownModel; modelFrom: the original partner form whose model it
-    // starts from, 0 = the base's); the empty motion slots of a borrowed model play a filled slot; the base's 2D art copied into the partner's folder; the levels of the
-    // two evolution links (the example pack's 10 and 30).
+    // starts from, 0 = the form's own original); the empty motion slots of a borrowed model play a filled slot; the base's 2D art copied into the partner's folder; the Lv. of
+    // the two evolution links (W36b: 5 and 20, the levels the originals' own links ask) and the DV Lv. the third form's link asks of the second (default 20).
     bool ownModel = false, fill = true, copyArt = true;
     int modelFrom = 0;
-    int evoLevel[2] = {10, 30};
+    int evoLevel[2] = {5, 20};
+    int needLevel = 20;
 };
 struct PackResult {
     std::string partner, team; // the keys made ("" when none)

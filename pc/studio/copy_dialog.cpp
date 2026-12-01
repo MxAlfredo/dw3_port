@@ -109,7 +109,7 @@ bool drawCopyDialog(CopyDialog &d, CopyRequest &req) {
         ImGui::TextWrapped(tr("Copies %s into a mod as a stage you can edit. The background and the objects' sprites stay the game's own (referenced, not copied); "
                               "the floor, areas and triggers are copied from the original."),
                            d.originalName.c_str());
-    if (!d.patch && !d.canCopy) ImGui::TextDisabled("%s", tr("To start from a stage of the game instead, open it from the Original game list first."));
+    if (!d.patch && !d.canCopy) ImGui::TextDisabled("%s", tr("To start from a stage of the game instead, pick it in the Original filter of the Mods browser and open it first."));
     ImGui::Spacing();
 
     std::vector<int> mods = candidateMods();

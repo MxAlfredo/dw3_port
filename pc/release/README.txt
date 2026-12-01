@@ -1,4 +1,4 @@
-DW3 Port 2.2.0
+DW3 Port 2.2.1
 ==============
 
 Downloads, new versions and the source: https://github.com/MxAlfredo/dw3_port/releases
@@ -15,11 +15,11 @@ Italian (often named "Digimon World 2003 (Europe) (En,Fr,De,Es,It)"), as a
 Getting started
 ---------------
 
-The downloads of version 2.2.0 are named:
-  DW3Port-2.2.0-Setup.exe               Windows installer
-  DW3Port-2.2.0-windows-portable.zip    Windows, portable
-  DW3Port-2.2.0-x86_64.AppImage         Linux
-  DW3Port-2.2.0-android.apk             Android
+The downloads of version 2.2.1 are named:
+  DW3Port-2.2.1-Setup.exe               Windows installer
+  DW3Port-2.2.1-windows-portable.zip    Windows, portable
+  DW3Port-2.2.1-x86_64.AppImage         Linux
+  DW3Port-2.2.1-android.apk             Android
 
 Windows, installer (DW3Port-...-Setup.exe)
   Run it. On the "Your game" page, choose your disc image and, if you want to
@@ -55,6 +55,24 @@ Controllers work too (Xbox, PlayStation and most others).
 F1 (or Select on the controller) opens the options: controls, video (with the
 battle speed), display, audio and language. The language list includes
 "Espanol Latam".
+
+
+What's new in 2.2.1
+-------------------
+
+A quick fix release. Your saves, settings and mods load as they are.
+
+  - First start: the window opens right away with a progress screen (step, bar and file
+    count) instead of a black screen while the game prepares its data. The game now writes
+    only what it reads; the modder-only exports (raw data, partners, menus, stage objects,
+    cards, sprites) are off by default, and stage data is only prepared when a mod has stages.
+  - Android: the touch controls were hidden on the first start; they show right away now.
+  - Windows: a disc picked from a folder with accents (or a user name with accents) opens
+    now; before, the game said it could not open the file (needs Windows 10 version 1903+).
+  - Android: when you uninstall the app, the system now asks whether to keep the app's
+    data (your saves).
+  - Mod Studio: fixes for crashes when a technique preview stops, and the Start tab no
+    longer shares a frame with a document.
 
 
 What's new in 2.2.0

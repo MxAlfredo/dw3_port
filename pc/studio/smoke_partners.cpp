@@ -210,6 +210,14 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     }
     d.close();
 
+    // 1b. a partner of a mod asked for by its short key ("betamon", as a screenshot flag or a script may) is the same partner: the game's loaders know it as "<mod>:betamon" (the red line of W38d's screenshot)
+    if (disc) {
+        if (!d.open(mod, "betamon", false, &b.content, why)) return fail(err, "open betamon by its short key: " + why);
+        if (d.key() != mod + ":betamon" || !d.checked() || !d.loaded() || !d.problems().empty()) return fail(err, "Betamon opened by its short key is not the partner the loaders took: key " + d.key() + ", " + (d.problems().empty() ? std::string("not loaded") : d.problems()[0]));
+        std::printf("partners: Betamon opened by its short key is \"%s\", taken by the loaders with 0 lines\n", d.key().c_str());
+        d.close();
+    }
+
     // 2. betamon-pack's Betamon: forms, links with requirements, the tree
     if (!d.open(mod, mod + ":betamon", false, &b.content, why)) return fail(err, "open betamon: " + why);
     if (!d.editable() || d.base() != "dw3:partner/3" || d.firstForm() != mod + ":betamon" || d.evolutions().size() != 46 || d.text(0, 2) != "Betamon") return fail(err, "Betamon did not read back (base 3, 46 links: the own line then the 44 forms in the shape of the original partners' lists)");

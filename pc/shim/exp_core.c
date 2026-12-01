@@ -177,6 +177,8 @@ int expPut(const ExpSink *s, const char *rel, const void *bytes, size_t len) {
     TdFileState state;
     TdExtractAction act;
 
+    expTick(s->tag);
+
     if (snprintf(path, sizeof path, "%s/%s", s->dir, rel) >= (int)sizeof path) {
         plogLine(s->tag, "path too long: %s\n", rel);
         return -1;

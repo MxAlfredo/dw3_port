@@ -11,6 +11,8 @@
 #include "imgui.h"
 #include "mod_zip.h"
 #include "stage_copy.h"
+#include "content_delete.h"
+#include "content_copy.h"
 #include "file_dialog.h"
 
 namespace {
@@ -19,9 +21,15 @@ namespace {
 const char *const kPopupId = "###manage-action";
 const char *const kResultPopupId = "###manage-result";
 
-bool isDelete(ManageKind k) { return k == ManageKind::DeleteMod || k == ManageKind::DeleteStage; }
+bool isDelete(ManageKind k) { return k == ManageKind::DeleteMod || k == ManageKind::DeleteStage || k == ManageKind::DeleteDigimon || k == ManageKind::DeletePartner || k == ManageKind::DeleteContent; }
+bool isContentCopy(ManageKind k) { return k == ManageKind::RenameContent || k == ManageKind::DuplicateContent; }
 
-const char *titleOf(ManageKind k) {
+std::string titleOf(const ManageUi &u) {
+    const ManageKind k = u.pending.kind;
+    const char *noun = u.pending.target.noun.c_str();
+    if (k == ManageKind::DeleteContent) return trf("Delete %s", noun);
+    if (k == ManageKind::RenameContent) return trf("Rename %s", noun);
+    if (k == ManageKind::DuplicateContent) return trf("Duplicate %s", noun);
     switch (k) {
     case ManageKind::NewMod: return tr("New mod");
     case ManageKind::RenameMod: return tr("Rename mod");
@@ -29,6 +37,8 @@ const char *titleOf(ManageKind k) {
     case ManageKind::RenameStage: return tr("Rename stage");
     case ManageKind::DuplicateStage: return tr("Duplicate stage");
     case ManageKind::DeleteStage: return tr("Delete stage");
+    case ManageKind::DeleteDigimon: return tr("Delete Digimon");
+    case ManageKind::DeletePartner: return tr("Delete partner package");
     case ManageKind::InstallZip: return tr("Install mod");
     default: return tr("Mods");
     }
@@ -36,8 +46,24 @@ const char *titleOf(ManageKind k) {
 
 bool nameOk(const ManageUi &u) {
     std::string n = u.name;
+    if (isContentCopy(u.pending.kind)) return contentKeyValid(n) && !u.blocked;
     if (u.pending.kind == ManageKind::NewMod || u.pending.kind == ManageKind::RenameMod) return validModFolderName(n);
     return validNewStageName(n);
+}
+
+// The preview of a rename or duplicate for the name typed now: what is made, which files get the new name, the warnings. A name that cannot be used says why (and blocks the button).
+void previewCopy(ManageUi &u) {
+    u.previewFor = u.name;
+    CopyPlan plan;
+    std::string why;
+    const CopyHow how = u.pending.kind == ManageKind::RenameContent ? CopyHow::Rename : CopyHow::Duplicate;
+    if (contentCopyPlan(how, u.pending.target, u.name, plan, why)) {
+        u.detail = contentCopyText(plan);
+        u.blocked = false;
+    } else {
+        u.detail = why;
+        u.blocked = true;
+    }
 }
 
 bool endsWithZip(const std::string &p) {
@@ -54,7 +80,9 @@ void manageBegin(ManageUi &u, ManageKind kind, const std::string &mod, const std
     u.pending.kind = kind;
     u.pending.mod = mod;
     u.pending.stage = stage;
+    u.pending.key = kind == ManageKind::DeleteDigimon || kind == ManageKind::DeletePartner ? stage : "";
     u.detail.clear();
+    u.blocked = false;
     u.openStageNote.clear();
     u.kindChoice = 0;
     std::string initial;
@@ -71,6 +99,47 @@ void manageBegin(ManageUi &u, ManageKind kind, const std::string &mod, const std
     } else if (kind == ManageKind::DeleteStage) {
         std::string dir = modsDir + "/" + mod + "/stages/" + stage;
         u.detail = trf("Moves the stage %s:%s (%s) to %s.", mod.c_str(), stage.c_str(), dir.c_str(), trashDestinationText(dir, modsDir).c_str());
+    }
+    if (kind == ManageKind::DeleteDigimon || kind == ManageKind::DeletePartner) { // W36a: the exact list, before confirming
+        DeletePlan plan;
+        std::string why;
+        if (contentDeletePlan(kind == ManageKind::DeletePartner ? DeleteWhat::Partner : DeleteWhat::Digimon, mod, stage, plan, why)) {
+            u.detail = contentDeleteText(plan);
+        } else {
+            u.detail = why;
+            u.blocked = true;
+        }
+    }
+    u.openRequested = true;
+}
+
+void manageBeginContent(ManageUi &u, ManageKind kind, const ContentTarget &target) {
+    u.pending = ManageRequest();
+    u.pending.kind = kind;
+    u.pending.mod = target.mod;
+    u.pending.target = target;
+    u.detail.clear();
+    u.blocked = false;
+    u.openStageNote.clear();
+    u.kindChoice = 0;
+    u.previewFor.clear();
+    const std::string bareName = target.key.rfind(target.mod + ":", 0) == 0 ? target.key.substr(target.mod.size() + 1) : target.key;
+    if (kind == ManageKind::DeleteContent) {
+        DeletePlan plan;
+        std::string why;
+        if (contentDeleteTargetPlan(target, plan, why)) {
+            u.detail = contentDeleteText(plan);
+        } else {
+            u.detail = why;
+            u.blocked = true;
+        }
+    } else {
+        std::snprintf(u.name, sizeof u.name, "%s", kind == ManageKind::RenameContent ? bareName.c_str() : (bareName + "-copy").c_str());
+        previewCopy(u);
+        if (kind == ManageKind::RenameContent) { // the name is the old one until the user types: nothing to preview yet
+            u.detail = tr("Type the new name.");
+            u.blocked = true;
+        }
     }
     u.openRequested = true;
 }
@@ -149,7 +218,7 @@ bool drawManageDialogs(ManageUi &u, ManageRequest &req) {
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 28, 0), ImVec2(ImGui::GetFontSize() * 40, 4000));
     if (ImGui::BeginPopupModal(popupName.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ManageKind k = u.pending.kind;
-        ImGui::TextUnformatted(titleOf(k));
+        ImGui::TextUnformatted(titleOf(u).c_str());
         ImGui::Separator();
         bool go = false, canGo = true;
         if (k == ManageKind::InstallZip) {
@@ -159,7 +228,18 @@ bool drawManageDialogs(ManageUi &u, ManageRequest &req) {
         } else if (isDelete(k)) {
             ImGui::TextWrapped("%s", u.detail.c_str());
             ImGui::Spacing();
-            ImGui::TextWrapped("%s", tr("Nothing is deleted for good: you can put it back from there."));
+            if (!u.blocked) ImGui::TextWrapped("%s", tr("Nothing is deleted for good: you can put it back from there."));
+        } else if (isContentCopy(k)) {
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 16);
+            uiPushMono();
+            if (ImGui::InputText(trId("name"), u.name, sizeof u.name, ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_EnterReturnsTrue)) go = true;
+            uiPopMono();
+            if (u.previewFor != u.name) previewCopy(u);
+            ImGui::Spacing();
+            if (u.blocked) ImGui::TextColored(themeError(), "%s", u.detail.c_str());
+            else ImGui::TextWrapped("%s", u.detail.c_str());
+            canGo = nameOk(u);
         } else {
             if (k == ManageKind::NewMod) ImGui::TextWrapped("%s", tr("A new mod: a folder with a mod.json, a README.txt and the folders of its kind."));
             else if (k == ManageKind::RenameMod)
@@ -190,7 +270,8 @@ bool drawManageDialogs(ManageUi &u, ManageRequest &req) {
             ImGui::TextWrapped("%s", u.openStageNote.c_str());
         }
         ImGui::Spacing();
-        const char *label = k == ManageKind::InstallZip ? trId("Replace") : isDelete(k) ? trId("Move to trash") : k == ManageKind::NewMod ? trId("Create") : k == ManageKind::DuplicateStage ? trId("Duplicate") : trId("Rename");
+        const char *label = k == ManageKind::InstallZip ? trId("Replace") : isDelete(k) ? trId("Move to trash") : k == ManageKind::NewMod ? trId("Create") : (k == ManageKind::DuplicateStage || k == ManageKind::DuplicateContent) ? trId("Duplicate") : trId("Rename");
+        if (u.blocked) canGo = false;
         if (!canGo) ImGui::BeginDisabled();
         if (ImGui::Button(label)) go = true;
         if (!canGo) ImGui::EndDisabled();

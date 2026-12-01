@@ -54,9 +54,14 @@ typedef struct StudioOptions {
     const char *shotBehaviour; /* "--studio-shot-behaviour <actorId>": the screenshot is taken with that actor selected (the Inspector shows its behaviour; the dialog stays closed); NULL for none */
     const char *shotDialog;    /* "--studio-shot-dialog <actorId> <talk>": the screenshot is taken with that actor's behaviour dialog open on that talk (1 and up; 0 is "Appears when"); NULL for none */
     int shotDialogTalk;
-    const char *startMode;     /* "--studio-mode terrain|objects|events|story|test": starts in that editing mode (the screenshots; the ini keeps the last one otherwise); NULL for the ini's */
+    const char *startWorkspace; /* "--studio-workspace field|battle|characters|data|media|test": starts in that workspace (the screenshots; the ini keeps the last one otherwise); NULL for the ini's */
+    int testWorkspaces;         /* "--studio-test-workspaces": headless proof of the workspaces (each one's panel set, its own layout kept across switches, a 3D model opening Battle, the workspace kept in studio.ini) */
+    const char *startMode;     /* "--studio-mode terrain|objects|events|story|test": starts in that Field tool group ("test": the Test workspace) (the screenshots; the ini keeps the last one otherwise); NULL for the ini's */
     const char *shotSelect;    /* "--studio-shot-select <id>": the screenshot is taken with the item of that id selected (any kind); NULL for none */
-    const char *shotDna;       /* "--studio-shot-dna <mod>:<record>": the screenshot shows that record's DNA window with its framing in edit mode and the reference pictures made (the game runs in the background until they are there) */
+    const char *shotDnaPlay;   /* "--studio-shot-dna-play <n>": the DNA animation of the game's n-th own pair in its tab (with --studio-shot; W37f) */
+    int shotFilter;            /* "--studio-shot-filter <all|own|original|changed>": the browser's filter for the screenshot (-1: as it is) */
+    int shotTechSection, shotTechCaster; /* "--studio-shot-tech-section <n>[:<caster>]": with --studio-shot-record on a technique: that section of its document (0 Stats .. 4 Used by) and the n-th Digimon that plays it */
+    const char *shotDna;       /* "--studio-shot-dna <mod>:<partner key>:<record>": the screenshot shows the partner document's DNA tab on that record with its framing in edit mode and the reference pictures made (the game runs in the background until they are there) */
     const char *shotMod;       /* "--studio-shot-mod <mod>": the screenshot is taken with that mod picked in the Mods panel (the Inspector shows its description); NULL for none */
     int shotHover;             /* "--studio-shot-hover <x> <y>": the screenshot is taken with the map tooltip of the point (x, y) of the map (in map pixels) shown, as if the cursor were there */
     int shotHoverX, shotHoverY;
@@ -77,6 +82,12 @@ typedef struct StudioOptions {
     int testPartners;    /* "--studio-test-partners": headless proof of the partner form (original partners read-only, the evolution tree, numbers refused with the loader's ranges, Save and the game's loaders, equipment, a team, the New partner pack and New enemy wizards with their live checklists); run it on a scratch user folder with a copy of the mods; give the disc as boot's first argument to run the enemy loader checks */
     int testPreviews;    /* "--studio-test-previews": headless proof of the 2D/3D previews (a Digimon's model, a partner's portrait/icon/field frame with the base's fallback, an encounter's enemies, one live view at a time freed when its form closes); run it on a scratch user folder with a copy of the mods; give the disc as boot's first argument */
     int testNewDigimon;  /* "--studio-test-new-digimon": headless proof of the New Digimon template (an enemy with a borrowed model and its fill, techniques checked per model, a place in an encounter, an own model, a partner pack with the base's art and evolution levels, the checklist's fix buttons); run it on a scratch user folder with a copy of the mods; give the disc as boot's first argument */
+    const char *shotEffect; /* "--studio-shot-effect <id>[:<tick>]": the Effects panel on that sprite effect (paused at the tick, halfway by default); with --studio-shot */
+    int testBattleStages; /* "--studio-test-battle-stages": headless proof of the battle stages (W37g) */
+    int testTechniquePlay; /* "--studio-test-technique-play": headless proof of "Play technique" and of what a technique asks of a fighter (W37c, W37d); same scratch folder as --studio-test-scripts */
+    int testEffects;     /* "--studio-test-effects": headless proof of the 2D effects a mod brings (W37f): made from authored pictures, used by a script, validated and played in the game */
+    int testScriptEdit;  /* "--studio-test-script-edit": headless proof of authoring a technique script for a mod Digimon (W37e); same scratch folder as --studio-test-scripts */
+    int testScripts;     /* "--studio-test-scripts": headless proof of the technique scripts (the 18 scripts of every original fighter of the disc decode, a mod Digimon reads its effects donor's); run it on a scratch user folder with a copy of the mods; give the disc as boot's first argument */
     int testModels;      /* "--studio-test-models": headless proof of the 3D model editor (the model.json form, Save keeping the members it does not edit, the baker's lines, New model, the 3D view's triangles, the importer check); run it on a scratch user folder with a copy of pc/test_fixtures/studio_models/model-fixture */
     const char *shotModel; /* "--studio-shot-model <mod>:<key>[:<slot>]": the screenshot is taken with the 3D model window open on that model (and that motion slot, paused halfway) */
     int testArtImport;   /* "--studio-test-art-import": headless proof of the W5 art import (every kind checked against its loader's rule, reduced, written and read back; the sprite and training editors saved and parsed by the game's own parsers); run it on a scratch user folder with copies of the mods */
@@ -87,14 +98,19 @@ typedef struct StudioOptions {
     int testAudio;       /* "--studio-test-audio": headless proof of W6 sounds and movies (a WAV and an AVI of the test's own checked by the loaders' code, written into a mod, refused with the loaders' words); same scratch folder */
     const char *shotMedia; /* "--studio-shot-media <mod>:texts:<lang>:<FILE>:<entry> | <mod>:audio:<BANK>[:<file>] | <mod>:movies[:<NAME>]": the screenshot is taken with the Texts and sounds window open on that */
     int testRecords;     /* "--studio-test-records": headless proof of the item and technique forms (new item from a base, edit and round-trip through the shim's loader, a description that overflows the box, the base picker with names, a technique the game gives no name); run it on a scratch user folder with a copy of the mods */
-    const char *shotNew; /* "--studio-shot-new <mod>:<item|tech|card|digimon>": the screenshot is taken with that mod's "Start from..." dialog open */
+    const char *shotNew; /* "--studio-shot-new <mod>:<item|tech|card|wizard-partner>": the screenshot is taken with that mod's "Start from..." dialog open */
     int shotPartnerTab;        /* "--studio-shot-partner-tab <0..7>": with --studio-shot-record <mod>:partner:..., the partner window opens on that tab (0 Summary, 1 Forms and evolution, 2 Pair / DNA, 3 Digimon Lab, 4 Techniques, 5 Compatible equipment, 6 Pictures and model, 7 Texts) */
+    int shotDirty; /* "--studio-shot-dirty": with --studio-shot-record, the record gets a change and its tab is closed, so the screenshot shows the "Unsaved changes" question */
     const char *shotRecord; /* "--studio-shot-record <mod or ->:<item|tech>:<key>": the screenshot is taken with that record open in its form */
     const char *shotTable; /* "--studio-shot-table <mod or ->:<table>[:<row key>]": the screenshot is taken with that table open in the table editor */
     const char *shotBrowser; /* "--studio-shot-browser <mod or ->:<type number>:<key>" (types in the order of ContentType, 0 = stages): the screenshot is taken with that entry picked in the Mods panel (its mod and kind open) and summarised in the Inspector */
     int testZip;         /* "--studio-test-zip": headless proof of exporting a mod as .zip and installing one (entries, byte-equal reinstall, replace, refused archives) on a scratch user folder with a copy of training-field */
     const char *deleteUi; /* "--studio-test-delete-ui <mod>[:<stage>]": deletes that mod or stage through the Mods panel's own path (the confirmed dialog) while the window draws, then draws a few more frames and exits; run it on a scratch user folder */
+    const char *shotBar; /* "--studio-shot-bar <File|Edit|View|Content|Test|Help>": the screenshot (--studio-open) is taken with that menu of the menu bar open; NULL for none */
     const char *shotMenu; /* "--studio-shot-menu <mod>[:<stage>]": the screenshot (--studio-shot without --studio-open) is taken with that mod's or stage's context menu open; NULL for none */
+    const char *shotRow; /* "--studio-shot-row <verb 0..7>:<source>:<key>" (W38c): the screenshot is taken after that row's verb ran (Delete, Rename, Duplicate and Show usages open their dialogs); the source is empty for an original */
+    int shotPlus;        /* "--studio-shot-plus": the screenshot is taken with the "+" menu of the browser open */
+    int shotVerb;        /* "--studio-shot-verb <0..7>": with --studio-shot-menu, the tooltip of that menu item (the reason a disabled one gives) is shown as if the pointer were on it; -1 none */
     const char *disc;    /* "boot <disc> --studio ...": the disc the command line named, NULL for none (Test then looks for the one the game remembers) */
     int testExport;      /* "--studio-test-export": headless proof of the first-open flow: empty data is detected, the export child runs (disc: DW3_TEST_DISC or the remembered one), progress is parsed, the Studio rescans */
     int shotFirstOpen;   /* "--studio-shot-first-open": the screenshot is taken with the first-open panel open */

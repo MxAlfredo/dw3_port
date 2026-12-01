@@ -77,6 +77,8 @@ struct MechEvolutions {
     int used = 0;                  // the rows that name a form
 };
 const MechEvolutions &mechEvolutions();
+// The original fighter ("dw3:digimon/<id>") a table value names (DIGIMON_DATA row + 1), 0 when it names none (W36b: the wizard starts a form from it).
+int mechFormFighter(int rowPlusOne);
 // "Greymon" for the form a table value names (DIGIMON_DATA row + 1), "" when it names none.
 std::string mechFormName(int rowPlusOne);
 // What the entry asks, in words: "Agumon at level 20", "Strength 280"; "" when it asks nothing.

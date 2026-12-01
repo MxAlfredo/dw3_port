@@ -11,21 +11,21 @@ contenido nuevo, imágenes, audio, escenarios, modelos) con un editor visual, el
 > todo de ella en tu equipo. Es un proyecto de fans, sin relación con Bandai Namco ni Sony ni
 > respaldo de ellas.
 
-**Jugadores:** [baja la versión 2.2.0](https://github.com/MxAlfredo/dw3_port/releases/latest), instálala y apúntala a tu propio disco.
+**Jugadores:** [baja la versión 2.2.1](https://github.com/MxAlfredo/dw3_port/releases/latest), instálala y apúntala a tu propio disco.
 **Modders:** abre el [DW3 Mod Studio](#dw3-mod-studio) (incluido en las descargas de Windows y Linux) o empieza por la [guía de mods](docs/modding/README.md): un primer mod en 5 minutos, dónde van los mods en
 cada sistema (también Android), las herramientas y los formatos de archivo. Errores e ideas: [issues](https://github.com/MxAlfredo/dw3_port/issues).
 
 ## Descarga
 
-Baja la versión **2.2.0** desde **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (cada archivo está en
+Baja la versión **2.2.1** desde **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (cada archivo está en
 `SHA256SUMS`; las versiones anteriores están en la misma página):
 
 | Sistema | Archivo |
 |---|---|
-| Windows (recomendado) | `DW3Port-2.2.0-Setup.exe`: instalador; pide tu disco y, si quieres, una tarjeta de memoria de un emulador |
-| Windows, portátil | `DW3Port-2.2.0-windows-portable.zip`: descomprímelo donde quieras, pon tu disco en `game/` y abre `DW3.exe` |
-| Linux (x86_64, glibc 2.34+, de 2022 en adelante) | `DW3Port-2.2.0-x86_64.AppImage`: dale permiso de ejecución y ábrelo |
-| Android 10+ (arm64) | `DW3Port-2.2.0-android.apk`: cópialo al equipo, ábrelo y permite instalar desde ese origen; la app pide tu disco con el selector de archivos del sistema |
+| Windows (recomendado) | `DW3Port-2.2.1-Setup.exe`: instalador; pide tu disco y, si quieres, una tarjeta de memoria de un emulador |
+| Windows, portátil | `DW3Port-2.2.1-windows-portable.zip`: descomprímelo donde quieras, pon tu disco en `game/` y abre `DW3.exe` |
+| Linux (x86_64, glibc 2.34+, de 2022 en adelante) | `DW3Port-2.2.1-x86_64.AppImage`: dale permiso de ejecución y ábrelo |
+| Android 10+ (arm64) | `DW3Port-2.2.1-android.apk`: cópialo al equipo, ábrelo y permite instalar desde ese origen; la app pide tu disco con el selector de archivos del sistema |
 
 Cada descarga trae un `LEEME.txt` / `README.txt` con los controles, dónde quedan tus partidas y qué
 hacer si algo falla.
@@ -40,13 +40,15 @@ hacer si algo falla.
 
 ## Estado
 
+La versión 2.2.1 es un arreglo rápido: el primer inicio muestra una pantalla de progreso en vez de una negra y escribe solo los datos que el juego lee, los controles táctiles de Android aparecen en el primer inicio, y el Studio tiene arreglos de cierres inesperados.
+
 La versión 2.2.0 agrega pares de digievolución DNA moddeables, velocidad de batalla x3, escenarios de fondo marino y túnel del safari, la tabla del Laboratorio Digimon para compañeros de mods, y un Studio con ventana de compañero en pestañas, técnicas editadas ahí mismo, botones para subir cada imagen reemplazable y animaciones agrupadas en técnicas completas. Las partidas, los ajustes y los mods de 2.1.0 cargan tal cual (ver las notas de la versión). Los errores son bienvenidos como *issues*: en [CONTRIBUTING.md](CONTRIBUTING.md) está qué incluir.
 
 ## DW3 Mod Studio
 
 Las descargas de Windows y Linux traen el **DW3 Mod Studio**, un editor visual de mods (no en Android). Se abre
 iniciando el juego con `--studio`: `DW3.exe --studio` en Windows (desde una terminal en la carpeta de instalación, o un
-acceso directo con ese argumento) y `./DW3Port-2.2.0-x86_64.AppImage --studio` en Linux. El juego tiene que conocer tu
+acceso directo con ese argumento) y `./DW3Port-2.2.1-x86_64.AppImage --studio` en Linux. El juego tiene que conocer tu
 disco antes (ábrelo una vez normalmente). Con él puedes:
 
 - **Armar escenarios** como en un motor de juegos, por modos (Terreno, Objetos, Personajes y eventos, Historia, Probar):
@@ -139,7 +141,7 @@ Las versiones se arman en una máquina Linux con MinGW-w64, NSIS (`makensis`), D
 desde un checkout limpio después de `scripts/fetch_deps.sh`:
 
 ```sh
-pc/make_release.sh <versión>      # por ejemplo 2.2.0
+pc/make_release.sh <versión>      # por ejemplo 2.2.1
 ```
 
 Escribe `pc/build-release/<versión>/`: el instalador y el zip portátil de Windows, el AppImage de Linux

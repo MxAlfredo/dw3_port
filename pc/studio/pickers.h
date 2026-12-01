@@ -33,6 +33,9 @@ struct NewEncounter {
 bool addModEncounter(const NewEncounter &e, std::string &key, std::string &why);
 // A new special condition of the mod: the row "<mod>:<name>" of tables/special_conditions.json with its primitive, op and arg (a number, or a partner's name). Same rules as addModEncounter.
 bool addModSpecial(const std::string &mod, const std::string &name, int primitive, int op, const std::string &arg, std::string &key, std::string &why);
+// W36a: the opposite: takes the row "<mod>:<name>" out of tables/<table>.json (every other row kept; no file or no such row is fine). removeModSpecial does it for special_conditions.
+bool removeModTableRow(const std::string &mod, const char *table, const std::string &name, std::string &why);
+bool removeModSpecial(const std::string &mod, const std::string &name, std::string &why);
 
 // Inspector pieces. The first shows the actor's current look and a button that opens the character picker; the second is one
 // battle's encounter field (a button with the encounter's name that opens the encounter picker) and returns true in the frame a

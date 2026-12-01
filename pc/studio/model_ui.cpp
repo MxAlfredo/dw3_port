@@ -19,6 +19,12 @@
 #include "model_doc.h"
 #include "model_scene.h"
 #include "model_techs.h"
+#include "tech_edit.h"
+#include "tech_edit_ui.h"
+#include "tech_fit_ui.h"
+#include "battle_stages.h"
+#include "tech_player.h"
+#include "tech_script.h"
 #include "panels.h"
 #include "process_launch.h"
 #include "record_editor.h"
@@ -27,10 +33,15 @@
 #include "studio.h"
 #include "theme.h"
 #include "ui_widgets.h"
+#include "workspaces.h"
 
 namespace fs = std::filesystem;
 
 const char *const kModelWindow = TR_NOOP("3D model");
+const char *const kSlotsWindow = TR_NOOP("Slots");
+const char *const kTechniquesWindow = TR_NOOP("Techniques");
+const char *const kModelFormWindow = TR_NOOP("Model");
+const char *const kStageWindow = TR_NOOP("Stage");
 
 extern "C" int dpToolDisc(const char *arg, char *bin, int cap); // shim/disc_picker.c: the disc the command line names, else the one the game remembers
 
@@ -62,6 +73,8 @@ struct State {
     SceneCamera cam;
     bool bothSides = false;
     bool battle = false; // W21h: the game's battle camera instead of the orbit
+    int stage = 1;       // W37g: the battle stage behind the model under the battle camera (-1 none)
+    int presetStage = -2; // the screenshots' stage (-2: the default)
     int slot = -1;       // the motion played: -1 the rest pose
     std::vector<int> seq; // W35e: the steps of a whole technique being played in order (empty: just `slot`)
     bool groupOpen[16] = {}; // the motion map: which whole techniques show their steps (by script)
@@ -72,13 +85,13 @@ struct State {
     char newSlot[8] = "";
     int addSlot = 5;
     ChildProcess child;
-    long long game = 0;     // the game "Play in the game" started (process_launch.h handle), 0 when none runs
     std::string pyOut;
     bool pyRan = false;
     int presetSlot = -2;
     bool scrollEnd = false; // the screenshot of the lower half of the form
     int focus = 0;          // frames left to bring the panel forward (the dock layout may not be ready on the first)
-    int tab = -1;           // the tab a request asks for (0 Slots, 1 Techniques, 2 Model), -1 none
+    int tab = -1;           // the dock a request asks to bring forward (0 Slots, 1 Techniques, 2 Model, 3 Stage), -1 none
+    int tabFrames = 0;      // frames left to ask for it (the dock may not exist yet on the first)
     EffectiveModel eff;     // the Digimon's effective model (Slots and Techniques tabs)
     TechReport techs;
     bool dataValid = false; // eff and techs are current
@@ -210,7 +223,7 @@ void loadViewer(Viewer &v, const std::vector<uint8_t> &blob) {
         v.note = why;
         return;
     }
-    if (!v.scene.texture().empty()) v.tex = cardFaceTexture(0, v.scene.texture().data(), MV_TEX, MV_TEX);
+    if (!v.scene.texture().empty()) v.tex = cardFaceTexture(0, v.scene.texture().data(), v.scene.textureWidth(), MV_TEX);
 }
 
 void refreshViewers() {
@@ -303,6 +316,15 @@ void drawCanvas(const char *id, Viewer &v, ImVec2 size, const ScenePose &pose, c
     std::vector<SceneTri> tris;
     v.scene.triangles(pose, use, ppu, bothSides, tris);
     dl->PushClipRect(q0, q1, true);
+    if (game && S.stage >= 0 && S.stage < battleStageCount()) { // W37g: the battle stage behind the fighter, through the same camera
+        BattleStageScene *st = battleStageScene(S.stage);
+        uint8_t clear[3];
+        battleStageClearColour(S.stage, clear);
+        dl->AddRectFilled(q0, q1, IM_COL32(clear[0], clear[1], clear[2], 255));
+        const double focus[3] = {0, 0, 0};
+        drawBattleStage(dl, c, ppu, &battle->view.view, SceneCamera(), 0.f, focus, *st, static_cast<int>(S.acc), false);
+        if (!st->ok) dl->AddText(ImVec2(q0.x + 8, q0.y + 8), ImGui::GetColorU32(themeError()), st->why.c_str());
+    }
     if (v.tex != 0) {
         dl->PushTexture(ImTextureRef(static_cast<ImTextureID>(v.tex)));
         dl->PrimReserve(static_cast<int>(tris.size()) * 3, static_cast<int>(tris.size()) * 3);
@@ -807,6 +829,7 @@ void drawCreate(const StageBrowser &b) {
 } // namespace
 
 void modelEditorRequest(const std::string &mod, const std::string &key) {
+    workspaceOpenBattleDocument(); // the 3D documents are Battle's
     S.want = true;
     S.tab = -1;
     S.mod = mod;
@@ -819,6 +842,7 @@ void modelEditorRequest(const std::string &mod, const std::string &key) {
 }
 
 void modelEditorViewOriginal(int id) {
+    workspaceOpenBattleDocument();
     S.want = true;
     S.tab = -1;
     S.originalId = id;
@@ -858,13 +882,27 @@ void modelEditorOpen(const std::string &mod, const std::string &key, int tab) {
 void modelEditorShow(const std::string &mod, const std::string &key, int slot, bool scrollEnd, int tab, bool battle) {
     modelEditorOpen(mod, key, tab);
     S.battle = battle;
+    if (S.presetStage > -2) S.stage = S.presetStage;
     S.presetSlot = slot;
     S.scrollEnd = scrollEnd;
+}
+
+void modelEditorPresetStage(int stage) { S.presetStage = stage; }
+
+void modelEditorShowStage(int stage, int fallbackFighter) {
+    if (!modelEditorIsOpen()) modelEditorViewOriginal(fallbackFighter);
+    workspaceOpenBattleDocument();
+    S.stage = stage;
+    S.battle = true;
+    S.tab = 3;
+    S.tabFrames = 8;
+    inspectBattleStage(stage);
 }
 
 void modelEditorShowOriginal(int id, int slot, bool battle) {
     modelEditorViewOriginal(id);
     S.battle = battle;
+    if (S.presetStage > -2) S.stage = S.presetStage;
     S.presetSlot = slot;
 }
 
@@ -875,6 +913,8 @@ void takeRequest() {
     S.want = false;
     S.open = true;
     S.focus = 30;
+    if (S.tab < 0) S.tab = 1; // the Techniques dock is the one to work in
+    S.tabFrames = 8;
     panelOpen(PANEL_MODEL3D) = true;
     openModel();
 }
@@ -1238,127 +1278,130 @@ void drawSlotsTab(const StageBrowser &b) {
     }
 }
 
-// "Play in the game" (W21i): the game's battle test plays this technique's script on this Digimon, with the mods as they are on disk. Off, with the reason, while
-// the script is not playable, while the last game is still open, or without a disc.
-void playInGameButton(const StageBrowser &, const TechRow &r) {
-    TechPlay play;
-    std::string why;
-    char bin[1024] = "";
-    const bool disc = dpToolDisc(studioDiscArg(), bin, sizeof bin) != 0;
-    const bool running = processRunning(S.game);
-    if (!running) S.game = 0;
-    const bool ok = techPlayCommand(S.mod, panelDigimon(), r, currentExecutable(), disc ? bin : "", play, why);
-    if (ok && running) why = tr("The game from the last preview is still open: close it to play another.");
-    ImGui::BeginDisabled(!ok || running);
-    if (ImGui::Button((std::string(tr("Play in the game")) + "###play").c_str())) {
-        std::string err;
-        if (!launchProcess(play.args, play.env, false, nullptr, err, &S.game)) {
-            S.message = trf("The game could not be started: %s", err.c_str());
-            S.messageOk = false;
-        } else {
-            S.message = tr("Starting the game... the technique plays on a loop; close its window (or press Esc) to end it.");
-            S.messageOk = true;
-            std::printf("studio: preview: %s\n", commandLineText(play.args).c_str());
-        }
-    }
-    ImGui::EndDisabled();
-    if ((!ok || running) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(why.c_str());
-    else if (ok && ImGui::IsItemHovered()) uiTooltipText(tr("Starts the game in its battle test and plays this technique's script on this Digimon, with the model, motions, effects and sound the game would use. It plays again and again; Esc or the window's close button ends it."));
-}
-
+// The Techniques dock (Battle, beside the Inspector): the Digimon's techniques as a list, one row each with whether the model has the motions its script plays. A technique's
+// document (stats, script, player, fit, users) opens from its row: click it or press Enter, the same document every other place opens (recordEditorRequest).
 void drawTechniquesTab(const StageBrowser &b) {
     const TechReport &t = S.techs;
     const EffectiveModel &e = S.eff;
-    themePushCaption();
-    ImGui::TextWrapped("%s", trf("Animations come from the effects archive of %s (%s). A technique's script picks motion slots of the model; click a slot to play it.", fighterTitle(b, "dw3:digimon/" + std::to_string(t.effectsFighter)).c_str(), viaText(t.effectsVia).c_str()).c_str());
+    ImGui::TextColored(themeTextMuted(), "%s", trf("Animations: %s", fighterTitle(b, "dw3:digimon/" + std::to_string(t.effectsFighter)).c_str()).c_str());
+    if (ImGui::IsItemHovered()) uiTooltipText(trf("Animations come from the effects archive of %s (%s). A technique's script picks motion slots of the model.", fighterTitle(b, "dw3:digimon/" + std::to_string(t.effectsFighter)).c_str(), viaText(t.effectsVia).c_str()).c_str());
     if (t.rows.empty()) ImGui::TextColored(themeTextMuted(), "%s", tr("This Digimon has no techniques."));
-    int played = -1;
-    std::vector<int> playedSeq;
-    int totalMissing = 0;
     int id = 0;
-    for (const TechRow &r : t.rows) { // one block each: the panel is narrow, a table would cut the slots
+    for (const TechRow &r : t.rows) {
         ImGui::PushID(id++);
-        ImGui::Separator();
-        ImGui::TextUnformatted(r.title.empty() ? r.ref.c_str() : r.title.c_str());
-        if (ImGui::IsItemHovered()) uiTooltipText((r.ref + "\n" + r.label).c_str());
         const std::vector<int> missing = techMissingSlots(r, e, false);
         const std::vector<int> swapMissing = techMissingSlots(r, e, true);
+        const std::string name = r.title.empty() ? r.ref : r.title;
+        const bool known = r.script >= 0;
+        if (ImGui::Selectable(("##tech" + std::to_string(id)).c_str(), false, ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick) && known) recordEditorOpenTech(r.ref);
+        if (ImGui::IsItemHovered()) uiTooltipText((r.ref + "\n" + r.label + (known ? "\n" + std::string(tr("Click to open the technique.")) : std::string())).c_str());
         ImGui::SameLine();
-        if (r.slots.empty()) {
+        ImGui::TextUnformatted(name.c_str());
+        ImGui::SameLine();
+        if (!known) {
+            ImGui::TextColored(themeWarn(), "%s", tr("technique not found"));
+        } else if (r.slots.empty()) {
             ImGui::TextColored(themeTextMuted(), "-");
         } else if (!missing.empty()) {
-            totalMissing += static_cast<int>(missing.size());
             ImGui::TextColored(themeError(), "%s", trf("%d slots missing", static_cast<int>(missing.size())).c_str());
             if (ImGui::IsItemHovered()) uiTooltipText(tr("Fill them (\"fill\" in model.json or the Digimon's model), take the motions of another fighter as donor, or give this model its own motion for each of these slots."));
         } else if (swapMissing.size() > missing.size()) {
             ImGui::TextColored(themeWarn(), "%s", tr("ok, swap lacks"));
-            if (ImGui::IsItemHovered()) uiTooltipText(tr("The technique's own slots are there, but the scripts a partner may switch to (6 or 8) ask for slots this model lacks."));
         } else {
             ImGui::TextColored(themeOk(), "%s", tr("has them"));
         }
-        if (r.script < 0) {
-            ImGui::TextColored(themeWarn(), "%s", tr("technique not found"));
-            if (ImGui::IsItemHovered()) uiTooltipText(tr("This skill names a technique the Studio cannot open (an empty slot, or a mod technique that is missing or has an error), so it has no script to show."));
-        } else {
-            ImGui::Text("%s", (r.slots.empty() ? trf("Script %d", r.script) : motionGroupName(r.script)).c_str());
-            const std::string whose = r.overridden ? trf("slot %d of %s (\"scripts\")", r.overSlot, fighterTitle(b, "dw3:digimon/" + std::to_string(r.overFrom)).c_str()) : fighterTitle(b, "dw3:digimon/" + std::to_string(r.effectsFighter));
-            ImGui::SameLine();
-            ImGui::TextColored(r.effectsHas == 0 ? themeError() : themeTextMuted(), "%s", whose.c_str());
-            if (r.effectsHas == 0 && ImGui::IsItemHovered()) uiTooltipText(tr("That effects archive has no script in this slot: the loader refuses this technique. Pick another effects donor or take the script from another fighter (\"scripts\")."));
-        }
-        playInGameButton(b, r);
-        if (r.slots.empty() && r.script >= 0) {
-            ImGui::TextColored(themeTextMuted(), "%s", tr("not measured"));
-            if (ImGui::IsItemHovered()) uiTooltipText(tr("No motion slot of the original fighters was seen asked for by this script."));
-        }
-        std::vector<int> haveSteps;
-        for (int slot : r.slots)
-            if (e.slots[static_cast<size_t>(slot)].origin != SlotOrigin::Missing) haveSteps.push_back(slot);
-        if (!r.slots.empty()) {
-            ImGui::BeginDisabled(haveSteps.empty());
-            if (ImGui::SmallButton((std::string(ICON_PLAY "  ") + tr("Play the whole technique") + "###seq").c_str())) playedSeq = haveSteps;
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("Plays every step of the technique in order, like the battle. The steps are real motion slots of the model: click one to play it alone."));
-            ImGui::SameLine();
-        }
-        for (size_t k = 0; k < r.slots.size(); k++) {
-            const int slot = r.slots[k];
-            const SlotStatus &ss = e.slots[static_cast<size_t>(slot)];
-            const bool have = ss.origin != SlotOrigin::Missing;
-            if (!have) ImGui::PushStyleColor(ImGuiCol_Text, themeError());
-            if (ImGui::SmallButton((trf("Step %d", static_cast<int>(k) + 1) + "###s" + std::to_string(slot)).c_str()) && have) played = slot;
-            if (!have) ImGui::PopStyleColor();
-            if (ImGui::IsItemHovered()) uiTooltipText((motionSlotLabel(slot) + "\n" + (have ? originText(ss, b) : std::string(tr("missing: nothing plays here")))).c_str());
-            if (k + 1 < r.slots.size()) ImGui::SameLine();
-        }
-        if (!r.swapSlots.empty()) {
-            std::string list;
-            for (int sc : r.swapScripts) list += (list.empty() ? "" : ", ") + std::to_string(sc);
-            ImGui::TextColored(themeTextMuted(), "%s", trf("a partner may switch to script %s", list.c_str()).c_str());
-            if (ImGui::IsItemHovered()) uiTooltipText(tr("techs.c choosePartnerScript: script 5 becomes 8 with the triple hit, and 6 with an action effect or a weapon of the enemy's family; script 6 becomes 8 with the triple hit. Those scripts play their own slots (20 to 25, 32 to 37)."));
-        }
         ImGui::PopID();
     }
-    if (!S.message.empty()) ImGui::TextColored(S.messageOk ? themeTextMuted() : themeError(), "%s", S.message.c_str());
-    if (totalMissing > 0) ImGui::TextColored(themeError(), "%s", tr("A technique whose slots are missing plays nothing (or garbage) on this model. Hover the red status for what to do."));
-    themePopText();
-    if (!playedSeq.empty()) {
-        S.slot = playedSeq[0];
-        S.seq = playedSeq;
-        S.acc = 0;
-        S.playing = true;
-    } else if (played >= 0) {
-        S.slot = played;
-        S.seq.clear();
-        S.acc = 0;
-        S.playing = true;
+}
+
+// The Stage dock: the battle stage behind the model under the battle camera and behind a playing technique (W37g), a list of the game's stages with "No stage" and the script's own stage commands.
+void drawStageTab() {
+    if (battleStageCount() == 0) {
+        ImGui::TextColored(themeTextMuted(), "%s", tr("The game's stages need your disc."));
+        return;
     }
+    const int cur = S.stage;
+    ImGui::TextColored(themeTextMuted(), "%s", tr("The battle stage drawn behind the fighter, through the same camera (identity place, its own lights and motion). A technique's own player has its stage picker."));
+    if (ImGui::Selectable(tr("No stage"), cur < 0)) S.stage = -1;
+    for (int i = 0; i < battleStageCount(); i++) {
+        if (ImGui::Selectable((battleStageName(i) + "###st" + std::to_string(i)).c_str(), cur == i)) {
+            S.stage = i;
+            inspectBattleStage(i);
+            if (!S.battle) S.battle = true; // the orbit does not draw stages: the battle camera does
+        }
+    }
+}
+
+// Begins one of the model's docks (Battle, beside the Inspector); false when there is nothing to show in it. `tab` is the number modelEditorOpen asks for: that dock comes forward.
+bool beginDock(Panel p, const char *english, bool wanted, int tab) {
+    if (!workspaceShows(p) || !panelOpen(p) || !wanted) return false;
+    if (S.tab == tab && S.tabFrames > 0) ImGui::SetWindowFocus(winId(english));
+    if (!ImGui::Begin(trId(english), &panelOpen(p))) {
+        ImGui::End();
+        return false;
+    }
+    return true;
+}
+
+// The model form tab: model.json's form, the baker's lines and Save / Revert.
+void drawModelFormTab(const StageBrowser &b) {
+    drawForm(b);
+    drawBakeLines(S.doc);
+    drawPythonHelper(S.doc);
+    ImGui::Separator();
+    ImGui::BeginDisabled(!S.doc.changed() || !S.doc.problems().empty());
+    if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Save") + "###modsave").c_str())) {
+        std::string why;
+        S.messageOk = S.doc.save(why);
+        S.message = S.messageOk ? trf("Saved %s", S.doc.file().c_str()) : why;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!S.doc.changed());
+    if (ImGui::Button((std::string(ICON_UNDO_2 "  ") + tr("Revert") + "###modrev").c_str())) {
+        S.doc.cur = S.doc.base();
+        S.doc.markSaved();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(trId("Bake again"))) S.doc.bake();
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Open the folder") + "###modfolder").c_str())) {
+        std::string err;
+        openInFileManager(S.doc.folder(), err);
+    }
+    if (!S.message.empty()) ImGui::TextColored(S.messageOk ? themeOk() : themeError(), "%s", S.message.c_str());
+    if (S.scrollEnd) ImGui::SetScrollY(ImGui::GetScrollMaxY());
+}
+
+// The docks of the 3D model document: Slots, Techniques, Model (for a mod's own model) and Stage, tabs beside the Inspector in Battle. They are drawn while the model is open and loaded.
+void drawModelDocks(const StageBrowser &b) {
+    if (!S.open || S.creating || !S.dataValid) return;
+    const bool digimon = !panelDigimon().empty();
+    if (beginDock(PANEL_SLOTS, kSlotsWindow, digimon && S.eff.ok, 0)) {
+        drawSlotsTab(b);
+        ImGui::End();
+    }
+    if (beginDock(PANEL_TECHS, kTechniquesWindow, digimon && S.eff.ok && S.techs.ok, 1)) {
+        drawTechniquesTab(b);
+        ImGui::End();
+    }
+    if (beginDock(PANEL_MODELFORM, kModelFormWindow, S.doc.isOpen(), 2)) {
+        drawModelFormTab(b);
+        ImGui::End();
+    }
+    if (beginDock(PANEL_STAGE, kStageWindow, true, 3)) {
+        drawStageTab();
+        ImGui::End();
+    }
+    if (S.tabFrames > 0 && --S.tabFrames == 0) S.tab = -1;
 }
 
 } // namespace
 
 void drawModelEditor(const StageBrowser &b) {
     if (S.want) takeRequest();
+    if (!workspaceShows(PANEL_MODEL3D)) return; // another workspace shows: the model stays open, undrawn
     if (!panelOpen(PANEL_MODEL3D)) {
         if (S.open) {
             S.open = false;
@@ -1377,6 +1420,7 @@ void drawModelEditor(const StageBrowser &b) {
     }
     if (!ImGui::Begin(trId(kModelWindow), &panelOpen(PANEL_MODEL3D))) {
         ImGui::End();
+        drawModelDocks(b); // the model's tab is behind another document (the script editor, say): its docks stay
         return;
     }
     if (!S.open) {
@@ -1406,57 +1450,8 @@ void drawModelEditor(const StageBrowser &b) {
     ImGui::SameLine();
     ImGui::TextColored(themeTextMuted(), "%s", S.owner.empty() && S.key.empty() ? tr("An original of the game: read-only.") : S.mod.c_str());
     themePopText();
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    drawViewer(ImVec2(avail.x, std::max(avail.y * 0.42f, em * 12)));
-    if (ImGui::BeginTabBar("##model3dtabs")) {
-        const bool digimon = !panelDigimon().empty();
-        auto flag = [&](int t) { return S.tab == t ? ImGuiTabItemFlags_SetSelected : 0; };
-        if (digimon && S.eff.ok && ImGui::BeginTabItem((std::string(tr("Slots")) + "###tabslots").c_str(), nullptr, flag(0))) {
-            ImGui::BeginChild("##tabslotsbody", ImVec2(0, 0));
-            drawSlotsTab(b);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (digimon && S.eff.ok && S.techs.ok && ImGui::BeginTabItem((std::string(tr("Techniques")) + "###tabtechs").c_str(), nullptr, flag(1))) {
-            ImGui::BeginChild("##tabtechsbody", ImVec2(0, 0));
-            drawTechniquesTab(b);
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        if (S.doc.isOpen() && ImGui::BeginTabItem((std::string(tr("Model")) + "###tabmodel").c_str(), nullptr, flag(2))) {
-            ImGui::BeginChild("##tabmodelbody", ImVec2(0, 0));
-            drawForm(b);
-            drawBakeLines(S.doc);
-            drawPythonHelper(S.doc);
-            ImGui::Separator();
-            ImGui::BeginDisabled(!S.doc.changed() || !S.doc.problems().empty());
-            if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Save") + "###modsave").c_str())) {
-                std::string why;
-                S.messageOk = S.doc.save(why);
-                S.message = S.messageOk ? trf("Saved %s", S.doc.file().c_str()) : why;
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!S.doc.changed());
-            if (ImGui::Button((std::string(ICON_UNDO_2 "  ") + tr("Revert") + "###modrev").c_str())) {
-                S.doc.cur = S.doc.base();
-                S.doc.markSaved();
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            if (ImGui::Button(trId("Bake again"))) S.doc.bake();
-            ImGui::SameLine();
-            if (ImGui::Button((std::string(ICON_FOLDER_OPEN "  ") + tr("Open the folder") + "###modfolder").c_str())) {
-                std::string err;
-                openInFileManager(S.doc.folder(), err);
-            }
-            if (!S.message.empty()) ImGui::TextColored(S.messageOk ? themeOk() : themeError(), "%s", S.message.c_str());
-            if (S.scrollEnd) ImGui::SetScrollY(ImGui::GetScrollMaxY());
-            ImGui::EndChild();
-            ImGui::EndTabItem();
-        }
-        ImGui::EndTabBar();
-    }
-    S.tab = -1;
+    // The whole centre is the picture; Slots, Techniques, Model and Stage are docks beside the Inspector. A technique plays in its own document (tech_doc.h).
+    drawViewer(ImGui::GetContentRegionAvail());
     ImGui::End();
+    drawModelDocks(b);
 }

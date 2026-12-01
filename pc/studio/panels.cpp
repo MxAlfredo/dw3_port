@@ -10,10 +10,13 @@
 #include "stage_browser.h"
 #include "mechanics.h"
 #include "model_ui.h"
+#include "effects_ui.h"
+#include "dna_player.h"
 #include "story_guide.h"
+#include "battle_browser.h"
 
 namespace {
-bool gOpen[PANEL_COUNT] = {true, true, true, true, true, true, true, false, false, false}; // the Story guide, the Mechanics guide and the 3D model start closed
+bool gOpen[PANEL_COUNT] = {true, true, true, true, true, true, true, false, false, false, false, false, true, true, true, true, true}; // the Story guide, the Mechanics guide, the 3D model, the Effects and the DNA animation start closed
 }
 
 const char *panelTitle(Panel p) {
@@ -27,12 +30,26 @@ const char *panelTitle(Panel p) {
     case PANEL_STORY: return kStoryWindow;
     case PANEL_MECHANICS: return kMechanicsWindow;
     case PANEL_MODEL3D: return kModelWindow;
+    case PANEL_EFFECTS: return kEffectsWindow;
+    case PANEL_DNA: return kDnaPlayerWindow;
+    case PANEL_BATTLE: return kBattleBrowserWindow;
+    case PANEL_SLOTS: return kSlotsWindow;
+    case PANEL_TECHS: return kTechniquesWindow;
+    case PANEL_MODELFORM: return kModelFormWindow;
+    case PANEL_STAGE: return kStageWindow;
     default: return kProblemsWindow;
     }
 }
 
 bool &panelOpen(Panel p) { return gOpen[p]; }
 
-void showAllPanels() {
-    for (int i = 0; i < PANEL_STORY; i++) gOpen[i] = true;
+unsigned panelMask() {
+    unsigned mask = 0;
+    for (int i = 0; i < PANEL_COUNT; i++)
+        if (gOpen[i]) mask |= 1u << i;
+    return mask;
+}
+
+void setPanelMask(unsigned mask) {
+    for (int i = 0; i < PANEL_COUNT; i++) gOpen[i] = (mask >> i & 1u) != 0;
 }

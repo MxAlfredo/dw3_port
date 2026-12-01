@@ -85,7 +85,7 @@ bool runPieceCaptureTest(std::unique_ptr<StageView> &pv, std::string &err) {
     // ---- W15f: the dock offers "New piece..." where pieces show, and the empty Mine says how to make one ----
     for (Mode m : {Mode::Objects})
         if (!assetsOffersNewPiece(m)) return fail(err, std::string("the Assets dock has no \"New piece...\" in the ") + modeName(m) + " mode");
-    for (Mode m : {Mode::Terrain, Mode::Events, Mode::Story, Mode::Test}) // W17: pieces belong to Objects only
+    for (Mode m : {Mode::Terrain, Mode::Events, Mode::Story}) // W17: pieces belong to Objects only
         if (assetsOffersNewPiece(m)) return fail(err, std::string("the Assets dock offers \"New piece...\" in the ") + modeName(m) + " mode, where no pieces show");
     {
         AssetFilter mine;

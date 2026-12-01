@@ -172,8 +172,8 @@ bool runSceneTreeTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (ids(o) != wantO || sceneLayersShownIn(Mode::Objects, false)) return fail(err, "Objects shows [" + ids(o) + "], expected [" + wantO + "] and no layers");
         if (ids(e) != wantE || sceneLayersShownIn(Mode::Events, false)) return fail(err, "Characters & events shows [" + ids(e) + "], expected [" + wantE + "] and no layers");
         if (a.size() != 8 || !sceneLayersShownIn(Mode::Events, true)) return fail(err, "Show all lists " + std::to_string(a.size()) + " groups and the layers, expected 8");
-        if (sceneTreeBuildFor(*v, "", Mode::Story, false).size() != 8 || sceneTreeBuildFor(*v, "", Mode::Test, false).size() != 8 || !sceneLayersShownIn(Mode::Story, false))
-            return fail(err, "Story and Test own nothing of the stage: they list everything");
+        if (sceneTreeBuildFor(*v, "", Mode::Story, false).size() != 8 || !sceneLayersShownIn(Mode::Story, false))
+            return fail(err, "Story owns nothing of the stage: it lists everything");
         // the same filter drives the map's markers
         setMode(Mode::Terrain);
         if (sceneKindShown(ItemKind::Actor) || sceneKindShown(ItemKind::Object)) return fail(err, "Terrain's map still draws actors or objects");

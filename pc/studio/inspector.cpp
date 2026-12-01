@@ -39,6 +39,7 @@
 #include "theme.h"
 #include "usage.h"
 #include "ui_widgets.h"
+#include "workspaces.h"
 #include "i18n.h"
 #include "previews.h"
 
@@ -52,6 +53,22 @@ namespace {
 
 char gIdError[128] = "";  // why the last id typed was refused; empty when there is nothing to say
 ItemRef gShown;           // the item the Inspector showed last frame
+
+// W37f: the selection of a big view (inspector.h inspectorSetSelection). `sig` is what the rest of the Studio had selected when it was set; another selection ends it.
+struct DocSelection {
+    std::string title, sig;
+    std::function<void()> draw;
+    std::function<bool()> valid;
+    bool sigTaken = false;
+};
+DocSelection gDocSel;
+
+std::string selectionSignature(int selectedMod, const StageView *view, const StageBrowser *browser) {
+    char b[160];
+    std::snprintf(b, sizeof b, "%d|%d|%d|%d|%s", selectedMod, view != nullptr ? static_cast<int>(view->selected.kind) : -1, view != nullptr ? view->selected.index : -1,
+                  browser != nullptr && browser->sel.active ? 1 : 0, browser != nullptr && browser->sel.active ? browser->sel.key.c_str() : "");
+    return b;
+}
 
 
 // ---- the mod's manifest: name, author and the description that can be edited ----
@@ -1088,21 +1105,64 @@ InspectorRequest inspectorTakeRequest() {
     return r;
 }
 
-void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser) {
+void inspectorSetSelection(const std::string &title, std::function<void()> draw, std::function<bool()> stillValid) {
+    gDocSel.title = title;
+    gDocSel.draw = std::move(draw);
+    gDocSel.valid = std::move(stillValid);
+    gDocSel.sigTaken = false;
+}
+
+void inspectorClearSelection() { gDocSel = DocSelection(); }
+
+bool inspectorHasSelection() { return static_cast<bool>(gDocSel.draw); }
+
+static bool gFieldShown = false;
+
+bool inspectorShowedField() { return gFieldShown; }
+
+void drawInspector(int selectedMod, StageView *view, StageBrowser *browser) {
     gBrowser = browser;
+    gFieldShown = false;
+    const bool battle = currentWorkspace() == Workspace::Battle; // Battle's Inspector is about what its browser, its docks and its documents select: never the field's stage
+    if (battle) {
+        view = nullptr;
+        selectedMod = -1;
+    }
     if (!panelOpen(PANEL_INSPECTOR)) return;
     ImGui::Begin(trId(kInspectorWindow), nullptr); // the grid takes shares of the panel's width: nothing is clipped, so no horizontal bar
-    const bool testMode = currentMode() == Mode::Test && view != nullptr;
-    if (view != nullptr) drawStageBanner(*view, testMode);
-    if (view != nullptr) connectionsDrawNotice(*view);
-    const bool item = !testMode && view != nullptr && itemOf(*view, view->selected) != nullptr;
-    if (item) {
+    if (gDocSel.draw) {
+        const std::string sig = selectionSignature(selectedMod, view, browser);
+        if (!gDocSel.sigTaken) {
+            gDocSel.sig = sig;
+            gDocSel.sigTaken = true;
+        } else if (sig != gDocSel.sig || (gDocSel.valid && !gDocSel.valid())) {
+            inspectorClearSelection();
+        }
+    }
+    const bool docSel = static_cast<bool>(gDocSel.draw);
+    const bool testMode = !docSel && currentWorkspace() == Workspace::Test && view != nullptr;
+    if (docSel) {
+        ImGui::TextUnformatted(gDocSel.title.c_str());
+        ImGui::Separator();
+        const std::function<void()> draw = gDocSel.draw; // a draw may clear the selection (a deleted row)
+        draw();
+    }
+    gFieldShown = !docSel && view != nullptr;
+    if (!docSel && view != nullptr) drawStageBanner(*view, testMode);
+    if (!docSel && view != nullptr) connectionsDrawNotice(*view);
+    const bool item = !docSel && !testMode && view != nullptr && itemOf(*view, view->selected) != nullptr;
+    if (docSel) {
+    } else if (item) {
         bool locked = view->readOnly || (view->patch && itemLocked(*view, view->selected));
         drawItem(*view, browser, locked);
     } else if (PieceRecord rec; !testMode && view != nullptr && pieceSelection(*view, &rec) >= 0) {
         drawPiece(*view, rec);
     } else if (const ContentEntry *entry = !testMode && browser != nullptr && browser->sel.active ? contentAt(browser->content, browser->sel.type, browser->sel.source, browser->sel.key) : nullptr) {
-        drawContentSummary(*entry, browser != nullptr ? &browser->content : nullptr); // a table, item, Digimon... picked in the Mods panel (read-only until its phase of the World Editor)
+        drawContentSummary(*entry, browser != nullptr ? &browser->content : nullptr, browser); // a table, item, Digimon... picked in the Mods panel (read-only until its phase of the World Editor)
+    } else if (battle) {
+        ImGui::PushStyleColor(ImGuiCol_Text, themeTextMuted());
+        ImGui::TextWrapped("%s", tr("Pick a Digimon, technique, effect or stage in the Battle browser to see its properties."));
+        ImGui::PopStyleColor();
     } else {
         if (!testMode) drawMod(selectedMod);
         if (view != nullptr) {
@@ -1113,14 +1173,6 @@ void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser
         if (testMode) {
         } else if (selectedMod < 0 || selectedMod >= modsReportCount()) ImGui::TextDisabled("%s", tr("Nothing selected."));
         else if (view != nullptr) ImGui::TextDisabled("%s", tr("Click an item on the map or a problem."));
-    }
-    if (browser != nullptr) {
-        drawTableEditor(*browser);
-        drawRecordEditor(*browser);
-        drawPartnerEditor(*browser);
-        drawDnaWindow(browser->content);
-        drawArtEditor(*browser);
-        drawMediaEditor(*browser);
     }
     drawBehaviourDialog(view, browser);
     if (view != nullptr) {

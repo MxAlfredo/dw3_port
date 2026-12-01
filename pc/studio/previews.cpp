@@ -284,7 +284,7 @@ bool previewLiveOpen(const std::string &ref, const std::string &mod, bool partne
         return false;
     }
     gLive.model.blob.clear(); // the scene holds what it needs
-    if (!gLive.scene.texture().empty()) gLive.tex = cardFaceTexture(0, gLive.scene.texture().data(), MV_TEX, MV_TEX);
+    if (!gLive.scene.texture().empty()) gLive.tex = cardFaceTexture(0, gLive.scene.texture().data(), gLive.scene.textureWidth(), MV_TEX);
     ScenePose pose;
     poseAt(gLive.scene, -1, 0, pose);
     std::vector<SceneTri> tris;
@@ -402,7 +402,7 @@ Snapshot &snapshotOf(const std::string &ref, const std::string &mod, bool partne
             scene.poseFrame(scene.restFrame(), pose);
             SceneCamera cam;
             scene.triangles(pose, cam, kRef * 0.78f / scene.extent(), false, s.tris);
-            if (!scene.texture().empty()) s.tex = cardFaceTexture(0, scene.texture().data(), MV_TEX, MV_TEX);
+            if (!scene.texture().empty()) s.tex = cardFaceTexture(0, scene.texture().data(), scene.textureWidth(), MV_TEX);
             s.ready = true;
         } else {
             s.failed = true;

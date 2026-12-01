@@ -1,14 +1,14 @@
-// The editing modes (W11 slice 5): the tabs under the menu bar, [Terrain | Objects | Characters & events | Story | Test]. A mode only filters which tools the floating toolbar
-// offers and which panel comes forward; the stage data, the selection and every command stay the same. The last mode is kept in studio.ini ([StudioPrefs] Mode=).
+// The Field workspace's tool groups (W11 slice 5, W38a): the segmented control at the top of the Map, [Terrain | Elements | Characters & events | Story]. A mode (a tool group) only filters
+// which tools the floating toolbar offers, which kinds the Scene tree lists, which Assets categories show and which panel comes forward; the stage data, the selection and every command stay
+// the same. The last one is kept in studio.ini ([StudioPrefs] Mode=). The Test screen is a workspace of its own (workspaces.h).
 #ifndef DW3_STUDIO_MODES_H
 #define DW3_STUDIO_MODES_H
 
 #include <vector>
 
-#include "menu_bar.h"
 #include "tools.h"
 
-enum class Mode { Terrain, Objects, Events, Story, Test, Count };
+enum class Mode { Terrain, Objects, Events, Story, Count };
 
 const char *modeName(Mode m);  // the tab's text in English ("Characters & events"); tr() it
 const char *modeIcon(Mode m);  // its Lucide glyph
@@ -29,7 +29,7 @@ Mode modeFor(Tool t);
 // Panel focus the last setMode asked for: 1 the Inspector, 2 the Story guide (which is opened); 0 none. Taking it clears it.
 int modeTakeFocus();
 
-// The bar under the menu: the mode tabs and, at the right, Undo, Redo, Save and Test (the menu's own actions, returned like the menu's). Draw it after the menu bar and before the dock space.
-MenuAction drawModeBar(const MenuState &state);
+// The segmented control of the tool groups, drawn at the top of the Map window (inside its Begin / End).
+void drawToolGroupBar();
 
 #endif

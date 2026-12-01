@@ -56,6 +56,7 @@ void expManMark(ExpManifest *man, const char *key, unsigned version);
 
 int expFileExists(const char *path);
 
+
 /* Where one run puts files and what it records. `old` is what earlier runs wrote (the files' owners), `next` what this run records:
    the same manifest for one updated in place (expSinkInPlace), or a fresh one that rebuilds the manifest of a run with a header to match (images,
    text), where `sameRun` says the earlier run had the same header (disc, exporter version, inputs) and an unedited file is not regenerated. */

@@ -26,7 +26,14 @@ void uiScaleReset();
 // True when the ini file was written with an older default dock layout (it has no Layout= line, or another number): the layout is built again once, so a panel that was
 // added or renamed (the Scene tree replaced Layers) shows where it belongs instead of floating.
 bool uiLayoutStale();
-// The editing mode (modes.h) the ini keeps between sessions: its index, 0 when the ini has none. Setting it marks the ini dirty.
+// The version the default layouts are written with (a saved layout of another version is not used).
+int uiLayoutVersion();
+// The workspace (workspaces.h) the ini keeps between sessions: its index, 0 (Field) when the ini has none; and the panels each workspace had open (a bit per Panel, -1: none saved). Setting marks the ini dirty.
+int uiPrefWorkspace();
+void uiPrefSetWorkspace(int workspace);
+int uiPrefPanels(int workspace);
+void uiPrefSetPanels(int workspace, int mask);
+// The Field tool group (modes.h) the ini keeps between sessions: its index, 0 when the ini has none. Setting it marks the ini dirty.
 int uiPrefMode();
 void uiPrefSetMode(int mode);
 // "Show all" of the Scene tree (scene_tree.h): false (the default) lists and draws only what belongs to the editing mode. Kept in the ini ([StudioPrefs] ShowAll=).

@@ -19,6 +19,7 @@
 #include "mods.h"
 #include "port_fs.h"
 #include "port_log.h"
+#include "script_json.h"
 #include "script_mirror.h"
 #include "tech_ext.h"
 #include "text_data.h"
@@ -81,6 +82,8 @@ typedef struct ScriptSrc {
     int slot;    /* the slot of this Digimon's effects archive that is replaced */
     int fighter; /* the original fighter whose archive the script comes from */
     int from;    /* its slot there */
+    unsigned char *bytes; /* W37e: the mod's own script ({"file": "scripts/<name>.json"}, digimon-script-v1), encoded once at load; NULL: the other fighter's */
+    int len;
 } ScriptSrc;
 
 typedef struct OwnModel {
@@ -1022,6 +1025,50 @@ static int scriptSlotKey(const char *key) {
     return v < EFFECT_SLOTS ? v : -1;
 }
 
+/* W37e: {"file": "scripts/<name>.json"} (the Digimon's folder): the mod's own script, read and encoded once here (mods load once). A line for whatever is wrong
+   (the path, the file, a row the interpreter would not run); the slot then keeps the donor's script. 1 and s->bytes set, or 0. */
+static int ownScript(const ContentEntry *e, const char *key, const ExtJson *x, ScriptSrc *s) {
+    const ExtJson *f = extJsonGet(x, "file");
+    char path[1400], why[240] = "", *dir;
+    uint8_t *data = NULL;
+    size_t len = 0, n = 0;
+    ScriptRows rows;
+    int bad;
+    size_t fl;
+
+    if (x->n != 1 || f == NULL || f->t != 1 || f->str == NULL) {
+        plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: {\"file\": \"scripts/<name>.json\"} takes no other member\n", e->path, e->name, key);
+        return 0;
+    }
+    fl = strlen(f->str);
+    if (fl < 6 || strcmp(f->str + fl - 5, ".json") != 0 || f->str[0] == '/' || strstr(f->str, "..") != NULL || strchr(f->str, '\\') != NULL || strlen(e->path) + fl + 2 > sizeof path) {
+        plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: \"file\" is a .json path inside the Digimon's folder (scripts/<name>.json)\n", e->path, e->name, key);
+        return 0;
+    }
+    snprintf(path, sizeof path, "%s", e->path);
+    dir = strrchr(path, '/');
+    dir = dir != NULL ? dir + 1 : path;
+    snprintf(dir, sizeof path - (size_t)(dir - path), "%s", f->str);
+    if (tdReadFile(path, &data, &len) != 0) {
+        plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: %s cannot be read\n", e->path, e->name, key, path);
+        return 0;
+    }
+    memset(&rows, 0, sizeof rows);
+    if (scriptRowsFromJson(data, len, &rows, why, sizeof why) != 0 || scriptRowsCheck(&rows, NULL, &bad, why, sizeof why) != 0 ||
+        scriptRowsToBytes(&rows, &s->bytes, &n, why, sizeof why) != 0) {
+        plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: %s: %s\n", e->path, e->name, key, path, why);
+        scriptRowsFree(&rows);
+        free(data);
+        return 0;
+    }
+    scriptRowsFree(&rows);
+    free(data);
+    s->len = (int)n;
+    s->fighter = -1;
+    s->from = -1;
+    return 1;
+}
+
 static void takeScripts(const ContentEntry *e, NewRec *n, const ExtJson *v) {
     int i, k;
 
@@ -1038,6 +1085,24 @@ static void takeScripts(const ContentEntry *e, NewRec *n, const ExtJson *v) {
         s.slot = scriptSlotKey(v->keys[i]);
         s.fighter = -1;
         s.from = -1;
+        s.bytes = NULL;
+        s.len = 0;
+        if (s.slot < 0) {
+            plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: unknown slot (an effects archive has the slots 0..%d)\n",
+                     e->path, e->name, v->keys[i], EFFECT_SLOTS - 1);
+            continue;
+        }
+        if (x->t == 2 && extJsonGet(x, "file") != NULL) {
+            if (s.slot >= 0 && ownScript(e, v->keys[i], x, &s)) {
+                for (k = 0; k < n->own.nScripts; k++) if (n->own.scripts[k].slot == s.slot) break;
+                n->own.scripts[k] = s;
+                if (k == n->own.nScripts) n->own.nScripts++;
+            } else if (s.slot < 0) {
+                plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: unknown slot (an effects archive has the slots 0..%d)\n",
+                         e->path, e->name, v->keys[i], EFFECT_SLOTS - 1);
+            }
+            continue;
+        }
         if (s.slot < 0) {
             plogLine("digimon", "%s digimon \"%s\" field \"model.scripts.%s\" rejected: unknown slot (an effects archive has the slots 0..%d)\n",
                      e->path, e->name, v->keys[i], EFFECT_SLOTS - 1);
@@ -1936,6 +2001,64 @@ unsigned digimonExtEffectsRef(int fighter) {
     return row != NULL ? le32At(row + 8) : 0;
 }
 
+/* The bytes of disc file number `file` through the reader the host installed (digimonExtSetDiscReader): malloc'd, the caller frees; NULL when there is no reader or
+   the file cannot be read. The Studio's sprite effect viewer reads the game's effect files through it (sprite_fx.h). */
+unsigned char *digimonExtDiscFile(int file, size_t *len) {
+    *len = 0;
+    return sDiscRead != NULL ? sDiscRead(file, len) : NULL;
+}
+
+/* The bytes of script `slot` of the effects archive of original fighter `fighter` (as the disc has it, up to and including its closing command), malloc'd
+   (the caller frees); NULL with *len 0 when the slot is empty, the fighter or the disc is not there or the bytes are no script (*why then says what, when it
+   is not NULL). The Studio decodes the script from these (script_decode.h). */
+unsigned char *digimonExtEffectsScript(int fighter, int slot, size_t *len, char *why, size_t whyCap) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL, *src;
+    unsigned char *file = NULL, *out;
+    const char *reason = "no such fighter";
+    size_t avail = 0;
+    int n;
+
+    *len = 0;
+    if (why != NULL && whyCap > 0) why[0] = '\0';
+    if (row == NULL) {
+        if (why != NULL && whyCap > 0) snprintf(why, whyCap, "%s", reason);
+        return NULL;
+    }
+    reason = "the fighter has no archive of effects";
+    if ( (src = scriptOf(le32At(row + 8), slot, &file, &avail, &reason)) == NULL) {
+        free(file);
+        if (why != NULL && whyCap > 0 && reason != NULL) snprintf(why, whyCap, "%s", reason);
+        return NULL;
+    }
+    n = scriptLength(src, avail, why, whyCap);
+    if (n <= 0 || (out = malloc((size_t)n)) == NULL) {
+        free(file);
+        return NULL;
+    }
+    memcpy(out, src, (size_t)n);
+    free(file);
+    *len = (size_t)n;
+    return out;
+}
+
+/* The file references of original fighter `fighter`'s model, motions and effects archives as its row holds them (file number << 16 | entry), 0 and the three, or -1 when the fighter
+   or the disc is not there */
+int digimonExtFighterFiles(int fighter, unsigned refs[3]) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL;
+    int k;
+
+    if (row == NULL) return -1;
+    for (k = 0; k < 3; k++) refs[k] = le32At(row + FI_MODEL + 4 * (size_t)k);
+    return 0;
+}
+
+/* The FighterInfo distance (+0x10) of original fighter `fighter`, -1 when unknown (how far from the middle of the arena it stands) */
+int digimonExtFighterDistance(int fighter) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL;
+
+    return row != NULL ? s16At(row, FI_DISTANCE) : -1;
+}
+
 /* The FighterInfo height (+0x18) of original fighter `fighter`, -1 when unknown: how tall the game's own data says the Digimon stands */
 int digimonExtFighterHeight(int fighter) {
     const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL;
@@ -1987,7 +2110,7 @@ static void buildScripts(const NewRec *r, const char *name, int dstEnemy, Script
     size = len;
     for (k = 0; k < r->own.nScripts; k++) {
         const ScriptSrc *s = &r->own.scripts[k];
-        const unsigned char *src = NULL, *fe = fighterOf(s->fighter), *row = fe != NULL ? infoOf(fe) : NULL;
+        const unsigned char *src = NULL, *fe = s->bytes != NULL ? NULL : fighterOf(s->fighter), *row = fe != NULL ? infoOf(fe) : NULL;
         unsigned char *srcFile = NULL, *out, *grown;
         const char *why = NULL;
         char line[200];
@@ -1999,6 +2122,13 @@ static void buildScripts(const NewRec *r, const char *name, int dstEnemy, Script
                      s->slot, (int)slots);
             continue;
         }
+        if (s->bytes != NULL) {
+            /* the mod's own script: written for this form's side as it is, nothing to convert */
+            out = (unsigned char *)malloc((size_t)s->len);
+            if (out == NULL) continue;
+            memcpy(out, s->bytes, (size_t)s->len);
+            n = s->len;
+        } else {
         if (row != NULL) src = scriptOf(le32At(row + 8), s->from, &srcFile, &avail, &why);
         if (src == NULL) {
             plogLine("digimon", "%s: field \"model.scripts.%d\" rejected: dw3:digimon/%d has no script in slot %d of its effects archive%s%s\n",
@@ -2016,6 +2146,7 @@ static void buildScripts(const NewRec *r, const char *name, int dstEnemy, Script
             free(out);
             continue;
         }
+        }
         grown = (unsigned char *)realloc(data, size + (size_t)n + 4);
         if (grown == NULL) {
             free(out);
@@ -2028,7 +2159,14 @@ static void buildScripts(const NewRec *r, const char *name, int dstEnemy, Script
         size += (size_t)n;
         free(out);
         given++;
-        PLOG("digimon", PLOG_MODS, "digimon \"%s\": slot %d is dw3:digimon/%d's slot %d (%d bytes, %s)\n", name, s->slot, s->fighter, s->from, n,
+        if (s->bytes != NULL) {
+            unsigned h = 2166136261u; /* FNV-1a of the bytes served: the Studio's proof compares it with the file's */
+            int i;
+
+            for (i = 0; i < n; i++) h = (h ^ s->bytes[i]) * 16777619u;
+            PLOG("digimon", PLOG_MODS, "digimon \"%s\": slot %d is the mod's own script (%d bytes, hash %08x)\n", name, s->slot, n, h);
+        }
+        else PLOG("digimon", PLOG_MODS, "digimon \"%s\": slot %d is dw3:digimon/%d's slot %d (%d bytes, %s)\n", name, s->slot, s->fighter, s->from, n,
              (fe[3] >= ENEMY_KIND_MIN) != dstEnemy ? "converted for this side" : "as it is");
     }
     if (given > 0) {
@@ -2394,6 +2532,8 @@ static void applyPartners(void) {
 
 /* DNA (dna_ext.c) loads after the forms and forgets with them; the hooks are weak so a binary that does not link it (a host test) is unchanged */
 extern int dnaExtLoad(void) __attribute__((weak));
+/* W37f: the 2D effects of the mods (shim/sprite_fx_hook.c, linked into the game and the Studio only): read first, so a script file can name them */
+extern void sfxmLoadAll(void) __attribute__((weak));
 extern void dnaExtReset(void) __attribute__((weak));
 
 /* The lab picture of every new partner form (World Editor W34j): digimon/<key>/lab.png of its mod, 32x32 (partner_art.h paLabFromPngFit). After the partners' art
@@ -2464,6 +2604,7 @@ int digimonExtLoad(void) {
     int m, i;
 
     digimonExtReset();
+    if (sfxmLoadAll != NULL) sfxmLoadAll();
     contentLoad(&sSet); /* the new enemies first: a placement can name one */
     for (m = 0; m < modsCount(); m++) {
         if (strcmp(modsKindOf(m), "content") != 0) continue;

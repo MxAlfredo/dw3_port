@@ -238,6 +238,40 @@ std::vector<PartnerChoice> partnerFormChoices(const ContentIndex &ix, const std:
     return out;
 }
 
+std::vector<PartnerLineForm> partnerOriginalLine(const std::string &baseRef) {
+    std::vector<PartnerLineForm> line(3);
+    int partner = -1;
+    for (const OriginalPartner &o : originals()) {
+        if ("dw3:partner/" + std::to_string(o.id) != baseRef) continue;
+        partner = o.id;
+    }
+    if (partner < 0) return line;
+    // the partners' own first forms are DIGIMON_DATA rows 0-7 (form numbers 1-8, test_profile.cpp kFormIds): the fighter behind that row, not the exporter's "firstForm" number
+    if (mechFormFighter(partner + 1) != 0) line[0] = {"dw3:digimon/" + std::to_string(mechFormFighter(partner + 1)), mechFormName(partner + 1)};
+    const MechEvolutions &evo = mechEvolutions();
+    const auto asked = [](const MechEvoRow &r, int form) { return r.need1 == form || r.need2 == form; };
+    const MechEvoRow *first = nullptr, *later = nullptr;
+    for (const MechEvoRow &r : evo.rows) { // the table order is the game's order; the lowest level among the rows with no earlier form needed
+        if (r.partner != partner || r.form <= 0 || r.need1 != 0 || r.need2 != 0 || mechFormFighter(r.form) == 0) continue;
+        const bool better = first == nullptr || (r.stat == kEvoStatLevel && (first->stat != kEvoStatLevel || r.value < first->value));
+        if (better) first = &r;
+    }
+    if (first != nullptr)
+        for (const MechEvoRow &r : evo.rows) {
+            if (r.partner != partner || r.form <= 0 || (r.need1 == 0 && r.need2 == 0) || mechFormFighter(r.form) == 0) continue;
+            const auto alone = [&](const MechEvoRow &x) { return asked(x, first->form) && (x.need1 == 0 || x.need2 == 0); }; // asks only the second form: the straight line
+            if (asked(r, first->form) && (later == nullptr || (!alone(*later) && alone(r)))) later = &r;
+        }
+    const auto put = [&](size_t i, const MechEvoRow *r) {
+        if (r == nullptr) return;
+        const int id = mechFormFighter(r->form);
+        line[i] = {"dw3:digimon/" + std::to_string(id), mechFormName(r->form)};
+    };
+    put(1, first);
+    put(2, later);
+    return line;
+}
+
 std::vector<PartnerChoice> partnerMemberChoices(const ContentIndex &ix) {
     std::vector<PartnerChoice> out = partnerOriginalChoices();
     for (const ContentEntry &e : ix.entries)
@@ -360,9 +394,9 @@ bool PartnerDoc::open(const std::string &mod, const std::string &key, bool team,
     *this = PartnerDoc();
     names_ = ix;
     mod_ = mod;
-    key_ = key;
     team_ = team;
     short_ = key.find(':') != std::string::npos ? key.substr(key.find(':') + 1) : key;
+    key_ = mod.empty() ? key : mod + ":" + short_; // the loaders know a mod's partner as "<mod>:<name>": a short key is the same partner
     if (mod.empty()) { // an original partner: the exporter's file
         const OriginalPartner *o = originalByFolder(key);
         if (o == nullptr) {
@@ -1033,13 +1067,13 @@ void PartnerDoc::verify() {
     loaded_ = false;
     problems_.clear();
     RecordDoc probe;
-    (void)probe.hasDisc(); // gives the shim the disc's files when the Studio has one (the forms' models are checked against them)
+    const bool disc = probe.hasDisc(); // gives the shim the disc's files when the Studio has one (the forms' models are checked against them)
     const std::string log = recordCaptureStderr(loadAll);
     const std::string what = team_ ? "team" : "partner";
     problems_ = linesAbout(log, {what + " \"" + short_ + "\"", what + " \"" + key_ + "\""});
     loaded_ = team_ ? pcStarterPartyFind(key_.c_str()) >= 0 : pcPartnerFind(key_.c_str()) >= 0;
     resetAll();
-    if (!loaded_ && problems_.empty()) problems_.push_back(tr("The game did not load this record: the mod is turned off or is not a content mod (kind \"content\" in its mod.json)."));
+    if (!loaded_ && problems_.empty()) problems_.push_back(disc ? tr("The game did not load this record: the mod is turned off or is not a content mod (kind \"content\" in its mod.json).") : tr("The game's loaders did not take this record, and this run has no disc: the forms borrow models of the disc, which the loaders need to check them."));
 }
 
 // ---- New partner / team ----
@@ -1091,7 +1125,7 @@ bool partnerCreate(const std::string &mod, const std::string &key, const std::st
     d.file_ = (fs::path(dir) / "partners" / key / "partner.json").string();
     d.base_ = baseRef;
     d.firstForm_ = firstForm;
-    d.text_[0][0] = name.empty() ? key : name;
+    for (int lang = 0; lang < kRecordLangs; lang++) d.text_[0][lang] = name.empty() ? key : name; // W36b: the typed name in every language; each is editable later
     return d.writeFile(why);
 }
 
@@ -1120,12 +1154,20 @@ bool partnerCreateTeam(const std::string &mod, const std::string &key, const std
     d.short_ = key;
     d.key_ = mod + ":" + key;
     d.file_ = file;
-    d.text_[0][0] = name.empty() ? key : name;
+    for (int lang = 0; lang < kRecordLangs; lang++) d.text_[0][lang] = name.empty() ? key : name;
     for (int i = 0; i < 3; i++) d.member_[i] = members[i];
     return d.writeFile(why);
 }
 
 // ---- the checklists ----
+
+namespace {
+// A step the Studio cannot do for the modder gets the button that opens the exact place to do it (W36c).
+void setOpenTab(PackStep &s, int tab) {
+    s.fix = FixOpenTab;
+    s.fixArg = tab;
+}
+} // namespace
 
 void partnerRunLoaders() { loadAll(); }
 void partnerResetLoaders() { resetAll(); }
@@ -1163,6 +1205,7 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         }
         s.state = opened && own > 0 && missing.empty() ? PackStep::Done : PackStep::Pending;
         s.detail = !opened ? why : own == 0 ? tr("the partner names no form of this mod yet") : !missing.empty() ? trf("the game's loader did not take: %s", missing[0].c_str()) : trf("%d forms taken by the loader", own);
+        if (opened && s.state == PackStep::Pending) setOpenTab(s, TabForms);
         steps.push_back(s);
     }
     const bool registered = pcPartnerFind(full.c_str()) >= 0;
@@ -1183,6 +1226,7 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         for (const std::string &l : mine) evoLine = evoLine || l.find("evolution") != std::string::npos;
         s.state = opened && registered && !p.evolutions().empty() && !evoLine ? PackStep::Done : PackStep::Pending;
         s.detail = !opened ? why : p.evolutions().empty() ? tr("the partner learns no form yet") : evoLine ? mine[0] : trf("%d links", static_cast<int>(p.evolutions().size()));
+        if (opened && s.state == PackStep::Pending) setOpenTab(s, TabForms);
         steps.push_back(s);
     }
     {
@@ -1190,8 +1234,10 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         s.label = tr("Texts: the English name and the other languages' names");
         int langs = 0;
         for (int l = 0; opened && l < kRecordLangs; l++) langs += p.text(0, l).empty() ? 0 : 1;
-        s.state = langs > 0 && !p.text(0, 0).empty() ? PackStep::Done : PackStep::Pending;
-        s.detail = langs == 0 ? tr("the English name is missing") : trf("languages with a name: %d", langs);
+        const bool english = langs > 0 && !p.text(0, 0).empty();
+        s.state = english ? (langs == kRecordLangs ? PackStep::Done : PackStep::Manual) : PackStep::Pending;
+        s.detail = !english ? tr("the English name is missing") : langs == kRecordLangs ? trf("languages with a name: %d", langs) : trf("languages with a name: %d of %d; write the others' names in the Texts tab", langs, kRecordLangs);
+        if (s.state != PackStep::Done) setOpenTab(s, TabTexts);
         steps.push_back(s);
     }
     {
@@ -1204,6 +1250,10 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         std::string d = team.empty() ? tr("no team yet (optional: the partner can be unlocked by a quest instead)") : tloaded ? trf("team \"%s\" is on the selection screen", tfull.c_str()) : tr("the loader did not take the team");
         for (const std::string &l : linesAbout(log, {"team \"" + team + "\"", "team \"" + tfull + "\""})) d = l;
         s.detail = d;
+        if (team.empty() && opened) { // no team holds the partner: the checklist makes the usual one
+            s.fix = FixMakeTeam;
+            s.fixKey = partner;
+        }
         steps.push_back(s);
     }
     {
@@ -1213,6 +1263,10 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         const bool have = text.find("\"" + mod + ":" + partner + "-free\"") != std::string::npos && text.find("\"" + mod + ":give-" + partner + "\"") != std::string::npos;
         s.state = have ? PackStep::Done : PackStep::Pending;
         s.detail = have ? trf("%s and %s are there", (partner + "-free").c_str(), ("give-" + partner).c_str()) : tr("optional: the rows that unlock the partner with a mission (README, \"Unlocking a partner with a mission\")");
+        if (!have && opened) {
+            s.fix = FixAddQuest;
+            s.fixKey = partner;
+        }
         steps.push_back(s);
     }
     {
@@ -1324,6 +1378,14 @@ std::string titleCase(std::string s) {
 }
 } // namespace
 
+void partnerDefaultTeamPicks(const std::string &base, std::string pick[2]) {
+    const std::vector<PartnerChoice> originals = partnerOriginalChoices();
+    for (int i = 0; i < 2; i++)
+        if (pick[i].empty())
+            for (const PartnerChoice &c : originals)
+                if (pick[i].empty() && c.ref != base && c.ref != pick[0] && c.ref != pick[1]) pick[i] = c.ref;
+}
+
 bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &out, std::string &why) {
     const std::string &mod = r.mod, &key = r.key;
     const std::string name = r.name.empty() ? titleCase(key) : r.name;
@@ -1334,28 +1396,54 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
         why = tr("This mod is not a content mod. Set \"kind\": \"content\" in its mod.json to add partners.");
         return false;
     }
-    std::string baseForm;
-    for (const PartnerChoice &c : partnerOriginalChoices())
-        if (c.ref == r.base) baseForm = c.detail;
-    if (baseForm.empty()) {
+    bool baseOk = false;
+    for (const PartnerChoice &c : partnerOriginalChoices()) baseOk = baseOk || c.ref == r.base;
+    if (!baseOk) {
         why = tr("Pick the original partner it starts as.");
         return false;
     }
-    // The form's base is an original partner form of the export. The starter rows of the originals (the partners' first forms) are not in it for most partners (their
-    // ids share a space with the enemies'), so when the partner's own is not there the first original partner form stands in; the form's "Based on" changes it.
-    int baseId = recordOriginalNamed(ContentType::Digimon, baseForm);
-    if (baseId <= 0 || recordDigimonKind(baseId) != 1 || !recordDigimonBase(baseId)) {
-        baseId = 0;
-        for (const PartnerChoice &c : partnerFormChoices(ix, ""))
-            if (baseId == 0 && c.ref.rfind("dw3:", 0) == 0) baseId = recordOriginalNamed(ContentType::Digimon, c.ref);
-        if (baseId <= 0) {
-            why = tr("The export holds no original partner form to base the new forms on.");
+    // W36b: every form starts from its own original partner form: the one the row picked, else the base partner's own line (its starter, then the forms it learns). There is
+    // no fallback to one fixed form: when the game's tables do not say, the row has to pick one, and nothing is written before every form has its own.
+    const int formCount = std::max(1, std::min(3, r.forms));
+    const std::vector<PartnerLineForm> line = partnerOriginalLine(r.base);
+    int baseId[3] = {0, 0, 0};
+    std::vector<std::string> formKeys, formNames;
+    for (int i = 0; i < formCount; i++) {
+        const std::string from = !r.form[i].from.empty() ? r.form[i].from : line[static_cast<size_t>(i)].ref;
+        if (from.empty()) {
+            why = trf("The game's tables do not say which form %d of this partner's line is: pick the original it starts as.", i + 1);
             return false;
         }
+        baseId[i] = recordOriginalNamed(ContentType::Digimon, from);
+        if (baseId[i] <= 0 || recordDigimonKind(baseId[i]) != 1 || !recordDigimonBase(baseId[i])) {
+            why = trf("Form %d: pick an original partner form to start from (%s is not one).", i + 1, from.c_str());
+            return false;
+        }
+        formKeys.push_back(i == 0 ? key : key + "-" + std::to_string(i + 1));
+        formNames.push_back(r.form[i].name.empty() ? name : r.form[i].name);
+    }
+    std::string members[3];
+    if (r.team) {
+        std::string pick[2] = {r.teamMembers[0], r.teamMembers[1]};
+        partnerDefaultTeamPicks(r.base, pick);
+        const std::vector<PartnerChoice> originals = partnerOriginalChoices();
+        for (int i = 0; i < 2; i++) {
+            bool known = false;
+            for (const PartnerChoice &c : originals) known = known || c.ref == pick[i];
+            if (!known) {
+                why = tr("A starter team holds the new partner and two of the eight original partners.");
+                return false;
+            }
+        }
+        if (pick[0] == pick[1]) {
+            why = tr("The two originals of the starter team must be different partners.");
+            return false;
+        }
+        members[0] = pick[0];
+        members[1] = mod + ":" + key;
+        members[2] = pick[1];
     }
     std::error_code ec;
-    std::vector<std::string> formKeys;
-    for (int i = 0; i < std::max(1, std::min(3, r.forms)); i++) formKeys.push_back(i == 0 ? key : key + "-" + std::to_string(i + 1));
     for (const std::string &fk : formKeys)
         if (fs::exists(fs::path(dir) / "digimon" / fk, ec)) {
             why = trf("the folder digimon/%s already exists in %s", fk.c_str(), mod.c_str());
@@ -1364,11 +1452,11 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
     if (!partnerCreate(mod, key, name, r.base, mod + ":" + key, why)) return false;
     out.partner = key;
     for (size_t i = 0; i < formKeys.size(); i++) {
-        if (!recordCreate(mod, ContentType::Digimon, baseId, formKeys[i], why)) return false;
+        if (!recordCreate(mod, ContentType::Digimon, baseId[i], formKeys[i], why)) return false;
         RecordDoc f;
         if (!f.open(mod, ContentType::Digimon, mod + ":" + formKeys[i], &ix, why)) return false;
-        f.setText(0, 0, i == 0 ? name : name + " " + std::to_string(i + 1));
-        if ((r.model || r.ownModel) && !newDigimonModelSetup(f, mod, formKeys[i], baseId, r.modelFrom, r.ownModel, true, why)) return false;
+        for (int lang = 0; lang < kRecordLangs; lang++) f.setText(0, lang, formNames[i]); // the typed name in every language; each is editable later
+        if ((r.model || r.ownModel) && !newDigimonModelSetup(f, mod, formKeys[i], baseId[i], r.modelFrom, r.ownModel, true, why)) return false;
         if (!f.save(why)) return false;
         if (r.model && !r.ownModel && r.fill) {
             int slot = -1;
@@ -1387,20 +1475,12 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
         const int link = static_cast<int>(p.evolutions().size()) - 1;
         if (i == 1) {
             if (!p.setEvoValue(link, std::to_string(r.evoLevel[0]), why)) return false;
-        } else if (!p.addNeed(link, mod + ":" + formKeys[i - 1], 20, why) || !p.setEvoValue(link, std::to_string(r.evoLevel[1]), why)) {
+        } else if (!p.addNeed(link, mod + ":" + formKeys[i - 1], r.needLevel, why) || !p.setEvoValue(link, std::to_string(r.evoLevel[1]), why)) {
             return false;
         }
     }
     if (!p.save(why)) return false;
     if (r.team) {
-        std::string members[3];
-        int n = 0;
-        const std::vector<PartnerChoice> originals = partnerOriginalChoices();
-        for (const PartnerChoice &c : originals)
-            if (c.ref != r.base && n < 1) members[n++] = c.ref;
-        members[n++] = mod + ":" + key;
-        for (const PartnerChoice &c : originals)
-            if (c.ref != r.base && c.ref != members[0] && n < 3) members[n++] = c.ref;
         if (!partnerCreateTeam(mod, key + "-team", name + " team", members, why)) return false;
         out.team = key + "-team";
     }

@@ -24,6 +24,9 @@ typedef struct ExpType {
     void (*counts)(int *done, int *failed, int *total);
     const char *(*status)(void); /* "Exporting 12/248", "Done (248)" */
     void (*shutdown)(void);      /* stops and joins the worker; run at exit */
+    /* 1: a readable copy for modders and the Studio that the game does not read to play. At the game's own start its default is "off" (a settings.ini
+       line still wins); --export-all and the Studio's first export run it with its default. */
+    int modOnly;
 } ExpType;
 
 /* Registers the table (the order is the order the row runs them in; it must outlive the program). NULL, 0 unregisters. */
@@ -35,6 +38,9 @@ int expTypeIsJob(const ExpType *t);
 /* How many types have one: the row exists only when this is above 0 */
 int expTypesJobCount(void);
 
+/* The game's own start (not --export-all): a modOnly type without a settings.ini line does not run. Set before expTypesRunSettings. */
+void expTypesSetGameStart(int on);
+
 /* Before the window opens: registers each key's comment with the settings file, runs every setup and arms the shutdown at exit. */
 void expTypesSetup(const char *dataDir);
 /* Runs the types whose settings.ini line is present (or that have a default), in table order, then their `after` hooks. No data folder: nothing. */
@@ -45,5 +51,10 @@ void expTypesRunSettings(const char *dataDir);
    stdout line "export: <n>/<total> <label>" as it begins; the Studio's first-open panel reads them. Enable it before the first step. */
 void expProgressEnable(void);
 void expProgressStep(const char *label);
+/* The same count without the stdout lines (a start with a window: the first-run screen, shim/first_run.h): total steps are known from here on. */
+void expProgressArm(int stageData); /* stageData 0: the start does not run the stage data step, so it is not counted */
+/* Called at the start of each step with (n, total, label); NULL removes it. Works with either of the two calls above. */
+typedef void (*ExpStepFn)(int n, int total, const char *label);
+void expProgressSetHook(ExpStepFn fn);
 
 #endif

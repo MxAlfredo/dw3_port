@@ -1606,6 +1606,20 @@ static void readBack(const char *file) { /* a fresh load of what the tab saved *
 /* U7: the [mods] order and disabled lines have no length limit (256 mods and more): they are read, kept, saved and read again whole */
 extern int inputCfgReadModsOrder(char *out, int cap); /* boot.c declares it the same way */
 
+/* A comment line longer than a setting line is still a comment: the writer's own comments (an option's help) can pass 255 characters */
+static void testLongComment(void) {
+    char text[600];
+    InputCfg cfg;
+    int n;
+
+    n = snprintf(text, sizeof text, "[display]\n; ");
+    memset(text + n, 'x', 300);
+    snprintf(text + n + 300, sizeof text - (size_t)(n + 300), "\n  ; %s\n", "indented comment");
+    inputCfgDefaults(&cfg);
+    logCount = 0;
+    CHECK(inputCfgParse(text, &cfg, logSink) == 0 && logCount == 0);
+}
+
 static void testLongModsLines(const char *dir) {
     char file[600], name[24];
     char *order, *dis, *want, *text;
@@ -3347,6 +3361,7 @@ int main(int argc, char **argv) {
     testExportTypes();
     testOptionsMods(dir);
     testLongModsLines(dir);
+    testLongComment();
     testSaveModsOnly(dir);
     testPromptIcons();
     testTextIcons();

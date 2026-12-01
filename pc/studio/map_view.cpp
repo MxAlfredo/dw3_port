@@ -31,6 +31,7 @@
 #include "thumbs.h"
 #include "icons.h"
 #include "theme.h"
+#include "modes.h"
 #include "tools.h"
 #include "ui_widgets.h"
 
@@ -765,6 +766,7 @@ void drawMapView(StageView *v) {
     if (!panelOpen(PANEL_MAP)) return;
     thumbsBeginFrame(); // the actors' sprites load a few a frame, like the pickers' pictures
     ImGui::Begin(trId(kMapWindow));
+    drawToolGroupBar(); // Terrain | Elements | Characters & events | Story (modes.h): what the toolbar, the Scene tree and the Assets show
     if (v == nullptr) {
         drawMapEmptyState();
         ImGui::End();

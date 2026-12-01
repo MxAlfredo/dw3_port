@@ -13,6 +13,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "content_delete.h"
+#include "content_copy.h"
 #include "i18n.h"
 #include "mod_zip.h"
 #include "stage_copy.h"
@@ -505,6 +507,62 @@ bool doDeleteStage(const ManageRequest &req, const std::string &modsDir, ManageR
 
 } // namespace
 
+// W36a: a Digimon of a mod, or a whole partner package: content_delete.h does the work (trash + references); this reports it like the other deletes.
+bool doDeleteContent(const ManageRequest &req, ManageResult &out) {
+    DeletePlan plan;
+    std::string why;
+    if (!contentDeletePlan(req.kind == ManageKind::DeletePartner ? DeleteWhat::Partner : DeleteWhat::Digimon, req.mod, req.key, plan, why)) return fail(out, why);
+    DeleteResult r;
+    if (!contentDeleteRun(plan, r)) {
+        // the references are cleaned before the folders move: say which edits already happened (deleting again finishes the job)
+        std::string error = r.error;
+        if (!r.cleaned.empty()) {
+            error += std::string("\n") + tr("Already cleaned (deleting again finishes the job):");
+            for (const std::string &c : r.cleaned) error += "\n- " + c;
+        }
+        return fail(out, error);
+    }
+    out.summary = req.kind == ManageKind::DeletePartner ? trf("Moved the partner %s:%s and %s to the trash.", req.mod.c_str(), plan.key.c_str(), plural(static_cast<int>(plan.folders.size()) - 1, TR_NOOP("form folder"), TR_NOOP("form folders")).c_str())
+                                                        : trf("Moved the Digimon %s:%s to the trash.", req.mod.c_str(), plan.key.c_str());
+    for (const std::string &c : r.cleaned) out.notes.push_back(c);
+    for (const std::string &l : r.leftovers) out.notes.push_back(trf("Still names it, not edited: %s", l.c_str()));
+    out.where = r.trashed.empty() ? "" : r.trashed[0];
+    return true;
+}
+
+// W38c: delete, rename or duplicate any other thing a mod added (content_delete.h, content_copy.h).
+bool doContentTarget(const ManageRequest &req, ManageResult &out) {
+    std::string why;
+    if (req.kind == ManageKind::DeleteContent) {
+        DeletePlan plan;
+        if (!contentDeleteTargetPlan(req.target, plan, why)) return fail(out, why);
+        DeleteResult r;
+        if (!contentDeleteRun(plan, r)) {
+            std::string error = r.error;
+            if (!r.cleaned.empty()) {
+                error += std::string("\n") + tr("Already cleaned (deleting again finishes the job):");
+                for (const std::string &c : r.cleaned) error += "\n- " + c;
+            }
+            return fail(out, error);
+        }
+        out.summary = trf("Moved the %s %s to the trash.", plan.noun.c_str(), plan.title.c_str());
+        if (plan.folders.empty()) out.summary = trf("Removed the %s %s from its file.", plan.noun.c_str(), plan.title.c_str());
+        for (const std::string &c : r.cleaned) out.notes.push_back(c);
+        for (const std::string &l : r.leftovers) out.notes.push_back(trf("Still names it, not edited: %s", l.c_str()));
+        out.where = r.trashed.empty() ? "" : r.trashed[0];
+        return true;
+    }
+    const CopyHow how = req.kind == ManageKind::RenameContent ? CopyHow::Rename : CopyHow::Duplicate;
+    CopyPlan plan;
+    if (!contentCopyPlan(how, req.target, req.newName, plan, why)) return fail(out, why);
+    ContentCopyResult r;
+    if (!contentCopyRun(plan, r)) return fail(out, r.error);
+    out.summary = how == CopyHow::Rename ? trf("Renamed %s to %s.", req.target.key.c_str(), r.newKey.c_str()) : trf("Made %s as a copy of %s.", r.newKey.c_str(), req.target.key.c_str());
+    for (size_t i = 1; i < r.notes.size(); i++) out.notes.push_back(r.notes[i]);
+    out.newKey = r.newKey;
+    return true;
+}
+
 bool performManage(const ManageRequest &req, const std::string &modsDir, ManageResult &out) {
     out = ManageResult();
     if (modsDir.empty()) return fail(out, tr("there is no mods folder"));
@@ -523,6 +581,11 @@ bool performManage(const ManageRequest &req, const std::string &modsDir, ManageR
     case ManageKind::RenameStage: ok = doRenameStage(req, modsDir, out); break;
     case ManageKind::DuplicateStage: ok = doDuplicateStage(req, modsDir, out); break;
     case ManageKind::DeleteStage: ok = doDeleteStage(req, modsDir, out); break;
+    case ManageKind::DeleteDigimon:
+    case ManageKind::DeletePartner: ok = doDeleteContent(req, out); break;
+    case ManageKind::DeleteContent:
+    case ManageKind::RenameContent:
+    case ManageKind::DuplicateContent: ok = doContentTarget(req, out); break;
     case ManageKind::ExportZip: ok = exportModZip(modsDir, req.mod, req.zipPath, out); break;
     case ManageKind::InstallZip: ok = installModZip(req.zipPath, modsDir, req.enable, out); break;
     case ManageKind::None: return fail(out, tr("nothing to do"));

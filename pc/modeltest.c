@@ -899,6 +899,113 @@ static void testFrom(const char *robot) {
 }
 
 
+/* ---- W37g: a texture archive of two pages and a polygon's page and blend, on a hand-made archive (no game data) ---- */
+static void put16(uint8_t *b, size_t at, int v) {
+    b[at] = (uint8_t)v;
+    b[at + 1] = (uint8_t)(v >> 8);
+}
+
+static void put32le(uint8_t *b, size_t at, unsigned v) {
+    put16(b, at, (int)(v & 0xFFFF));
+    put16(b, at + 2, (int)(v >> 16));
+}
+
+static unsigned get32le(const uint8_t *b) { return (unsigned)b[0] | (unsigned)b[1] << 8 | (unsigned)b[2] << 16 | (unsigned)b[3] << 24; }
+
+/* an "RLEN" coded TIM entry at b+at (16 bit image, w x h halfwords from `px`): returns its length */
+static size_t putTim(uint8_t *b, size_t at, int w, int h, const uint16_t *px) {
+    const size_t n = 20 + 2 * (size_t)w * (size_t)h;
+    size_t o = at + 8, i;
+    uint8_t *raw = (uint8_t *)calloc(1, n);
+    put32le(raw, 0, 0x10);
+    put32le(raw, 4, 2);
+    put16(raw, 16, w);
+    put16(raw, 18, h);
+    for (i = 0; i < (size_t)w * (size_t)h; i++) put16(raw, 20 + 2 * i, px[i]);
+    memcpy(b + at, "RLEN", 4);
+    put32le(b, at + 4, (unsigned)n);
+    for (i = 0; i < n;) {
+        const size_t c = n - i > 127 ? 127 : n - i;
+        b[o++] = (uint8_t)c;
+        memcpy(b + o, raw + i, c);
+        o += c;
+        i += c;
+    }
+    b[o++] = 0;
+    free(raw);
+    return o - at;
+}
+
+static void testPages(void) {
+    static uint8_t blob[8192];
+    static uint16_t p0[64 * 16], p1[64 * 16];
+    uint8_t *m;
+    size_t at = 0, tex, len;
+    ModelView mv;
+    static uint8_t rgba[MV_TEX * MV_TEX * 4 * MV_PAGES];
+    char err[320];
+    int i;
+
+    /* the archive: entry 1 the model, 2 the bone's mesh, 3 its keys, 4 its texture archive */
+    put32le(blob, 4, 0x40);  /* model entry */
+    put32le(blob, 8, 0x60);  /* mesh archive */
+    put32le(blob, 12, 0x100); /* keys archive */
+    put32le(blob, 16, 0x180); /* texture archive */
+    put32le(blob, 0x40, 4);   /* the texture entry */
+    put32le(blob, 0x44, 1);   /* one bone besides the root */
+    put32le(blob, 0x48, 0);   /* its parent */
+    put32le(blob, 0x4C, 2);   /* its mesh entry */
+    put32le(blob, 0x50, 3);   /* its keys entry */
+    m = blob + 0x60;          /* the mesh: vertices, normals, commands (offsets from the mesh archive) */
+    put32le(m, 0, 0x10);
+    put32le(m, 4, 0x30);
+    put32le(m, 8, 0x40);
+    put16(m, 0x10, 3);
+    put16(m + 0x10 + 6, 0, 0), put16(m + 0x10 + 6, 2, 0), put16(m + 0x10 + 6, 4, 0);
+    put16(m + 0x10 + 6, 6, 100), put16(m + 0x10 + 6, 8, 0), put16(m + 0x10 + 6, 10, 0);
+    put16(m + 0x10 + 6, 12, 0), put16(m + 0x10 + 6, 14, 100), put16(m + 0x10 + 6, 16, 0);
+    put16(m + 0x30, 0, 0);
+    {
+        /* 0x80 triangles, 0x91 textured, 0x01 texture: u 0, page 0, v 0, CLUT (0, 8), 4 bit; one polygon; then 0xE2 (blend mode 2 + ... as 0xE2 = abr 2), page 1, CLUT (64, 8) and a second */
+        const uint8_t cmds[] = {0x80, 0x91, 0x01, 0, 0, 0, 0, 8, 0, 0x00, 0, 1, 2, 0, 0, 5, 0, 0, 5, 0xE2, 0x01, 0, 1, 0, 64, 8, 0, 0x00, 0, 1, 2, 0, 0, 5, 0, 0, 5, 0xFF};
+        memcpy(m + 0x40, cmds, sizeof cmds);
+    }
+    m = blob + 0x100; /* the keys: three lists of one key each */
+    put32le(m, 0, 16), put32le(m, 4, 24), put32le(m, 8, 32), put32le(m, 12, 40);
+    put16(m + 16, 6, 0), put16(m + 24, 6, 0), put16(m + 32, 6, 0);
+    /* the texture archive: two pages (a table of the two offsets and the 0 that ends it), each a TIM with its CLUT at row 8 */
+    for (i = 0; i < 64 * 16; i++) p0[i] = p1[i] = 0;
+    p0[0] = 0x0001;                   /* page 0's texel (0, 0) is colour 1 */
+    p1[0] = 0x0002;                   /* page 1's texel (0, 0) is colour 2 */
+    p0[8 * 64 + 1] = 0x001F;          /* CLUT (0, 8) colour 1: red */
+    p1[8 * 64 + 2] = 0x03E0;          /* CLUT (64, 8) colour 2 in page 1: green */
+    tex = 0x180;
+    put32le(blob, tex, 12); /* the table's first offset is its size: two pages and the 0 that ends it */
+    at = 12;
+    put32le(blob, tex + 4, (unsigned)at + (unsigned)putTim(blob, tex + at, 64, 16, p0));
+    at = get32le(blob + tex + 4);
+    at += putTim(blob, tex + at, 64, 16, p1);
+    put32le(blob, tex + 8, 0);
+    len = tex + at;
+
+    CHECK(modelViewParseAt(blob, len, 1, 0, &mv, err, sizeof err) == 0);
+    if (mv.nbones == 2) {
+        const MvBone *b = &mv.bones[1];
+        CHECK(mv.npages == 2 && mv.hasTexture);
+        CHECK(b->np == 2);
+        CHECK(b->p[0].page == 0 && b->p[0].abr == 0 && b->p[0].textured == 1);
+        CHECK(b->p[1].page == 1 && b->p[1].abr == 2 && b->p[1].clutX == 64 && b->p[1].clutY == 8);
+        memset(rgba, 0, sizeof rgba);
+        modelViewTexture(&mv, rgba);
+        /* the picture is two pages wide: page 0's texel is red, page 1's green (its CLUT lies in the second page) */
+        CHECK(rgba[0] == 255 && rgba[1] == 0 && rgba[3] == 255);
+        CHECK(rgba[MV_TEX * 4 + 0] == 0 && rgba[MV_TEX * 4 + 1] == 255 && rgba[MV_TEX * 4 + 3] == 255);
+    } else {
+        CHECK(0);
+    }
+    modelViewFree(&mv);
+}
+
 /* ---- the viewer's reader (model_view.h): what the baker wrote reads back as the same bones, polygons, motions and texture ---- */
 static void testView(const char *robot) {
     ModelBaked b;
@@ -1076,9 +1183,13 @@ static void testBlendAndCamera(void) {
     modelViewPlace(0, 384, 64, pos, &yaw);
     CHECK(pos[0] == 0 && pos[1] == -64 && pos[2] == 0x1400 + 384 && yaw == 0);
     /* straight ahead: x * h / z */
-    v.eye[0] = 0; v.eye[1] = 0; v.eye[2] = -1000; v.at[0] = v.at[1] = v.at[2] = 0; v.proj = 500;
+    v.eye[0] = 0; v.eye[1] = 0; v.eye[2] = -1000; v.at[0] = v.at[1] = v.at[2] = 0; v.proj = 500; v.roll = 0;
     p[0] = 100; p[1] = 50; p[2] = 0;
     CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x - 50) < 1e-6 && fabs(y - 25) < 1e-6 && fabs(z - 1000) < 1e-6);
+    /* W37e: the roll (GsRVIEW2.rz in degrees: GsSetRefView2 rotates the view by -rz about its axis) turns the picture: a roll of 90 takes (50, 25) to (25, -50) */
+    v.roll = 90;
+    CHECK(modelViewProject(&v, p, &x, &y, &z) == 0 && fabs(x - 25) < 1e-6 && fabs(y + 50) < 1e-6 && fabs(z - 1000) < 1e-6);
+    v.roll = 0;
     /* from the side (+x looking at the origin): a point on +z is to the right */
     v.eye[0] = 1000; v.eye[2] = 0;
     p[0] = 0; p[1] = 0; p[2] = 100;
@@ -1186,6 +1297,7 @@ int main(int argc, char **argv) {
         testExport(robot, argc >= 4 ? argv[3] : NULL);
         testFrom(robot);
         testView(robot);
+        testPages();
         testCombine(robot);
         testBlendAndCamera();
         testBakeSource(robot);
