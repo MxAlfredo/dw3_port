@@ -18,7 +18,7 @@
 static const char *const BUTTON_LABELS[INPUT_BTN_COUNT] = {
     [INPUT_BTN_SQUARE] = "Square", [INPUT_BTN_CIRCLE] = "Circle", [INPUT_BTN_TRIANGLE] = "Triangle",
     [INPUT_BTN_CROSS] = "Cross", [INPUT_BTN_L1] = "L1", [INPUT_BTN_L2] = "L2", [INPUT_BTN_L3] = "L3",
-    [INPUT_BTN_R1] = "R1", [INPUT_BTN_R2] = "R2", [INPUT_BTN_R3] = "R3", [INPUT_BTN_START] = "Start",
+    [INPUT_BTN_R1] = "R1", [INPUT_BTN_R2] = "Fast forward", [INPUT_BTN_R3] = "R3", [INPUT_BTN_START] = "Start",
     [INPUT_BTN_SELECT] = "Select", [INPUT_BTN_LEFT] = "Left", [INPUT_BTN_RIGHT] = "Right",
     [INPUT_BTN_UP] = "Up", [INPUT_BTN_DOWN] = "Down",
 };

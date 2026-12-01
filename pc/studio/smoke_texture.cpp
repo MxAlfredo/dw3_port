@@ -20,9 +20,9 @@ struct Snap {
 
 Snap snap(const StageView &v) {
     Snap s;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.partCount = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
-    s.parts.assign(parts, parts + std::min(s.partCount, static_cast<int>(CORE_PARTS_MAX)));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.partCount = static_cast<int>(parts.size());
+    s.parts = parts;
     const PngImage *f = planeOf(v, LAYER_FLOOR);
     if (f != nullptr) s.floor.assign(f->px, f->px + static_cast<size_t>(f->w) * f->h);
     if (v.borrowedBackground.rgbPx != nullptr) s.picture.assign(v.borrowedBackground.rgbPx, v.borrowedBackground.rgbPx + static_cast<size_t>(v.borrowedBackground.w) * v.borrowedBackground.h * 3);
@@ -108,8 +108,8 @@ bool runTextureTest(std::unique_ptr<StageView> &pv, std::string &err) {
     if (v->history.undoDepth() != depth0 + 1) return fail(err, "a stroke is not ONE undo step");
     const Snap painted = snap(*v);
     if (painted.partCount != start.partCount + 2) return fail(err, "the stroke did not add exactly two backgroundParts");
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v->stage);
+    static_cast<int>(parts.size());
     const CoreBackgroundPart &blk = parts[painted.partCount - 2], &one = parts[painted.partCount - 1];
     if (blk.stage != 330 || blk.fx != closedSrc.fx || blk.fy != closedSrc.fy || blk.fw != C || blk.fh != C || blk.tx != 2 * C || blk.ty != 3 * C || blk.rx != 3 || blk.ry != 2)
         return fail(err, "the block is not [fx,fy,32,32] -> (64,96) repeat [3,2]");
@@ -186,15 +186,21 @@ bool runTextureTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (!same(snap(*v), before)) return fail(err, "the stage is not back at its state after those strokes");
     }
 
-    // ---- the most parts a stage takes ----
+    // ---- a stage takes as many parts as it likes: 600 separate cells are 600 parts, in one undo step ----
     {
         TextureStroke many;
         textureSourceAt(330, flatSrc.fx, flatSrc.fy, 16, many.src);
-        for (int i = 0; i < CORE_PARTS_MAX + 1; i++) many.cells.emplace_back((i % 32) * 2, (i / 32) * 2); // 16 px cells, one in every two: no two touch (1024 x 768 map)
+        for (int i = 0; i < 600; i++) many.cells.emplace_back((i % 32) * 2, (i / 32) * 2); // 16 px cells, one in every two: no two touch (1024 x 768 map)
+        const Snap before = snap(*v);
         std::unique_ptr<EditCommand> c = makeTextureStrokeCommand(*v, many, -1, why);
-        if (c != nullptr) return fail(err, "257 separate cells were accepted");
-        if (why.find("256") == std::string::npos) return fail(err, "the refusal does not say 256: " + why);
-        std::printf("studio: texture brush refuses a stroke that would pass 256 parts: \"%s\"\n", why.c_str());
+        if (c == nullptr) return fail(err, "600 separate cells were refused: " + why);
+        v->history.run(*v, std::move(c));
+        const Snap after = snap(*v);
+        if (after.partCount < before.partCount + 600) return fail(err, "600 separate cells did not add 600 parts (" + std::to_string(before.partCount) + " -> " + std::to_string(after.partCount) + ")");
+        if (v->errors != before.errors) return fail(err, "600 parts made the stage invalid: " + firstError(*v));
+        v->history.undo(*v);
+        if (!same(snap(*v), before)) return fail(err, "undo of the 600 parts did not bring the stage back");
+        std::printf("studio: texture brush takes %d parts in one stroke (a stage has no limit), undo brings the stage back\n", after.partCount - before.partCount);
     }
     pngImageFree(&bg330);
     // ---- W10a: a square of an original brings its EXACT floor.png and floor1.png cells ----

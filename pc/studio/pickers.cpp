@@ -18,6 +18,7 @@
 #include "imgui.h"
 #include "kick_tree.h"
 #include "theme.h"
+#include "previews.h"
 #include "thumbs.h"
 #include "i18n.h"
 
@@ -260,7 +261,16 @@ struct EncounterPicker {
 EncounterPicker gEnc;
 
 void membersText(const EncounterEntry &e) {
-    for (const std::string &m : e.members) ImGui::BulletText("%s", m.c_str());
+    const float side = ImGui::GetFontSize() * 3.f;
+    for (size_t i = 0; i < e.members.size(); i++) { // W28: each enemy with its model at rest
+        ImGui::PushID(static_cast<int>(i));
+        if (i < e.enemyRefs.size() && !e.enemyRefs[i].empty()) previewStatic(e.enemyRefs[i], e.mod, false, side);
+        else ImGui::Dummy(ImVec2(side, side));
+        ImGui::SameLine();
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (side - ImGui::GetTextLineHeight()) / 2);
+        ImGui::TextUnformatted(e.members[i].c_str());
+        ImGui::PopID();
+    }
     if (e.members.empty()) ImGui::TextDisabled("%s", tr("(no enemies listed)"));
 }
 
@@ -701,9 +711,17 @@ void pickersRequestShot(const char *which) {
     gShotFrames = 0;
 }
 
+int gShotWaited = 0; // frames the screenshot has waited for its picker to open
+
 bool pickersShotReady() {
     if (gShotKind.empty()) return true;
+    gShotWaited++;
     return gShotOpened && gShotFrames >= 4 && thumbsPending() == 0;
+}
+
+// True when the picker the screenshot asked for never opened (its field is not on screen): the run must end with an error, not wait forever.
+bool pickersShotStuck() {
+    return !gShotKind.empty() && !gShotOpened && gShotWaited > 600;
 }
 
 void pickerSections(const std::string &lowerQuery, std::vector<int> &characters, std::vector<int> &other) {

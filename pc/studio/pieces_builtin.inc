@@ -98,6 +98,8 @@ R"PIECES(
  {"id":"shimmer-a","category":"decals","objects":[{"sheet":320,"frame":35,"at":[0,0],"depth":10,"margin":64,"cycle":[35,37,6]}]},
  {"id":"shimmer-b","category":"decals","objects":[{"sheet":320,"frame":38,"at":[0,0],"depth":10,"margin":64,"cycle":[38,41,6]}]},
  {"id":"shimmer-c","category":"decals","objects":[{"sheet":320,"frame":42,"at":[0,0],"depth":10,"margin":64,"cycle":[42,45,6]}]},
- {"id":"shimmer-d","category":"decals","objects":[{"sheet":320,"frame":46,"at":[0,0],"depth":10,"margin":64,"cycle":[46,49,10]}]}
+ {"id":"shimmer-d","category":"decals","objects":[{"sheet":320,"frame":46,"at":[0,0],"depth":10,"margin":64,"cycle":[46,49,10]}]},
+ {"id":"dig-hole-mark","category":"decals","art":{"stage":330,"rect":[624,496,64,34],"mask":{"add":[[[61,16],[60,20],[57,24],[52,27],[46,29],[39,30],[31,31],[23,30],[16,29],[10,27],[5,24],[2,20],[1,16],[2,12],[5,9],[10,5],[16,3],[23,2],[31,1],[39,2],[46,3],[52,5],[57,8],[60,12]]]}}},
+ {"id":"submarimon-port-mark","category":"decals","art":{"stage":330,"rect":[738,1022,142,78],"mask":{"add":[[[19,40],[70,16],[121,40],[70,64]],[[2,34],[18,34],[18,50],[2,50]],[[62,2],[78,2],[78,18],[62,18]],[[122,34],[138,34],[138,50],[122,50]],[[62,60],[78,60],[78,76],[62,76]]]}}}
 ]}
 )PIECES"

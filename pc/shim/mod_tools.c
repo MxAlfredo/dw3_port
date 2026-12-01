@@ -147,7 +147,7 @@ static const char kReadme[] =
     "                    \"port\": \">=0.4\" pide una version minima del puerto; \"requires\": [\"otro-mod\"] lo\n"
     "                    hace depender de otros mods (por nombre de carpeta).\n"
     "tables/<tabla>.json  parches de tablas del juego (recompensas, botin, precios, tiendas...).\n"
-    "content/<tipo>.json  contenido nuevo: items.json, techs.json, teams.json, encounters.json (solo con \"kind\": \"content\").\n"
+    "content/<tipo>.json  contenido nuevo: items.json, techs.json, teams.json, encounters.json, dna.json (solo con \"kind\": \"content\").\n"
     "digimon/<llave>/     un Digimon nuevo: digimon.json (digimon-digimon-v1) y, si tiene modelo propio, model/ (model.json, glTF y PNG); la carpeta\n                    d<nnn> (el numero del Digimon del juego) cambia a la original con su digimon.json (solo con \"kind\": \"content\").\n"
     "cards/<carta>/face.png  arte de una carta: c<nnn> (el numero de la carta del juego) reemplaza el de la original (PNG indexado 32x32,\n                    hasta 256 colores); cards/<llave>/card.json (cards-card-v1) mas su face.png es una carta nueva (solo con \"kind\": \"content\").\n"
     "partners/<llave>/    un companero nuevo: partner.json (partners-partner-v1) junto a su arte (portrait.png, icon.png, field/, training/); el nombre de\n                    una original (agumon) solo reemplaza su arte (solo con \"kind\": \"content\").\n"
@@ -521,7 +521,7 @@ static const char *nearest(const char *word, const char *const *list, int n)
 static const char *const kKnownFolders[] = {"config", "content", "cards", "digimon", "tables", "text", "images", "menus", "partners", "files", "video", "audio", "stages", "sprites", "emotes", "materials"};
 /* the original cards: ids 1..316 (pcCardBaseImage; PC_CARD_ORIG_COUNT is 317 counting id 0) */
 #define MT_CARD_ORIG_MAX 316
-static const char *const kContentFiles[] = {"items", "techs", "teams", "encounters"};
+static const char *const kContentFiles[] = {"items", "techs", "teams", "encounters", "dna"};
 static const char *const kModKeys[] = {"format", "name", "version", "author", "description", "kind", "port", "requires", "$schema"};
 
 static int hasStem(const char *file, char *stem, size_t cap)
@@ -1039,7 +1039,7 @@ static void checkTree(int mi, const ModsReport *r, const ModToolsLayers *L)
             if (!found) {
                 const char *sug = nearest(stem, kContentFiles, (int)(sizeof kContentFiles / sizeof kContentFiles[0]));
                 if (sug) addProblem(mi, 1, "content/%s is ignored (did you mean content/%s.json?)", e->d_name, sug);
-                else addProblem(mi, 1, "content/%s is ignored (the kinds are items, techs, teams, encounters)", e->d_name);
+                else addProblem(mi, 1, "content/%s is ignored (the kinds are items, techs, teams, encounters, dna)", e->d_name);
             }
         }
         closedir(d);

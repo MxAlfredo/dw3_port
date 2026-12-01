@@ -1,0 +1,42 @@
+{
+  "format": "dna-v1",
+  "notes": "DNA pairs of the Betamon line, two for each form. A record swaps ONE form of an original pair of the game for another form of the SAME stage (champion for champion, ultimate for ultimate): the animation, the camera, the other model and the Digimon that comes out are the original pair's own and are never moved; only the new model takes the place of the form it replaces (its size is its own). In the game two champions make an ultimate (ExVeemon + Stingmon: Paildramon) or a hybrid (Grizzmon + Growlmon: BladeGarurumon), two ultimates make a mega (WarGrowlmon + Digitamamon: MegaGargomon) and two megas make a stronger mega. Seadramon (champion, Betamon Lv. 5) replaces Stingmon next to ExVeemon (result Paildramon) and Growlmon next to Grizzmon (result BladeGarurumon); MegaSeadramon (ultimate, Betamon Lv. 20) replaces WarGrowlmon next to Digitamamon and Digitamamon next to WarGrowlmon (result MegaGargomon both). The other forms are partners of the team's Veemon or Kumamon, who can learn them (Digitamamon, WarGrowlmon, ExVeemon, Grizzmon). The framing of each record (up, back: percentages, see the guide) was tuned by looking at the entry: a long-necked model needs to sit farther back than the original's model to show its head as large.",
+  "pairs": {
+    "river-dragon": {
+      "a": "betamon-pack:seadramon",
+      "b": "dw3:digimon/259",
+      "tech": "betamon-pack:torrent-dragon",
+      "framing": {
+        "up": -30,
+        "back": 200
+      }
+    },
+    "river-wolf": {
+      "a": "betamon-pack:seadramon",
+      "b": "dw3:digimon/388",
+      "tech": "betamon-pack:wave-howl",
+      "framing": {
+        "up": -30,
+        "back": 40
+      }
+    },
+    "storm-serpent": {
+      "a": "betamon-pack:megaseadramon",
+      "b": "dw3:digimon/368",
+      "tech": "betamon-pack:storm-serpent",
+      "framing": {
+        "up": -8,
+        "back": 80
+      }
+    },
+    "tidal-cannon": {
+      "a": "betamon-pack:megaseadramon",
+      "b": "dw3:digimon/56",
+      "tech": "betamon-pack:tidal-cannon",
+      "framing": {
+        "up": -25,
+        "back": 70
+      }
+    }
+  }
+}

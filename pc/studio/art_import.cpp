@@ -15,6 +15,7 @@ extern "C" {
 #include "../core/json.h"
 #include "../core/png_read.h"
 #include "../core/stage.h"
+#include "../shim/lab_chart.h"
 #include "../shim/mods.h"
 #include "../shim/partner_art.h"
 #include "../shim/sprite_data.h"
@@ -45,7 +46,7 @@ const ArtKindInfo kInfo[kArtKinds] = {
      TR_NOOP("Up to 256x256 pixels (one page) and 256 colours, colour 0 transparent (shim/partner_train.c).")},
     {ArtKind::CardFace, "card", TR_NOOP("Card face"), "cards/<key>/face.png",
      TR_NOOP("Exactly 32x32 pixels, up to 256 colours (shim/card_ext.c).")},
-    {ArtKind::ObjectPiece, "object", TR_NOOP("Map object piece"), "stages/<stage>/objects/<piece>.png",
+    {ArtKind::ObjectPiece, "object", TR_NOOP("Map element piece"), "stages/<stage>/objects/<piece>.png",
      TR_NOOP("Up to 256x256 pixels and 16 colours, or up to 128x256 and 256 colours for an 8-bit object (shim/stage_art.c).")},
     {ArtKind::MenuPiece, "menu", TR_NOOP("Menu piece"), "menus/<screen>/<piece>.png",
      TR_NOOP("The size of the piece on the disc, up to 16 colours (256 for the 8-bit ones), colour 0 transparent (shim/menu_pack.c). Take the size from the piece you replace.")},
@@ -53,6 +54,12 @@ const ArtKindInfo kInfo[kArtKinds] = {
      TR_NOOP("Width and height multiples of 128, at most 255 tiles of 128x128, up to 256 colours (docs/modding/README.en.md 6.11b).")},
     {ArtKind::Material, "material", TR_NOOP("Material (a texture to paint with)"), "materials/<name>.png + materials/<name>.json",
      TR_NOOP("A square tile of 8, 16, 32, 64 or 128 pixels (a divisor of the 128 px background tiles, so a painted square never crosses a tile border), up to 256 colours; it comes with the floor value it gets when painted (core/stage.c, docs/modding/README.md, Materials).")},
+    {ArtKind::LabPicture, "lab", TR_NOOP("Digimon Lab picture of a form"), "digimon/<key>/lab.png",
+     TR_NOOP("Exactly 32x32 pixels, up to 16 colours, colour 0 transparent (shim/partner_art.c paLabFromPngFit). The lab draws it in a 40x46 frame of its chart, and a partner's first form's also as the big picture beside the chart.")},
+    {ArtKind::PartnerField, "partnerfield", TR_NOOP("Partner field sprite frame"), "partners/<key>/field/<EEE>.png",
+     TR_NOOP("Up to 256x224 pixels and 16 colours, colour 0 transparent (the partner's follower in the field: shim/sprite_data.c, as any field sprite).")},
+    {ArtKind::GameImage, "gameimage", TR_NOOP("Game picture (logos, title, country window, world map, stage backgrounds...)"), "images/<folder>/<file>/<NN>_<MM>.png",
+     TR_NOOP("Exactly the original's size, with at most its colours (16, or 256 for the 8-bit pages); the picture's own palette replaces the game's (shim/image_data.c imgSubstitute). Take the picture from the export's list.")},
 };
 
 void add(ArtPlan &p, bool error, const std::string &text) {
@@ -150,6 +157,39 @@ ArtPlan artPlan(const ArtRequest &r, int sw, int sh) {
         if (sw >= 1) maxSize(p, r, sw, sh, SPR_SLOT_MAX_W, SPR_SLOT_MAX_H);
         break;
     }
+    case ArtKind::PartnerField: {
+        p.target.maxColours = 16;
+        p.target.reserveClear = true;
+        p.depth = 4;
+        const bool name = nameOk(p, r.key, tr("partner's folder"));
+        if (r.number < 0 || r.number > 999) add(p, true, tr("The frame number is 0 to 999."));
+        else if (name) {
+            std::snprintf(buf, sizeof buf, "partners/%s/field/%03d.png", r.key.c_str(), r.number);
+            rel = buf;
+        }
+        if (sw >= 1) maxSize(p, r, sw, sh, SPR_SLOT_MAX_W, SPR_SLOT_MAX_H);
+        break;
+    }
+    case ArtKind::GameImage: {
+        p.target.maxColours = r.eightBit ? 256 : 16;
+        p.target.reserveClear = r.gameClear;
+        p.depth = r.eightBit ? 8 : 4;
+        bool segs = !r.key.empty() && !r.sub.empty();
+        size_t from = 0;
+        while (segs && from <= r.key.size()) { // every folder of the path is a plain lower-case name
+            size_t to = r.key.find('/', from);
+            if (to == std::string::npos) to = r.key.size();
+            const std::string seg = r.key.substr(from, to - from);
+            if (seg.empty() || seg.size() > 48 || seg.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos) segs = false;
+            from = to + 1;
+        }
+        if (segs) segs = r.sub.size() <= 48 && r.sub.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
+        if (!segs) add(p, true, tr("Pick the game picture to replace from the list."));
+        else rel = "images/" + r.key + "/" + r.sub + ".png";
+        if (segs && (r.menuW < 1 || r.menuH < 1)) add(p, true, tr("The export has no picture there, so its size is not known: export the game's data first (File > Export the game's data...)."));
+        else if (segs && sw >= 1) exactSize(p, r, sw, sh, r.menuW, r.menuH);
+        break;
+    }
     case ArtKind::Training: {
         p.target.reserveClear = true;
         const bool a = nameOk(p, r.key, tr("partner's folder"));
@@ -160,6 +200,15 @@ ArtPlan artPlan(const ArtRequest &r, int sw, int sh) {
             rel = "partners/" + r.key + "/training/" + r.sub + buf;
         }
         if (sw >= 1) maxSize(p, r, sw, sh, kTrainMax, kTrainMax);
+        break;
+    }
+    case ArtKind::LabPicture: {
+        p.target.maxColours = 16;
+        p.target.reserveClear = true;
+        p.depth = 4;
+        const bool name = nameOk(p, r.key, tr("form's folder"));
+        if (sw >= 1) exactSize(p, r, sw, sh, PA_LAB_SIDE, PA_LAB_SIDE);
+        if (name) rel = "digimon/" + r.key + "/lab.png";
         break;
     }
     case ArtKind::CardFace: {
@@ -336,6 +385,44 @@ bool artMenuFill(const std::string &dataDir, ArtRequest &req, std::string &why) 
     return false;
 }
 
+std::vector<std::string> artGameImages(const std::string &dataDir) {
+    std::vector<std::string> out;
+    if (dataDir.empty()) return out;
+    const fs::path root = fs::path(dataDir) / "images";
+    std::error_code ec;
+    if (!fs::is_directory(root, ec)) return out;
+    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec) || it->path().extension() != ".png") continue;
+        std::string rel = fs::relative(it->path(), root, ec).generic_string();
+        rel.resize(rel.size() - 4);
+        if (rel.find('/') != std::string::npos) out.push_back(rel);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+bool artGameImageFill(const std::string &dataDir, ArtRequest &req, std::string &why) {
+    const std::string path = artOriginalFile(dataDir, "images/" + req.key + "/" + req.sub + ".png");
+    if (path.empty()) {
+        why = trf("The export has no picture images/%s/%s.png.", req.key.c_str(), req.sub.c_str());
+        return false;
+    }
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    PngImage p;
+    char reason[200];
+    if (pngReadIndexed(bytes.data(), bytes.size(), &p, reason, sizeof reason) != 0) {
+        why = trf("The export's picture is not an indexed PNG: %s", reason);
+        return false;
+    }
+    req.menuW = p.w;
+    req.menuH = p.h;
+    req.eightBit = p.nPal > 16;
+    req.gameClear = p.nAlpha > 0 && p.alpha[0] == 0;
+    pngImageFree(&p);
+    return true;
+}
+
 std::string artModDir(const std::string &mod) {
     if (mod == kMaterialLibrary) return materialLibraryDir();
     for (int i = 0; i < modsReportCount(); i++)
@@ -411,6 +498,19 @@ bool artWrite(const ArtRequest &req, const ArtPlan &plan, const ArtImage &img, s
         }
         materialsChanged();
     }
+    if (req.kind == ArtKind::LabPicture) { // the game's own loader of the lab picture
+        PaArt art{};
+        int reduced = 0;
+        if (paLabFromPngFit(bytes.data(), bytes.size(), &art, &reduced, w, sizeof w) != 0) {
+            why = trf("The game's loader refuses it: %s", w);
+            return false;
+        }
+        paFree(&art);
+        if (reduced != 0) {
+            why = trf("The game's loader would still reduce it (%d colours).", reduced);
+            return false;
+        }
+    }
     if (req.kind == ArtKind::Portrait || req.kind == ArtKind::Icon) { // the game's own loader of both
         PaArt art{};
         int reduced = 0;
@@ -472,6 +572,32 @@ std::vector<std::string> artPartnerTargets(const std::string &mod, const std::st
     const std::string dir = artModDir(mod);
     if (!dir.empty()) out = subdirsWith(fs::path(dir) / "partners", "partner.json");
     if (!dataDir.empty()) addUnique(out, subdirsWith(fs::path(dataDir) / "partners", "partner.json"));
+    return out;
+}
+
+std::vector<std::string> artFormTargets(const std::string &mod) {
+    std::vector<std::string> out;
+    const std::string dir = artModDir(mod);
+    if (dir.empty()) return out;
+    for (const std::string &n : subdirsWith(fs::path(dir) / "digimon", "digimon.json"))
+        if (!(n.size() == 4 && n[0] == 'd' && std::isdigit(static_cast<unsigned char>(n[1])) && std::isdigit(static_cast<unsigned char>(n[2])) && std::isdigit(static_cast<unsigned char>(n[3])))) out.push_back(n);
+    return out;
+}
+
+std::vector<std::string> artLabFormTargets(const std::string &mod) {
+    std::vector<std::string> out = artFormTargets(mod);
+    if (artModDir(mod).empty()) return out;
+    std::vector<std::string> originals; // the originals the lab's chart draws, d<nnn>: a mod patches their picture (W35b)
+    for (int i = 0; i < labChartFrameCount(); i++) {
+        int id = 0;
+        char name[8];
+        labChartFrameAt(i, &id);
+        std::snprintf(name, sizeof name, "d%03d", id);
+        originals.push_back(name);
+    }
+    std::sort(originals.begin(), originals.end());
+    originals.erase(std::unique(originals.begin(), originals.end()), originals.end());
+    out.insert(out.end(), originals.begin(), originals.end());
     return out;
 }
 

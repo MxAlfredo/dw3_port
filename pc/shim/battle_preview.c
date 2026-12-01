@@ -2,6 +2,7 @@
 #include "battle/battle_mode.h"
 #include "debug/battle_test.h"
 #include "battle_preview.h"
+#include "engine/digimon_access.h"
 #include <stdio.h>
 
 #define PREVIEW_MODELS_FRAMES 45 /* the fighters get their models before the script starts */
@@ -9,6 +10,7 @@
 
 static PreviewArgs preview;
 static int armed;
+static int playing, length;
 
 void battlePreviewArm(const PreviewArgs *args) {
     preview = *args;
@@ -17,6 +19,14 @@ void battlePreviewArm(const PreviewArgs *args) {
 
 int battlePreviewArmed(void) {
     return armed;
+}
+
+int battlePreviewPlaying(void) {
+    return armed && playing;
+}
+
+int battlePreviewSpeed(void) {
+    return armed ? preview.speed : -1;
 }
 
 /* The script's slot in the effects archive of the caster, the way FIGHTSTG_updateBattleScript reads it (battle_script.c): 1 when it has one, 0 when the
@@ -41,6 +51,9 @@ static int casterHasScript(s32 fighter, s32 index, const char **why) {
 static void play(BattleTestChildren *children) {
     BattleScript *script = FIGHTSTG_createBattleScript();
 
+    if (preview.dna >= 0) {
+        pcDnaBegin(GET_DIGIMON(preview.fighter), GET_DIGIMON(preview.dna)); /* the pair's models and the Digimon that comes out (dna_ext.h) */
+    }
     script->index = preview.script;
     script->enemy = preview.side;
     script->hits[0] = 3;
@@ -99,6 +112,11 @@ void battlePreviewTick(BattleTest *task, BattleTestChildren *children) {
         phase = 2;
         break;
     case 2:
+        if (playing && children->task.task == NULL) {
+            printf("preview: the script played in %d presented frames at speed mode %d\n", length, battlePreviewSpeed());
+        }
+        length = children->task.task != NULL ? length + 1 : 0;
+        playing = children->task.task != NULL;
         if (children->task.task != NULL) {
             wait = PREVIEW_REPLAY_FRAMES; /* it plays */
         } else if (--wait <= 0) {

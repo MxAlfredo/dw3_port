@@ -28,11 +28,14 @@ static int wholeNumber(const char *s) {
 
 int previewParse(const char *(*get)(const char *name), const PreviewHost *host, PreviewArgs *out, char *err, size_t cap) {
     const char *fighter = set(get, "DW3_PREVIEW_FIGHTER"), *script = set(get, "DW3_PREVIEW_SCRIPT"), *tech = set(get, "DW3_PREVIEW_TECH");
-    const char *side = set(get, "DW3_PREVIEW_SIDE"), *target = set(get, "DW3_PREVIEW_TARGET");
+    const char *side = set(get, "DW3_PREVIEW_SIDE"), *target = set(get, "DW3_PREVIEW_TARGET"), *dna = set(get, "DW3_PREVIEW_DNA");
+    const char *speed = set(get, "DW3_PREVIEW_SPEED");
     PreviewTech t;
 
     memset(out, 0, sizeof *out);
     out->target = -1;
+    out->speed = -1;
+    out->dna = -1;
     out->sound = 0x39;
     out->stage = -1;
     if (fighter == NULL && script == NULL && tech == NULL && side == NULL && target == NULL) {
@@ -52,6 +55,29 @@ int previewParse(const char *(*get)(const char *name), const PreviewHost *host, 
         out->target = host->fighter(target);
         if (out->target < 0) {
             fail(err, cap, "DW3_PREVIEW_TARGET %s is not a Digimon of the game or of a mod", target);
+            return -1;
+        }
+    }
+    if (dna != NULL) {
+        out->dna = host->fighter(dna);
+        if (out->dna < 0) {
+            fail(err, cap, "DW3_PREVIEW_DNA %s is not a Digimon of the game or of a mod", dna);
+            return -1;
+        }
+    }
+    if (speed != NULL) {
+        const char *v = speed[0] == 'x' || speed[0] == 'X' ? speed + 1 : speed;
+
+        if (strcmp(v, "normal") == 0 || strcmp(v, "1") == 0) {
+            out->speed = 0;
+        } else if (strcmp(v, "1.5") == 0) {
+            out->speed = 1;
+        } else if (strcmp(v, "2") == 0) {
+            out->speed = 2;
+        } else if (strcmp(v, "3") == 0) {
+            out->speed = 3;
+        } else {
+            fail(err, cap, "DW3_PREVIEW_SPEED %s: it is normal, 1.5, 2 or 3", speed);
             return -1;
         }
     }

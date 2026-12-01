@@ -101,18 +101,18 @@ const std::vector<ScriptedEffect> &scriptedEffects() {
 // The names core/stage_vocab.c gives the field commands, listed here so the strings check reads them (presetChoiceName translates them).
 const char *const kFieldCommandNames[] = {
     TR_NOOP("Halt the partners (they stop following)"),
-    TR_NOOP("Hide the map objects of group 0"),
-    TR_NOOP("Hide the map objects of group 1"),
-    TR_NOOP("Hide the map objects of group 2"),
-    TR_NOOP("Hide the map objects of group 3"),
-    TR_NOOP("Hide the map objects of group 4"),
-    TR_NOOP("Hide the map objects of group 5"),
-    TR_NOOP("Show the map objects of group 0"),
-    TR_NOOP("Show the map objects of group 1"),
-    TR_NOOP("Show the map objects of group 2"),
-    TR_NOOP("Show the map objects of group 3"),
-    TR_NOOP("Show the map objects of group 4"),
-    TR_NOOP("Show the map objects of group 5"),
+    TR_NOOP("Hide the map elements of group 0"),
+    TR_NOOP("Hide the map elements of group 1"),
+    TR_NOOP("Hide the map elements of group 2"),
+    TR_NOOP("Hide the map elements of group 3"),
+    TR_NOOP("Hide the map elements of group 4"),
+    TR_NOOP("Hide the map elements of group 5"),
+    TR_NOOP("Show the map elements of group 0"),
+    TR_NOOP("Show the map elements of group 1"),
+    TR_NOOP("Show the map elements of group 2"),
+    TR_NOOP("Show the map elements of group 3"),
+    TR_NOOP("Show the map elements of group 4"),
+    TR_NOOP("Show the map elements of group 5"),
     TR_NOOP("Shake the camera"),
     TR_NOOP("Stop shaking the camera"),
     TR_NOOP("Search the event spot"),
@@ -567,7 +567,7 @@ bool emoteCreate(const std::string &mod, const std::string &key, const std::stri
     // 3. the loader's own check: the emote must be in the registry
     emotesReload();
     if (emModsFind((mod + ":" + key).c_str()) < 0) {
-        err = tr("The game's loader did not accept the new emote (run --validate-mod for the reason).");
+        err = tr("The game's loader did not accept the new emote (validate the mod to see the reason).");
         fs::remove_all(dir, ec);
         emotesReload();
         return false;

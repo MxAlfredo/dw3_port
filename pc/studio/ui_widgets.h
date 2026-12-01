@@ -4,6 +4,8 @@
 #ifndef DW3_STUDIO_UI_WIDGETS_H
 #define DW3_STUDIO_UI_WIDGETS_H
 
+struct Thumb;
+
 #include <string>
 
 #include "imgui.h"
@@ -31,7 +33,10 @@ void uiTextEllipsis(const char *text, const ImVec4 *color = nullptr, const char 
 // A clickable row of two lines: `title`, and under it `detail` in the muted colour (empty: one line); each is cut with "..." at the window's edge.
 // `icon` (may be null) sits in the left margin in `iconColour`. `tooltip` shows while the pointer is over the row. True in the frame it is clicked;
 // `rightClicked` (may be null) is set when the row was right-clicked (to open a context menu).
-bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked = nullptr);
+// `thumbSlot` keeps a square picture slot (the row's height) after the icon, so rows with and without a picture line up; `thumb` (may be null while it loads) fills it,
+// scaled to fit and centred.
+bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked = nullptr,
+                  const Thumb *thumb = nullptr, bool thumbSlot = false);
 // A tooltip with wrapped text (about 30 em wide).
 void uiTooltipText(const char *text);
 

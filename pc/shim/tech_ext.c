@@ -62,11 +62,19 @@ static int *sBases; /* per store row: its base id (field healing, ext_state.h) *
 static TechData *sRows; /* the store the game reads: sRows[i] is technique id 444 + i */
 static Patched *sPatched;
 static int sPatchedCount;
-static TechExtProbeFn sProbe;
+static TechExtProbeFn sProbe, sMotionProbe;
 static int sUnchecked;
 
 void techExtSetFighterProbe(TechExtProbeFn probe) {
     sProbe = probe;
+}
+
+void techExtSetMotionProbe(TechExtProbeFn probe) {
+    sMotionProbe = probe;
+}
+
+int techExtHasMotion(int digimon, int slot) {
+    return sMotionProbe != NULL ? sMotionProbe(digimon, slot) : -1;
 }
 
 /* ---- the overridable fields ---- */

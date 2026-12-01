@@ -335,6 +335,7 @@ bool TableDoc::open(const std::string &mod, const std::string &table, const Cont
         }
         for (int s = 1; s <= 14; s++) stats[s] = mechStatByNumber(s);
         stats[0] = tr("none");
+        stats[7] = tr("Base level (Lv.)");
         for (int r = 0; r < rows(); r++) {
             const long long k = std::atoll(keys_[r].c_str());
             const auto it = forms.find(k / 100 + 1); // the partners' first forms are DIGIMON_DATA rows 0-7

@@ -17,6 +17,11 @@ std::string withLabel(const char *verb, const std::string &label, const char *id
 
 void drawFileMenu(const MenuState &st, MenuAction &out) {
     if (!ImGui::BeginMenu(trId("File"))) return;
+    if (ImGui::MenuItem(trId("New mod..."))) out = MenuAction::NewMod;
+    if (ImGui::MenuItem(trId("Install mod..."))) out = MenuAction::InstallMod;
+    if (ImGui::MenuItem(trId("Export mod (zip)..."), nullptr, false, st.hasMod)) out = MenuAction::ExportMod;
+    if (ImGui::MenuItem(trId("Open the mod folder"), nullptr, false, st.hasMod)) out = MenuAction::OpenModFolder;
+    ImGui::Separator();
     if (ImGui::MenuItem(trId("Save"), "Ctrl+S", false, st.hasStage && st.dirty)) out = MenuAction::Save;
     if (ImGui::MenuItem(trId("Revert"), nullptr, false, st.hasStage && st.dirty)) out = MenuAction::Revert;
     if (ImGui::MenuItem(trId("Restore the version before this session..."), nullptr, false, st.canRestore)) out = MenuAction::RestoreSession;
@@ -35,6 +40,18 @@ void drawEditMenu(const MenuState &st, MenuAction &out) {
     if (!ImGui::BeginMenu(trId("Edit"))) return;
     if (ImGui::MenuItem(withLabel(tr("Undo"), st.undoLabel, "undo").c_str(), "Ctrl+Z", false, st.canUndo)) out = MenuAction::Undo;
     if (ImGui::MenuItem(withLabel(tr("Redo"), st.redoLabel, "redo").c_str(), "Ctrl+Y", false, st.canRedo)) out = MenuAction::Redo;
+    ImGui::Separator();
+    if (ImGui::MenuItem(trId("Duplicate"), nullptr, false, st.canDuplicate)) out = MenuAction::Duplicate;
+    if (ImGui::MenuItem(trId("Delete"), "Del", false, st.canDelete)) out = MenuAction::Delete;
+    ImGui::EndMenu();
+}
+
+void drawHelpMenu(MenuAction &out) {
+    if (!ImGui::BeginMenu(trId("Help"))) return;
+    if (ImGui::MenuItem(trId("Keyboard shortcuts"))) out = MenuAction::ShowShortcuts;
+    if (ImGui::MenuItem(trId("Modding guide"))) out = MenuAction::OpenGuide;
+    ImGui::Separator();
+    if (ImGui::MenuItem(trId("About the Mod Studio"))) out = MenuAction::ShowAbout;
     ImGui::EndMenu();
 }
 
@@ -81,6 +98,7 @@ MenuAction drawMenuBar(const MenuState &state) {
         drawPlaceMenu(state);
         drawViewMenu(out);
         if (ImGui::MenuItem(trId("Test"), "F5", false, state.hasStage && !state.testRunning)) out = MenuAction::Test; // starts the game in the open stage
+        drawHelpMenu(out);
         ImGui::EndMainMenuBar();
     }
     return out;

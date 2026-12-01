@@ -3232,21 +3232,22 @@ static unsigned pcLe32(const unsigned char *p) {
     return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
 }
 
-/* the script slots (bit n: slot n has a script) of the effects archive of the fighter of `digimon`: 0 for a Digimon without a
-   fighter or an archive, -1 when the files cannot be read. Each Digimon has its own archive file (about 50 KB), so only the
-   result is kept, once per Digimon. */
+/* the slots (bit n: slot n has an entry) of the effects archive (motions 0: 18 script slots) or of the motions archive (motions 1: 62 slots) of
+   the fighter of `digimon`: 0 for a Digimon without a fighter or an archive, -1 when the files cannot be read. Each Digimon has its own archive
+   file (about 50 KB), so only the result is kept, once per Digimon and archive. */
 #define PROBE_CACHE 512
 
-static int pcFighterSlotMask(int digimon) {
+static long long pcFighterMask(int digimon, int motions) {
     static unsigned char *fighters;
     static size_t fightersLen;
     static int tried;
-    static struct { int digimon; int mask; } cache[PROBE_CACHE];
+    static struct { int digimon; int motions; long long mask; } cache[PROBE_CACHE];
     static int cached;
     const unsigned char *e, *data;
-    unsigned info, effects, file, entry, at, i, n;
+    unsigned info, ref, file, entry, at, i, n;
     size_t len = 0;
-    int mask = 0, k;
+    long long mask = 0;
+    int k;
 
     if (!tried) {
         tried = 1;
@@ -3256,7 +3257,7 @@ static int pcFighterSlotMask(int digimon) {
         return -1;
     }
     for (k = 0; k < cached; k++) {
-        if (cache[k].digimon == digimon) {
+        if (cache[k].digimon == digimon && cache[k].motions == motions) {
             return cache[k].mask;
         }
     }
@@ -3270,9 +3271,9 @@ static int pcFighterSlotMask(int digimon) {
     }
     if ((size_t)(e - fighters) + 4 <= fightersLen && (short)(e[0] | (e[1] << 8)) == digimon) {
         info = e[3] >= 0x3A ? pcLe32(fighters + 12) + (unsigned)e[2] * 0x48 : pcLe32(fighters + 8) + (unsigned)e[2] * 0xC4;
-        effects = (size_t)info + 12 <= fightersLen ? pcLe32(fighters + info + 8) : 0;
-        file = effects >> 16;
-        entry = effects & 0xFFFF;
+        ref = (size_t)info + 12 <= fightersLen ? pcLe32(fighters + info + (motions ? 4 : 8)) : 0;
+        file = ref >> 16;
+        entry = ref & 0xFFFF;
         if (file != 0) {
             data = pcCdReadDiscFile((int)file, &len);
             if (data == NULL) {
@@ -3280,9 +3281,9 @@ static int pcFighterSlotMask(int digimon) {
             }
             if ((size_t)entry * 4 + 4 <= len && (at = pcLe32(data + entry * 4), (size_t)at + 4 <= len)) {
                 n = pcLe32(data + at) / 4; /* the first slot's offset: where the table ends */
-                for (i = 0; i < n && i < 18 && (size_t)at + (size_t)i * 4 + 4 <= len; i++) {
+                for (i = 0; i < n && i < (motions ? 62u : 18u) && (size_t)at + (size_t)i * 4 + 4 <= len; i++) {
                     if (pcLe32(data + at + i * 4) != 0) {
-                        mask |= 1 << i;
+                        mask |= 1LL << i;
                     }
                 }
             }
@@ -3291,6 +3292,7 @@ static int pcFighterSlotMask(int digimon) {
     }
     if (cached < PROBE_CACHE) {
         cache[cached].digimon = digimon;
+        cache[cached].motions = motions;
         cache[cached].mask = mask;
         cached++;
     }
@@ -3298,12 +3300,22 @@ static int pcFighterSlotMask(int digimon) {
 }
 
 static int pcFighterSlotProbe(int digimon, int slot) {
-    int mask = pcFighterSlotMask(digimon);
+    long long mask = pcFighterMask(digimon, 0);
 
     if (mask < 0) {
         return -1;
     }
     return slot >= 0 && slot < 18 && (mask >> slot & 1);
+}
+
+/* does the motions archive of the fighter of `digimon` have motion `slot`? (the DNA scene plays motions on the models it puts on screen) */
+static int pcFighterMotionProbe(int digimon, int slot) {
+    long long mask = pcFighterMask(digimon, 1);
+
+    if (mask < 0) {
+        return -1;
+    }
+    return slot >= 0 && slot < 62 && (mask >> slot & 1);
 }
 
 /* Digimon slice 1 D1: the changes of the content mods to existing Digimon. The partner rows are patched here; the enemy rows
@@ -3485,6 +3497,7 @@ static void pcInstallPartners(void) {
     gameTablesSetPartnerCount(pcPartnerCountNow);
     gameTablesSetPartnerFind(pcPartnerFind);
     partnerExtLoad();
+    digimonExtLoadLabPictures(); /* after it: it resets the VRAM band the lab pictures live in */
 }
 
 static void pcInstallDigimon(void) {
@@ -3511,6 +3524,7 @@ static void pcInstallDigimon(void) {
    animation check of learnedBy reads the fighters file */
 static void pcInstallTechs(void) {
     techExtSetFighterProbe(pcFighterSlotProbe);
+    techExtSetMotionProbe(pcFighterMotionProbe);
     techExtLoad();
     sView.techName = techExtNameOf;
     sView.formName = digimonExtNewName;
@@ -4884,6 +4898,8 @@ static int pcStudioDigimonBase(const char *discArg) {
     file = pcCdReadDiscFile(FILE_FIGHTERS, &len);
     digimonExtSetFighters(file, len);
     free(file);
+    techExtSetFighterProbe(pcFighterSlotProbe); /* the pair animation's scripts and motions are checked against the disc's archives (dna_ext.c) */
+    techExtSetMotionProbe(pcFighterMotionProbe);
     pcInstallModelOriginals(); /* W7: a model that says "from" bakes in the Studio's model editor the way the game bakes it */
     done = 1;
     return 1;

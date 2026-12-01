@@ -56,7 +56,7 @@ const char *themeFamilyName(ColourFamily family) {
     case ColourFamily::Combat: return tr("Combat");
     case ColourFamily::Resource: return tr("Resources");
     case ColourFamily::Script: return tr("Scripts");
-    case ColourFamily::Object: return tr("Objects");
+    case ColourFamily::Object: return tr("Map elements");
     case ColourFamily::Neutral: break;
     }
     return tr("Other");
@@ -146,8 +146,8 @@ void applyTheme() {
     c[ImGuiCol_FrameBg] = kElevated;
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.17f, 0.185f, 0.22f, 1.0f);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.20f, 0.22f, 0.27f, 1.0f);
-    c[ImGuiCol_TitleBg] = kBackground;
-    c[ImGuiCol_TitleBgActive] = kSurface;
+    c[ImGuiCol_TitleBg] = ImVec4(0.115f, 0.125f, 0.165f, 1.0f);       // a floating window or a dialog has a title bar of its own tone, lighter than its body, so it reads as a window
+    c[ImGuiCol_TitleBgActive] = ImVec4(0.140f, 0.190f, 0.320f, 1.0f); // and the active one is tinted with the accent
     c[ImGuiCol_TitleBgCollapsed] = kBackground;
     c[ImGuiCol_MenuBarBg] = kBackground;
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);

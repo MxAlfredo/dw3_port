@@ -1877,6 +1877,93 @@ static const unsigned char *scriptOf(unsigned ref, int slot, unsigned char **fil
     return data + at + off;
 }
 
+/* Does the effects archive that animates Digimon `id` (an original fighter, or a new form: its "scripts" replacements, else its "effects" donor's,
+   else its model's fighter's) have script `slot`? 1 yes, 0 no, -1 unknown (no disc probe, or a source the loader reads only at build time). */
+int digimonExtHasScript(int id, int slot) {
+    const NewRec *n;
+    int k;
+
+    if (id < FIRST_NEW_ID) return techExtHasSlot(id, slot);
+    if ((n = newRecOf(id)) == NULL) return -1;
+    if (n->own.own) {
+        for (k = 0; k < n->own.nScripts; k++) if (n->own.scripts[k].slot == slot) return 1;
+        if (n->own.ref[2].kind == REF_FIGHTER) return techExtHasSlot(n->own.ref[2].file, slot);
+        if (n->own.ref[2].kind != REF_TEMPLATE) return -1;
+    }
+    return techExtHasSlot(n->model, slot);
+}
+
+int digimonExtEffectsFighter(int id) {
+    const NewRec *n;
+
+    if (id < FIRST_NEW_ID) return id;
+    if ((n = newRecOf(id)) == NULL) return -1;
+    if (n->own.own && n->own.ref[2].kind == REF_FIGHTER) return n->own.ref[2].file;
+    return n->model;
+}
+
+/* The fighter that the effects script `slot` of original fighter `fighter` puts in model `model` (the model command `2 6 <model + 1> <fighter>`,
+   looked for in the first words of the script: the pair technique's script 12 brings its models in right after its sound and stage commands),
+   or -1 (no disc reader, no such fighter or script, no such command). DNA (dna_ext.h) shows the Digimon an original pair brings out with it. */
+int digimonExtScriptModel(int fighter, int slot, int model) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL, *src;
+    unsigned char *file = NULL;
+    const char *why = NULL;
+    size_t avail = 0, w;
+    int found = -1;
+
+    if (row == NULL || (src = scriptOf(le32At(row + 8), slot, &file, &avail, &why)) == NULL) {
+        free(file);
+        return -1;
+    }
+    for (w = 0; w + 4 <= 48 && (w + 4) * 2 <= avail; w++) {
+        const unsigned char *p = src + w * 2;
+        int f = (short)(p[6] | (p[7] << 8));
+
+        if ((short)(p[0] | (p[1] << 8)) == 2 && (short)(p[2] | (p[3] << 8)) == 6 && (short)(p[4] | (p[5] << 8)) == model + 1 && f > 0 && f < 1000) {
+            found = f;
+            break;
+        }
+    }
+    free(file);
+    return found;
+}
+
+/* The effects archive reference ((file << 16) | entry) of original fighter `fighter`'s info row, 0 when there is none (the DNA scene of a record plays script 12 from it) */
+unsigned digimonExtEffectsRef(int fighter) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL;
+
+    return row != NULL ? le32At(row + 8) : 0;
+}
+
+/* The FighterInfo height (+0x18) of original fighter `fighter`, -1 when unknown: how tall the game's own data says the Digimon stands */
+int digimonExtFighterHeight(int fighter) {
+    const unsigned char *fe = fighterOf(fighter), *row = fe != NULL ? infoOf(fe) : NULL;
+
+    return row != NULL ? s16At(row, 0x18) : -1;
+}
+
+/* Does the motions archive of the Digimon `id` have motion `slot`? An empty slot is read as the start of the file (garbage: file_cache.c
+   getArchiveEntry has no bounds check). 1 yes, 0 no, -1 unknown. A new form takes its model's fighter's motions; "fill" gives every empty slot the
+   fill slot's motion. */
+int digimonExtHasMotion(int id, int slot) {
+    const NewRec *n;
+    int fighter, r;
+
+    if (id < FIRST_NEW_ID) return techExtHasMotion(id, slot);
+    if ((n = newRecOf(id)) == NULL) return -1;
+    fighter = n->model;
+    if (n->own.own) {
+        const FileRef *m = &n->own.ref[1];
+
+        if (m->kind == REF_FIGHTER) fighter = m->file;
+        else if (m->kind != REF_TEMPLATE) return -1;
+    }
+    r = techExtHasMotion(fighter, slot);
+    if (r != 0 || !n->own.own || n->own.fill < 0) return r;
+    return techExtHasMotion(fighter, n->own.fill);
+}
+
 /* "scripts": the effects archive the Digimon's row names (a copy of the file, a virtual file) with the declared slots replaced by the scripts of
    other fighters' archives, converted for this Digimon's side and place (script_mirror.h). One line for each slot that cannot be given (an
    unknown slot, an empty source slot, a command that cannot be mirrored); that slot keeps the donor's script. *ref becomes the copy's. */
@@ -2305,9 +2392,58 @@ static void applyPartners(void) {
     }
 }
 
+/* DNA (dna_ext.c) loads after the forms and forgets with them; the hooks are weak so a binary that does not link it (a host test) is unchanged */
+extern int dnaExtLoad(void) __attribute__((weak));
+extern void dnaExtReset(void) __attribute__((weak));
+
+/* The lab picture of every new partner form (World Editor W34j): digimon/<key>/lab.png of its mod, 32x32 (partner_art.h paLabFromPngFit). After the partners' art
+   load (partnerExtLoad resets the band): the host calls it there. The weak hook is the VRAM side (partner_art_vram.c); a binary without it reads nothing. */
+extern int pcLabPicLoad(int id, const char *file, const char *name) __attribute__((weak));
+
+/* The original forms the lab draws (lab_chart_game.c): a mod may patch their picture with digimon/d<nnn>/lab.png (World Editor W35b) */
+extern int pcLabHasIcon(int id) __attribute__((weak));
+
+void digimonExtLoadLabPictures(void) {
+    int i, m, id;
+
+    if (pcLabPicLoad == NULL) return;
+    if (pcLabHasIcon != NULL) {
+        for (id = ID_MIN; id <= ID_MAX; id++) {
+            char rel[40], path[1100], name[40];
+
+            snprintf(rel, sizeof rel, "d%03d/lab.png", id);
+            if (!pcLabHasIcon(id)) {
+                for (m = modsCount() - 1; m >= 0; m--) {
+                    if (assetModFile(m, "digimon", rel, path, sizeof path)) plogLine("lab", "%s ignored: Digimon %d has no picture in the lab's chart\n", path, id);
+                }
+                continue;
+            }
+            snprintf(name, sizeof name, "dw3:digimon/%d", id);
+            for (m = modsCount() - 1; m >= 0; m--) { /* the last mod wins (the loader keeps the first it gets) */
+                if (assetModFile(m, "digimon", rel, path, sizeof path)) {
+                    pcLabPicLoad(id, path, name);
+                    break;
+                }
+            }
+        }
+    }
+    for (i = 0; i < contentCount(&sSet); i++) {
+        const char *name = contentNameOf(&sSet, FIRST_NEW_ID + i), *colon;
+        char mod[96], rel[160], path[1100];
+
+        if (name == NULL || !digimonExtIsPartner(FIRST_NEW_ID + i) || (colon = strchr(name, ':')) == NULL || (size_t)(colon - name) >= sizeof mod) continue;
+        memcpy(mod, name, (size_t)(colon - name));
+        mod[colon - name] = '\0';
+        snprintf(rel, sizeof rel, "%s/lab.png", colon + 1);
+        for (m = 0; m < modsCount() && strcmp(modsNameOf(m), mod) != 0; m++) {}
+        if (m < modsCount() && assetModFile(m, "digimon", rel, path, sizeof path)) pcLabPicLoad(FIRST_NEW_ID + i, path, name);
+    }
+}
+
 void digimonExtReset(void) {
     int i;
 
+    if (dnaExtReset != NULL) dnaExtReset();
     for (i = sSavedCount - 1; i >= 0; i--) PC_DIGIMON(sSaved[i].row) = sSaved[i].orig;
     sSavedCount = 0;
     contentUnload(&sSet);
@@ -2334,6 +2470,7 @@ int digimonExtLoad(void) {
         readModFile(m);
     }
     applyPartners();
+    if (dnaExtLoad != NULL) dnaExtLoad(); /* after the forms (a pair names two) and, in the host, after techExtLoad */
     sEnemyRecs = 0;
     for (i = 0; i < sRecCount; i++) {
         if (sRecs[i].facet == FACET_ENEMY) {

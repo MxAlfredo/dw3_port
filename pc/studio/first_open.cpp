@@ -92,7 +92,7 @@ void addText(FirstOpen &f, const std::string &text) {
 // The step names the exporters print are English words of the host; the known ones are translated.
 const char *stepLabel(const std::string &name) {
     static const char *const known[] = {TR_NOOP("Stage data"), TR_NOOP("Videos"), TR_NOOP("Audio"), TR_NOOP("Models"), TR_NOOP("Stages"), TR_NOOP("Raw"),
-                                        TR_NOOP("Partners"), TR_NOOP("Menus"), TR_NOOP("Stage objects"), TR_NOOP("Cards"), TR_NOOP("Sprites")};
+                                        TR_NOOP("Partners"), TR_NOOP("Menus"), TR_NOOP("Map elements"), TR_NOOP("Cards"), TR_NOOP("Sprites")};
     for (const char *k : known)
         if (name == k) return tr(k);
     return name.c_str();

@@ -29,9 +29,9 @@ struct Snap {
 
 Snap snap(const StageView &v) {
     Snap s;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.partCount = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
-    s.parts.assign(parts, parts + std::min(s.partCount, static_cast<int>(CORE_PARTS_MAX)));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.partCount = static_cast<int>(parts.size());
+    s.parts = parts;
     const PngImage *f = planeOf(v, LAYER_FLOOR);
     if (f != nullptr) s.floor.assign(f->px, f->px + static_cast<size_t>(f->w) * f->h);
     if (v.borrowedBackground.rgbPx != nullptr) s.picture.assign(v.borrowedBackground.rgbPx, v.borrowedBackground.rgbPx + static_cast<size_t>(v.borrowedBackground.w) * v.borrowedBackground.h * 3);
@@ -83,7 +83,7 @@ template <class F> bool squareIs(const StageView &v, int x, int y, int size, F w
     return true;
 }
 
-int numberOfParts(const StageView &v) { return coreStageBackgroundParts(&v.stage, nullptr, 0); }
+int numberOfParts(const StageView &v) { return static_cast<int>(backgroundParts(v.stage).size()); }
 
 } // namespace
 
@@ -179,8 +179,8 @@ bool runUndoAnythingTest(std::unique_ptr<StageView> &pv, std::string &err) {
         TextureSource src;
         if (!textureSourceAt(330, 96, 64, C, src)) return fail(err, "no source cell in stage 330");
         auto source = [&](int x, int y) { return &bg.rgbPx[(static_cast<size_t>(src.fy + (y % C)) * bg.w + src.fx + (x % C)) * 3]; };
-        // The example stage can hold nearly all the 256 parts a stage takes, and an erase also cuts the stage's own parts under it. Start the eraser
-        // proofs from the ground part alone (one undo step, taken back at the end) so they have room to cut; the limit proof below is relative to it.
+        // The example stage can hold nearly all of 255 parts, and an erase also cuts the stage's own parts under it. Start the eraser
+        // proofs from the ground part alone (one undo step, taken back at the end) so they have room to cut; the many-parts proof below is relative to it.
         const Snap beforeTrim = snap(*v);
         bool trimmed = false;
         if (beforeTrim.partCount > 8) {
@@ -217,10 +217,10 @@ bool runUndoAnythingTest(std::unique_ptr<StageView> &pv, std::string &err) {
                 if (all[i].fx >= src.fx && all[i].fx < src.fx + C && all[i].fy >= src.fy && all[i].fy < src.fy + C && all[i].tx >= 2 * C && all[i].tx < 5 * C && all[i].ty >= 3 * C && all[i].ty < 5 * C) count++;
             return count;
         };
-        CoreBackgroundPart parts[CORE_PARTS_MAX];
-        const int cutN = std::min(coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
+        const std::vector<CoreBackgroundPart> parts = backgroundParts(v->stage);
+        const int cutN = static_cast<int>(parts.size());
         if (cutN != cut.partCount) return fail(err, "the part count of the snapshot and of the stage differ after the erase");
-        if (blockPieces(parts, cutN) != 2) return fail(err, "erasing the middle column left " + std::to_string(blockPieces(parts, cutN)) + " pieces of the painted block, expected it split in two");
+        if (blockPieces(parts.data(), cutN) != 2) return fail(err, "erasing the middle column left " + std::to_string(blockPieces(parts.data(), cutN)) + " pieces of the painted block, expected it split in two");
         if (cut.partCount < block.partCount + 1) return fail(err, "erasing the middle column did not add a part (" + std::to_string(cut.partCount) + " parts after " + std::to_string(block.partCount) + ")");
         const CoreBackgroundPart &l = parts[cut.partCount - 2], &r = parts[cut.partCount - 1];
         if (l.tx != 2 * C || l.ty != 3 * C || l.rx != 1 || l.ry != 2 || l.fx != src.fx || l.fw != C || r.tx != 4 * C || r.ty != 3 * C || r.rx != 1 || r.ry != 2 || r.fy != src.fy)
@@ -249,9 +249,9 @@ bool runUndoAnythingTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (cmd == nullptr) return fail(err, "erasing a 16 px corner gave no command: " + why);
         v->history.run(*v, std::move(cmd));
         const Snap corner = snap(*v);
-        CoreBackgroundPart cornerParts[CORE_PARTS_MAX];
-        const int cornerN = std::min(coreStageBackgroundParts(&v->stage, cornerParts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
-        if (blockPieces(cornerParts, cornerN) != blockPieces(parts, cutN) + 2) return fail(err, "a 16 px corner of a 32 px block left " + std::to_string(blockPieces(cornerParts, cornerN)) + " pieces of the painted block, expected the untouched block plus an L of two rectangles");
+        const std::vector<CoreBackgroundPart> cornerParts = backgroundParts(v->stage);
+        const int cornerN = static_cast<int>(cornerParts.size());
+        if (blockPieces(cornerParts.data(), cornerN) != blockPieces(parts.data(), cutN) + 2) return fail(err, "a 16 px corner of a 32 px block left " + std::to_string(blockPieces(cornerParts.data(), cornerN)) + " pieces of the painted block, expected the untouched block plus an L of two rectangles");
         if (!squareIs(*v, 2 * C + 16, 3 * C, 16, source) || !squareIs(*v, 2 * C, 3 * C + 16, 16, source) || !squareIs(*v, 2 * C + 16, 3 * C + 16, 16, source) || !squareIs(*v, 2 * C, 4 * C, C, source))
             return fail(err, "after erasing a corner the rest of the block is not the original's square pixel for pixel");
         if (basePic) {
@@ -267,7 +267,7 @@ bool runUndoAnythingTest(std::unique_ptr<StageView> &pv, std::string &err) {
         v->history.undo(*v);
         v->history.undo(*v);
         if (!same(snap(*v), s0)) return fail(err, "undoing the corner, the erase and the block did not leave the stage as before");
-        // the limit: a split that would pass 256 parts is refused with a message
+        // no limit: a split that takes the stage past 256 parts works and undoes
         const int n0 = numberOfParts(*v);
         TextureStroke many;
         textureSourceAt(330, src.fx, src.fy, 16, many.src);
@@ -285,9 +285,13 @@ bool runUndoAnythingTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (numberOfParts(*v) != 255) return fail(err, "the stage has " + std::to_string(numberOfParts(*v)) + " parts, expected 255 before the refused erase");
         const Snap full = snap(*v);
         cmd = makeTextureEraseCommand(*v, {{5, 24}}, 16, why); // a 16 px hole inside the pair's top edge: it splits that part in three
-        if (cmd != nullptr) return fail(err, "an erase that would pass 256 parts was accepted");
-        if (why.find("256") == std::string::npos || !same(snap(*v), full)) return fail(err, "the refusal does not say 256 or the stage changed: " + why);
-        std::printf("studio: undo-anything: an erase that would pass 256 parts is refused, the stage untouched: \"%s\"\n", why.c_str());
+        if (cmd == nullptr) return fail(err, "an erase that takes the stage past 256 parts was refused: " + why);
+        v->history.run(*v, std::move(cmd));
+        const int past = numberOfParts(*v);
+        if (past <= 256) return fail(err, "the stage has " + std::to_string(past) + " parts after the erase, expected more than 256 (a stage has no limit)");
+        v->history.undo(*v);
+        if (!same(snap(*v), full)) return fail(err, "undo of the erase past 256 parts did not bring the stage back");
+        std::printf("studio: undo-anything: an erase that takes the stage to %d parts works (a stage has no limit), undo brings it back\n", past);
         v->history.undo(*v);
         v->history.undo(*v);
         if (!same(snap(*v), s0)) return fail(err, "undoing the limit test did not leave the stage as before");

@@ -340,7 +340,21 @@
         256,
         64
       ],
-      "mask": "m-dirt-78673e7b.png"
+      "mask": "m-dirt-f3ca908d.png"
+    },
+    {
+      "stage": 330,
+      "from": [
+        432,
+        376,
+        64,
+        64
+      ],
+      "to": [
+        320,
+        64
+      ],
+      "mask": "m-dirt-023313aa.png"
     },
     {
       "stage": 330,
@@ -382,7 +396,7 @@
         256,
         128
       ],
-      "mask": "m-dirt-43395002.png"
+      "mask": "m-dirt-37ca3bc3.png"
     },
     {
       "stage": 330,
@@ -396,7 +410,35 @@
         320,
         128
       ],
-      "mask": "m-dirt-6b49de6b.png"
+      "mask": "m-dirt-212ec166.png"
+    },
+    {
+      "stage": 330,
+      "from": [
+        432,
+        376,
+        64,
+        64
+      ],
+      "to": [
+        384,
+        128
+      ],
+      "mask": "m-dirt-417a62dd.png"
+    },
+    {
+      "stage": 330,
+      "from": [
+        432,
+        376,
+        64,
+        64
+      ],
+      "to": [
+        448,
+        128
+      ],
+      "mask": "m-dirt-6acad367.png"
     },
     {
       "stage": 330,
@@ -508,7 +550,7 @@
         384,
         192
       ],
-      "mask": "m-dirt-b94db82f.png"
+      "mask": "m-dirt-432ff93f.png"
     },
     {
       "stage": 330,
@@ -522,7 +564,7 @@
         448,
         192
       ],
-      "mask": "m-dirt-3ad41324.png"
+      "mask": "m-dirt-991bb0af.png"
     },
     {
       "stage": 330,
@@ -830,7 +872,7 @@
         288,
         96
       ],
-      "mask": "m-earth-e599fcfe.png"
+      "mask": "m-earth-62d19be7.png"
     },
     {
       "stage": 330,
@@ -2061,6 +2103,34 @@
         384
       ],
       "mask": "m-water-bd154bf3.png"
+    },
+    {
+      "stage": 330,
+      "from": [
+        738,
+        1022,
+        142,
+        78
+      ],
+      "to": [
+        378,
+        134
+      ],
+      "mask": "m-port-0fdd061a.png"
+    },
+    {
+      "stage": 330,
+      "from": [
+        624,
+        496,
+        64,
+        34
+      ],
+      "to": [
+        299,
+        105
+      ],
+      "mask": "m-hole-3dd9c285.png"
     }
   ],
   "objects": [
@@ -2195,6 +2265,50 @@
       "about": "The south-west edge of the terrace (+32): press cross facing south-west to jump down to the street (the stairs go back up).",
       "type": "drop",
       "arg": 3
+    },
+    {
+      "id": "submarimon-port",
+      "about": "A Submarimon port: a stone slab on posts, like the game's own. Press cross to dive (needs story step 15, the DigiEgg of Sincerity): you swim through the seabed to the port of the lower floor.",
+      "type": "warp-0",
+      "stage": "training-field:seabed",
+      "x": 576,
+      "y": 214,
+      "dir": 1,
+      "conditions": [
+        [
+          "special",
+          "0x93",
+          1
+        ]
+      ],
+      "area": {
+        "x": 408,
+        "y": 154,
+        "w": 80,
+        "h": 40
+      }
+    },
+    {
+      "id": "dig-hole",
+      "about": "A Digmon dig hole: a ring of reddish earth, like the game's own. Press cross to dig (needs story step 30, the DigiEgg of Knowledge): you crawl through the tunnel to the hole of the lower floor.",
+      "type": "warp-1",
+      "stage": "training-field:tunnel",
+      "x": 576,
+      "y": 204,
+      "dir": 1,
+      "conditions": [
+        [
+          "special",
+          "0x94",
+          1
+        ]
+      ],
+      "area": {
+        "x": 290,
+        "y": 101,
+        "w": 80,
+        "h": 40
+      }
     }
   ],
   "battles": [

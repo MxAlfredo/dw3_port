@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DW3 port content/dna.json (dna-v1)",
+  "description": "DNA (the pair technique): two partner forms combine and a third Digimon comes out. Derived from pc/shim/dna_ext.c. A pair is <mod folder>:<key>; it is symmetric (it works with either form active).",
+  "type": "object",
+  "required": ["format", "pairs"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "dna-v1" },
+    "notes": { "type": "string" },
+    "pairs": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z0-9_-]{1,48}$" },
+      "additionalProperties": {
+        "type": "object",
+        "required": ["a", "b", "tech"],
+        "properties": {
+          "a": { "type": "string", "description": "a form: \"dw3:digimon/<id>\" or \"<mod>:<key>\". Exactly one of a and b is a form of the game's own DNA pairs (the 22 forms of the 11 pairs): it stays and plays its own slot; the other takes the place of its original partner" },
+          "b": { "type": "string", "description": "the other form (not the same as a; see a)" },
+          "tech": { "type": "string", "description": "the pair technique: \"dw3:tech/<id>\" or \"<mod>:<key>\"; it must play script 12 (the pair animation); its MP is what both partners pay" },
+          "digimon": { "type": "string", "description": "optional: the Digimon that comes out: \"dw3:digimon/<id>\" or \"<mod>:<key>\"; it needs the motions 12 and 56. Absent: the original pair's own, which is never moved or scaled" },
+          "framing": {
+            "type": "object",
+            "description": "optional tweak of the new model's place on top of the automatic one; absent or 0: automatic. Only the new model moves",
+            "properties": {
+              "up": { "type": "integer", "minimum": -100, "maximum": 100, "description": "percent of the model's height (positive raises it)" },
+              "back": { "type": "integer", "minimum": -50, "maximum": 300, "description": "percent farther from the camera than the automatic place (negative: closer)" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

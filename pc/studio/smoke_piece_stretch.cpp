@@ -61,8 +61,8 @@ Snap snap(const StageView &v) {
         for (int q : {it.area.x, it.area.y, it.area.w, it.area.h}) s.slots.push_back(it.hasArea ? q : -1);
     }
     s.objects = v.stage.objects.n;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.parts = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.parts = static_cast<int>(parts.size());
     s.pieces = piecesText(v);
     return s;
 }

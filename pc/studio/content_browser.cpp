@@ -2,6 +2,7 @@
 #include "content_browser.h"
 #include "character_section.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cstring>
 #include <map>
@@ -19,6 +20,10 @@
 #include "media_ui.h"
 #include "model_ui.h"
 #include "partner_editor.h"
+#include "dna_ui.h"
+#include "original_copy.h"
+#include "previews.h"
+#include "thumbs.h"
 #include "record_editor.h"
 #include "records_model.h"
 #include "theme.h"
@@ -26,6 +31,7 @@
 
 extern "C" {
 #include "../shim/mods.h"
+#include "../shim/port_paths.h"
 }
 
 namespace {
@@ -54,6 +60,33 @@ float rowPitch() {
 
 int gLastModIndex = -1; // the mod last picked in the panel: where the texts and sounds of an original entry are written
 
+// "Copy to my mod as a base" (W27): asked by a button in the Inspector, done after the rows are drawn (finishContentActions) because it changes the lists they walk.
+struct PendingCopy {
+    bool partner = false;
+    std::string name, mod;
+};
+PendingCopy gPendingCopy;
+
+std::string dataDirOfGame() {
+    char data[PP_CAP];
+    return portPath(PP_DATA, data, sizeof data) ? std::string(data) : std::string();
+}
+
+// How many entries of each kind carry the same title, counted once per frame: a row whose title is not unique shows its key in the subtitle so two "MegaSeadramon" can be told apart.
+bool titleIsShared(const StageBrowser &b, const ContentEntry &e) {
+    static std::map<std::string, int> count;
+    static int frame = -1;
+    static const void *from = nullptr;
+    if (frame != ImGui::GetFrameCount() || from != &b) {
+        frame = ImGui::GetFrameCount();
+        from = &b;
+        count.clear();
+        for (const ContentEntry &x : b.content.entries) count[std::to_string(static_cast<int>(x.type)) + "\n" + x.title]++;
+    }
+    const auto it = count.find(std::to_string(static_cast<int>(e.type)) + "\n" + e.title);
+    return it != count.end() && it->second > 1;
+}
+
 // One entry as a two-line row. `flatList`: the detail also says the kind and the source (the search results are mixed). True when a stage was clicked.
 bool drawEntryRow(StageBrowser &b, const ContentEntry &e, const StageView *open, std::string &mod, std::string &name, bool flatList) {
     const bool isStage = e.type == ContentType::Stage;
@@ -65,13 +98,32 @@ bool drawEntryRow(StageBrowser &b, const ContentEntry &e, const StageView *open,
     if (flatList) {
         detail = std::string(contentTypeName(e.type)) + ", " + (e.source.empty() ? std::string(tr("original game")) : e.source) + (e.detail.empty() ? "" : ", " + e.detail);
     }
+    if (!isStage && titleIsShared(b, e)) detail = detail.empty() ? e.key : e.key + ", " + detail; // two entries with one name: the key tells them apart
     if (detail.empty()) detail = " ";
     const ImVec4 colour = contentTypeColour(e.type);
     ImGui::PushID(e.key.c_str());
     bool right = false;
     const std::string tip = e.key + "\n" + originWord(e.origin) + (e.source.empty() ? "" : ", " + e.source);
-    bool clicked = uiTwoLineRow("##row", contentTypeIcon(e.type), &colour, e.title, detail, selected, tip, &right);
-    if (isStage && modIndex >= 0) drawStageContextMenu(b, e.source, e.key, e.origin == ContentOrigin::Changed, right);
+    const Thumb *thumb = e.thumb.empty() ? nullptr : thumbGet(e.thumb);
+    const bool hasMenu = isStage && modIndex >= 0;
+    const ImVec2 rowStart = ImGui::GetCursorScreenPos();
+    const float rowWidth = ImGui::GetContentRegionAvail().x;
+    if (hasMenu) ImGui::SetNextItemAllowOverlap(); // the "..." button sits on the row
+    bool clicked = uiTwoLineRow("##row", contentTypeIcon(e.type), &colour, e.title, detail, selected, tip, &right, thumb, e.type == ContentType::Art);
+    if (hasMenu) { // a visible way to the right-click menu
+        const ImVec2 after = ImGui::GetCursorScreenPos();
+        const float w = ImGui::CalcTextSize("...").x + ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::SetCursorScreenPos(ImVec2(rowStart.x + rowWidth - w, rowStart.y));
+        if (ImGui::SmallButton("...##more")) {
+            b.openMenuOf = e.source + ":" + e.key;
+            clicked = false;
+        }
+        if (ImGui::IsItemHovered()) uiTooltipText(tr("Rename, duplicate or delete this stage"));
+        // Back to where the row ended, with no item of its own: the clipper of drawRows assumes every row is exactly rowPitch() tall,
+        // so an extra item here (and its spacing) would push each row down and the next header would be drawn over the last rows.
+        ImGui::SetCursorScreenPos(after);
+    }
+    if (hasMenu) drawStageContextMenu(b, e.source, e.key, e.origin == ContentOrigin::Changed, right);
     ImGui::PopID();
     if (!clicked) return false;
     b.selectedMod = modIndex;
@@ -107,7 +159,9 @@ void drawNewRow(StageBrowser &b, const std::string &source, ContentType t) {
             ImGui::OpenPopup("newtable");
         } else if (t == ContentType::Partner) {
             partnerWizardRequest(source, 0);
-        } else if (t == ContentType::Item || t == ContentType::Tech || t == ContentType::Card || t == ContentType::Digimon) {
+        } else if (t == ContentType::Digimon) {
+            partnerWizardRequest(source, 2); // W29: one entry, whose first step asks what kind of Digimon
+        } else if (t == ContentType::Item || t == ContentType::Tech || t == ContentType::Card) {
             recordNewRequest(source, t);
         } else if (t == ContentType::Art) {
             artEditorRequest(source, ArtTab::Import);
@@ -147,7 +201,7 @@ void drawNewRow(StageBrowser &b, const std::string &source, ContentType t) {
         else if (t == ContentType::Text) uiTooltipText(tr("Opens the game's texts: pick a file and a line, read the original beside yours in the language you choose, and write it into this mod."));
         else if (t == ContentType::Model) uiTooltipText(tr("Makes a 3D model for this mod that starts from the model of an original fighter (by reference), then opens its editor: donors, motion map, the baker's lines and a 3D view."));
         else if (t == ContentType::Audio) uiTooltipText(tr("Replaces a sound effect or a song of the game with a WAV of yours, checked by the loader's own rules, and plays what the game would play."));
-        else if (t == ContentType::Digimon) uiTooltipText(tr("Starts a new Digimon as a copy of one of the game's Digimon (pick it by name), then opens its form."));
+        else if (t == ContentType::Digimon) uiTooltipText(tr("Makes a new Digimon, an enemy or a partner pack, with its model, techniques, art and evolutions checked by the game's loaders (the first step asks which)."));
         else uiTooltipText(tr("Starts a patch of one of the game's tables in this mod."));
     }
     if (t == ContentType::Table && ImGui::BeginPopup("newtable")) {
@@ -296,6 +350,27 @@ bool drawContentSearch(StageBrowser &b, const StageView *open, std::string &mod,
 }
 
 void finishContentActions(StageBrowser &b) {
+    if (!gPendingCopy.name.empty()) { // W27: copy an original sprite or partner's art into the mod as a base
+        const PendingCopy c = gPendingCopy;
+        gPendingCopy = PendingCopy();
+        const int mi = modIndexOf(c.mod);
+        std::string why;
+        const std::string modDir = mi >= 0 ? modsReportAt(mi)->dir : "";
+        const bool ok = c.partner ? copyOriginalPartnerArt(dataDirOfGame(), c.name, modDir, why) : copyOriginalSprite(dataDirOfGame(), c.name, modDir, why);
+        if (!ok) {
+            b.notice = why;
+        } else {
+            scanStages(b);
+            b.notice = c.partner ? trf("Copied the art of partner %s into partners/%s/ of %s. Edit the copies there.", c.name.c_str(), c.name.c_str(), c.mod.c_str())
+                                 : trf("Copied sprites/%s/ into %s. It is your copy now: recolour it or edit its animations.", c.name.c_str(), c.mod.c_str());
+            b.sel.active = true;
+            b.sel.type = c.partner ? ContentType::Partner : ContentType::Art;
+            b.sel.source = c.mod;
+            b.sel.key = c.partner ? c.mod + ":" + c.name : c.name;
+            b.selectedMod = mi;
+            b.openNodeOf = c.mod + "\n" + std::to_string(static_cast<int>(b.sel.type));
+        }
+    }
     RecordNewPick pick;
     if (recordNewTake(pick)) { // W2a: "New item..." / "New technique..."
         std::string why;
@@ -348,6 +423,33 @@ void finishContentActions(StageBrowser &b) {
     b.selectedMod = modIndexOf(mod);
 }
 
+namespace {
+
+// W28: a small picture where the Inspector had only text. A partner shows its portrait, icon and field frame (its own files or its base's); a Digimon and a 3D model show
+// their model at rest as a static snapshot (the live view is in the forms, and only one runs at a time).
+void drawEntryPreview(const ContentEntry &e) {
+    const float em = ImGui::GetFontSize();
+    if (e.type == ContentType::Partner && !(e.file.size() >= 10 && e.file.compare(e.file.size() - 10, 10, "teams.json") == 0) && e.isFolder && !e.path.empty()) {
+        const bool mine = !e.source.empty();
+        const std::string name = std::filesystem::path(e.path).filename().string();
+        const std::string dir = mine ? std::filesystem::path(e.path).parent_path().parent_path().string() : std::string();
+        const std::string base = !mine ? name : (previewBaseFolder(previewPartnerBase(dir, name)).empty() ? name : previewBaseFolder(previewPartnerBase(dir, name)));
+        previewPartnerPictures(previewPartnerArt(dir, name, base), em * 4);
+        ImGui::Spacing();
+    } else if (e.type == ContentType::Digimon) {
+        previewStatic(e.key, e.source, false, em * 9);
+        ImGui::TextColored(themeTextMuted(), "%s", tr("The model at rest. Open the form to see it turn and move."));
+    } else if (e.type == ContentType::Model) {
+        std::string ref;
+        if (e.source.empty()) ref = "dw3:digimon/" + e.key.substr(e.key.rfind('/') + 1);
+        else ref = e.source + ":" + (e.key.rfind(kModelRefPrefix, 0) == 0 ? e.key.substr(std::strlen(kModelRefPrefix)) : e.key);
+        previewStatic(ref, e.source, false, em * 9);
+        ImGui::TextColored(themeTextMuted(), "%s", tr("The model at rest. Open it to see it turn and move."));
+    }
+}
+
+} // namespace
+
 void drawContentSummary(const ContentEntry &e, const ContentIndex *ix) {
     if (e.type == ContentType::Character) { // W12: the main character's parts have their own view
         drawCharacterPart(e);
@@ -359,6 +461,14 @@ void drawContentSummary(const ContentEntry &e, const ContentIndex *ix) {
     uiBadge(originWord(e.origin), e.origin == ContentOrigin::Original ? themeTextMuted() : e.origin == ContentOrigin::Own ? themeOk() : themeWarn());
     ImGui::SameLine();
     uiTextEllipsis(e.title.c_str());
+    if (!e.thumb.empty()) { // the picture of the entry, bigger than the row's
+        const Thumb *t = thumbGet(e.thumb);
+        if (t != nullptr && t->tex != 0 && t->w > 0 && t->h > 0) {
+            const float box = ImGui::GetFontSize() * 9, k = std::min(box / static_cast<float>(t->w), box / static_cast<float>(t->h));
+            ImGui::Image(static_cast<ImTextureID>(t->tex), ImVec2(static_cast<float>(t->w) * k, static_cast<float>(t->h) * k));
+        }
+    }
+    drawEntryPreview(e); // W28: the partner's pictures, the model of a Digimon or a 3D model entry
     if (uiGridBegin("##content")) {
         uiGridRow(tr("key"));
         uiTextEllipsis(e.key.c_str());
@@ -376,7 +486,11 @@ void drawContentSummary(const ContentEntry &e, const ContentIndex *ix) {
         ImGui::Spacing();
     }
     // W2a: the item and technique forms; W2b: the card form (a mod's c<nnn> folder only replaces a picture: no form)
-    if (e.type == ContentType::Partner && !(e.source.empty() == false && e.file.empty())) { // W4: the partner and team forms (a mod's folder with art only replaces pictures: no form)
+    if (e.type == ContentType::Partner && e.file.size() >= 8 && e.file.compare(e.file.size() - 8, 8, "dna.json") == 0) { // W33b: a DNA pair opens the mod's DNA window
+        if (ImGui::Button((std::string(ICON_PENCIL "  ") + tr("Edit DNA pairs...") + "###editdna").c_str())) dnaWindowRequest(e.source, e.member);
+        if (ImGui::IsItemHovered()) uiTooltipText(tr("Opens the mod's DNA pairs: the two partner forms, the technique and the Digimon that comes out, with a preview and a button that plays the animation in the game."));
+        ImGui::Spacing();
+    } else if (e.type == ContentType::Partner && !(e.source.empty() == false && e.file.empty())) { // W4: the partner and team forms (a mod's folder with art only replaces pictures: no form)
         const bool mine = !e.source.empty();
         const bool team = e.file.size() >= 10 && e.file.compare(e.file.size() - 10, 10, "teams.json") == 0;
         const char *label = team ? (mine ? tr("Edit team...") : tr("View team...")) : (mine ? tr("Edit partner...") : tr("View partner..."));
@@ -396,6 +510,36 @@ void drawContentSummary(const ContentEntry &e, const ContentIndex *ix) {
         if (ImGui::Button((std::string(contentTypeIcon(e.type)) + "  " + label + "###editrecord").c_str())) recordEditorRequest(e.source, e.type, e.key);
         if (ImGui::IsItemHovered()) uiTooltipText(mine ? tr("Opens the form: the base's values beside yours, the texts in every language and the game's own checks.") : tr("Opens the original to read; to change it make a new one based on it in a mod (Items, Techniques, Cards or Digimon > New...)."));
         ImGui::Spacing();
+    }
+    if (e.source.empty() && e.isFolder && !e.path.empty()) { // W27: the game's own sprites and partner art: view the animations, copy them to a mod as a base
+        const bool haveMod = gLastModIndex >= 0 && gLastModIndex < modsReportCount();
+        const std::string mod = haveMod ? modsReportAt(gLastModIndex)->name : std::string();
+        const std::string modDir = haveMod ? modsReportAt(gLastModIndex)->dir : std::string();
+        std::error_code ec;
+        const bool sprite = e.type == ContentType::Art && e.key.find('/') == std::string::npos && std::filesystem::exists(std::filesystem::path(e.path) / "sprite.json", ec);
+        const bool partner = e.type == ContentType::Partner && e.key.find(':') == std::string::npos && e.file.empty();
+        if (sprite) {
+            if (ImGui::Button((std::string(ICON_PLAY "  ") + tr("View animation...") + "###viewanim").c_str())) artEditorViewOriginalSprite(e.key);
+            if (ImGui::IsItemHovered()) uiTooltipText(tr("Opens the game's own sprite read-only: its frames, animations and a live preview. Nothing can be saved here."));
+            ImGui::SameLine();
+        }
+        if (sprite || partner) {
+            std::string reason;
+            if (!haveMod) reason = tr("Pick a mod in the Mods panel first: the copy is made into it.");
+            else if (partner && !modHasPartnerFolder(modDir, e.key)) reason = trf("%s has no partners/%s/ folder, so there is nowhere to put the art. Make the partner in that mod first (Partners > New...).", mod.c_str(), e.key.c_str());
+            ImGui::BeginDisabled(!reason.empty());
+            if (ImGui::Button((std::string(ICON_COPY "  ") + (partner ? tr("Copy art to my mod as a base") : tr("Copy to my mod as a base")) + "###copyorig").c_str())) {
+                gPendingCopy.partner = partner;
+                gPendingCopy.name = e.key;
+                gPendingCopy.mod = mod;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                uiTooltipText(!reason.empty() ? reason.c_str()
+                              : partner ? trf("Copies the portrait, icon, field sprite and training art of this partner into %s/partners/%s/. It never overwrites: it refuses if any of those files is already there.", mod.c_str(), e.key.c_str()).c_str()
+                                        : trf("Copies the sprite's frames and animations into %s/sprites/%s/, where the game reads a recolour or replacement of it. It never overwrites: it refuses if that folder exists.", mod.c_str(), e.key.c_str()).c_str());
+        }
+        if (sprite || partner) ImGui::Spacing();
     }
     if (e.type == ContentType::Art && !e.source.empty()) { // W5: import a picture, edit a sprite's animation
         if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Import image...") + "###artimport").c_str())) artEditorRequest(e.source, ArtTab::Import);

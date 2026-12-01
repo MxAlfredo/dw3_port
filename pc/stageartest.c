@@ -357,6 +357,41 @@ static int sameColour(uint16_t pal, const uint8_t *rgb, int idx, int transparent
     return transparent ? pal == 0 : pal == w;
 }
 
+/* The number of parts does not matter once they are drawn: 600 parts compose into the same one picture and its PACK (nothing downstream counts them). */
+static void testManyParts(void) {
+    enum { N = 600 };
+    char dir[700], err[200] = "", log[2000] = "";
+    CoreBackgroundPart *parts = (CoreBackgroundPart *)calloc(N, sizeof *parts);
+    SaBackground bg;
+    uint8_t *pack = NULL;
+    size_t packLen = 0;
+    int drawn = 0, i;
+
+    rgbPicture("stages/s201/background.png", 256, 256, 2, 0);
+    snprintf(dir, sizeof dir, "%s/many", sRoot);
+    mkdir(dir, 0755);
+    for (i = 0; i < N; i++) {
+        parts[i].stage = 201;
+        parts[i].fx = (i % 32) * 8;
+        parts[i].fy = (i / 32) * 8;
+        parts[i].fw = parts[i].fh = 8;
+        parts[i].tx = (31 - i % 32) * 8;
+        parts[i].ty = (i / 32) * 8;
+        parts[i].rx = parts[i].ry = 1;
+    }
+    memset(&bg, 0, sizeof bg);
+    CHECK(saComposeBackground(sRoot, dir, NULL, 201, 256, 256, parts, N, exists, &bg, &drawn, notes, log, err, sizeof err) == 0);
+    CHECK(drawn == N && bg.w == 256 && bg.h == 256);
+    if (bg.words != NULL) {
+        CHECK(bg.words[(size_t)(18 * 8 + 3) * 256 + (31 - 7) * 8 + 5] == srcWord(7 * 8 + 5, 18 * 8 + 3, 2)); /* the last row of parts: part 576 + 7 */
+        CHECK(bg.words[(size_t)2 * 256 + 31 * 8 + 1] == srcWord(1, 2, 2));                                    /* the first part, mirrored to the right edge */
+    }
+    CHECK(saBuildPack(&bg, &pack, &packLen, notes, log, err, sizeof err) == 0 && pack != NULL);
+    free(pack);
+    saBackgroundFree(&bg);
+    free(parts);
+}
+
 static void testSheets(void) {
     static const SynthPiece a[] = {
         {"f000p00.png", 20, 12, 0, 1, 0, 0, 0, "none", 1},
@@ -554,6 +589,7 @@ int main(void) {
     if (mkdtemp(tmpl) == NULL) return 2;
     snprintf(sRoot, sizeof sRoot, "%s", tmpl);
     testBackground();
+    testManyParts();
     testSheets();
     {
         char cmd[700];

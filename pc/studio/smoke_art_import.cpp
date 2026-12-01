@@ -10,6 +10,8 @@
 
 #include "anim_model.h"
 #include "art_import.h"
+#include "art_ui.h"
+#include "lab_view.h"
 #include "card_face.h"
 #include "catalogue.h"
 #include "content_index.h"
@@ -19,6 +21,7 @@ extern "C" {
 #include "../core/json.h"
 #include "../core/png_read.h"
 #include "../core/png_write.h"
+#include "../shim/lab_chart.h"
 #include "../shim/sprite_data.h"
 }
 
@@ -186,6 +189,7 @@ bool runArtImportTest(StageBrowser &b, const std::function<void()> &rescan, std:
         {ArtKind::ObjectPiece, "art-test", "lamp8", 0, 3, 0, 0, 300, 100, 128, 42, 256, true},
         {ArtKind::MenuPiece, "stmcrd", "f000p00", 0, 3, 48, 24, 96, 40, 48, 24, 16, false},
         {ArtKind::StageBackground, "art-test", "", 0, 3, 0, 0, 300, 200, 256, 256, 256, false},
+        {ArtKind::LabPicture, "art-test", "", 0, 3, 0, 0, 90, 60, 32, 32, 16, false},
     };
     int n = 0;
     for (const Case &c : cases) {
@@ -224,6 +228,123 @@ bool runArtImportTest(StageBrowser &b, const std::function<void()> &rescan, std:
         if (!ok) return fail(err, label + ": the file read back is not what was written");
         std::printf("artimport: %-10s %dx%d -> %dx%d, %d colours (from %d), written %s\n", label.c_str(), c.srcW, c.srcH, img.w, img.h, img.colors, img.sourceColors, plan.relPath.c_str());
         n++;
+    }
+    // W34j: the lab picture slot's checks (language independent: flags and the game's own words)
+    {
+        const std::string labFile = artModDir(mod) + "/digimon/art-test/lab.png";
+        LabPictureFile f = labPictureCheck(labFile);
+        if (!f.present || !f.ok || f.reducedFrom != 0 || f.w != 32 || f.h != 32) return fail(err, "the lab picture the import wrote is not taken by the game's loader as it is");
+        if (labPictureCheck(labFile + ".missing").present) return fail(err, "a missing lab picture reads as present");
+        ArtRequest r;
+        r.kind = ArtKind::LabPicture;
+        r.mod = mod;
+        r.key = "art-test";
+        r.fit = false;
+        ArtPlan plan = artPlan(r, 64, 32);
+        if (plan.ok || plan.relPath != "digimon/art-test/lab.png") return fail(err, "a 64x32 lab picture is not refused without fitting");
+        r.fit = true;
+        plan = artPlan(r, 64, 32);
+        if (!plan.ok || plan.target.w != 32 || plan.target.h != 32 || plan.target.maxColours != 16 || !plan.target.reserveClear) return fail(err, "a 64x32 lab picture is not offered a cut to 32x32 with 16 colours");
+        ArtImage img;
+        if (!artImport(r, picture(64, 32), plan, img) || img.w != 32 || img.h != 32 || img.colors > 16) return fail(err, "a 64x32 picture does not come out 32x32 with at most 16 colours");
+        // a file that is not 32x32 is refused by the game's own check, with its reason; one with too many colours is taken, reduced
+        {
+            std::vector<uint8_t> big(64 * 32, 1), rgb(256 * 3, 0), png;
+            std::string w;
+            ArtImage wrong;
+            wrong.w = 64;
+            wrong.h = 32;
+            wrong.px = big;
+            wrong.rgb = {0, 0, 0, 200, 40, 40};
+            wrong.transparent = true;
+            wrong.colors = 2;
+            if (!artEncodePng(wrong, 4, png, w)) return fail(err, "the proof's wrong-size picture cannot be encoded: " + w);
+            std::ofstream(labFile + ".wrong", std::ios::binary).write(reinterpret_cast<const char *>(png.data()), static_cast<std::streamsize>(png.size()));
+            f = labPictureCheck(labFile + ".wrong");
+            if (!f.present || f.ok || f.w != 64 || f.why.find("32x32") == std::string::npos) return fail(err, "a 64x32 file is not refused by the game's loader with the size: \"" + f.why + "\"");
+            std::remove((labFile + ".wrong").c_str());
+        }
+        const LabPicture pic = labPictureOf(mod + ":art-test");
+        if (pic.source != LabPicture::Mod || pic.rgba.size() != 32 * 32 * 4) return fail(err, "the lab picture of the mod's form is not what the chart draws");
+        // W35b: an original form's lab picture is patched by digimon/d<nnn>/lab.png; the chart's click asks for the import of that form
+        {
+            int origId = 0;
+            labChartFrameAt(0, &origId);
+            char dkey[16], dref[40];
+            std::snprintf(dkey, sizeof dkey, "d%03d", origId);
+            std::snprintf(dref, sizeof dref, "dw3:digimon/%d", origId);
+            std::error_code ec;
+            std::filesystem::create_directories(artModDir(mod) + "/digimon/" + dkey, ec);
+            std::filesystem::copy_file(labFile, artModDir(mod) + "/digimon/" + dkey + "/lab.png", std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec) return fail(err, "the proof cannot copy the lab picture to an original's folder");
+            const std::vector<std::string> targets = artLabFormTargets(mod);
+            if (std::find(targets.begin(), targets.end(), dkey) == targets.end()) return fail(err, std::string("the lab picture's targets do not offer the original ") + dkey);
+            if (labFormKeyOf(dref, mod) != dkey || labFormKeyOf(mod + ":art-test", mod) != "art-test" || !labFormKeyOf(dref, "").empty() || !labFormKeyOf("other:art-test", mod).empty() || !labFormKeyOf("dw3:digimon/1", mod).empty())
+                return fail(err, "the chart's click target of a form is wrong");
+            if (labPictureOf(dref, mod).source != LabPicture::Mod || labPictureOf(dref, mod).rgba.size() != 32 * 32 * 4) return fail(err, "an original's patched lab picture is not what the chart draws");
+            if (labPictureOf(dref).source == LabPicture::Mod) return fail(err, "an original shows a mod's patch without a mod");
+            ArtRequest r2;
+            r2.kind = ArtKind::LabPicture;
+            r2.mod = mod;
+            r2.key = dkey;
+            if (artPlan(r2, 32, 32).relPath != std::string("digimon/") + dkey + "/lab.png") return fail(err, "the import's file for an original form is not digimon/d<nnn>/lab.png");
+            artEditorShowImport(mod, ArtKind::LabPicture, "", dkey);
+            std::string am, ak, as;
+            ArtKind kind = ArtKind::Portrait;
+            if (!artEditorImportAsked(am, kind, ak, as) || am != mod || kind != ArtKind::LabPicture || ak != dkey) return fail(err, "the click on a chart picture does not ask for the lab picture import of that form");
+            std::filesystem::remove_all(artModDir(mod) + "/digimon/" + dkey, ec);
+        }
+        std::printf("artimport: lab picture: written file taken as it is, 64x32 refused or cut to 32x32 / 16 colours, the chart's picture of the form is the file's\n");
+    }
+    // W35c: the partner's field sprite frames and the game's loose pictures (the export's images/, the original stage backgrounds among them)
+    {
+        ArtRequest pf;
+        pf.kind = ArtKind::PartnerField;
+        pf.mod = mod;
+        pf.key = "agumon";
+        pf.number = 3;
+        pf.fit = true;
+        const ArtPlan pp = artPlan(pf, 40, 48);
+        if (!pp.ok || pp.relPath != "partners/agumon/field/003.png" || pp.target.maxColours != 16 || !pp.target.reserveClear) return fail(err, "the partner field frame's plan is wrong: " + pp.relPath);
+        const std::string data = catalogue().dataDir;
+        const std::vector<std::string> list = artGameImages(data);
+        if (data.empty() || list.empty()) {
+            std::printf("artimport: game pictures: no export here, only the rule is checked\n");
+        } else {
+            if (std::find(list.begin(), list.end(), "field/stage/s415bg01/00") == list.end()) return fail(err, "the export's list of game pictures lacks the stage background s415bg01/00 (" + std::to_string(list.size()) + " listed)");
+            ArtRequest gi;
+            gi.kind = ArtKind::GameImage;
+            gi.mod = mod;
+            gi.key = "field/stage/s415bg01";
+            gi.sub = "00";
+            gi.fit = true;
+            std::string why;
+            if (!artGameImageFill(data, gi, why) || gi.menuW != 128 || gi.menuH != 256 || !gi.eightBit) return fail(err, "the original stage background's size and colours were not read from the export: " + why);
+            const ArtPlan gp = artPlan(gi, 300, 200);
+            if (!gp.ok || gp.relPath != "images/field/stage/s415bg01/00.png" || gp.target.w != 128 || gp.target.h != 256 || gp.target.maxColours != 256) return fail(err, "the game picture's plan is wrong: " + gp.relPath);
+            ArtImage gimg;
+            ArtPlan plan2;
+            if (!artImport(gi, picture(300, 200), plan2, gimg) || gimg.w != 128 || gimg.h != 256) return fail(err, "a picture does not come out at the original's size");
+            std::string written;
+            if (!artWrite(gi, plan2, gimg, written, why)) return fail(err, "the game picture was not written: " + why);
+            std::vector<uint8_t> bytes2;
+            {
+                std::ifstream in(artModDir(mod) + "/images/field/stage/s415bg01/00.png", std::ios::binary);
+                bytes2.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            }
+            PngImage back2;
+            char why3[200];
+            if (pngReadIndexed(bytes2.data(), bytes2.size(), &back2, why3, sizeof why3) != 0 || back2.w != 128 || back2.h != 256 || back2.nPal > 256) return fail(err, "the written game picture is not what the loader takes");
+            pngImageFree(&back2);
+            std::remove((artModDir(mod) + "/images/field/stage/s415bg01/00.png").c_str());
+            gi.sub = "";
+            if (artPlan(gi, 128, 256).ok) return fail(err, "a game picture without a name was accepted");
+            ArtRequest bad = gi;
+            bad.key = "../../etc";
+            bad.sub = "x";
+            if (artPlan(bad, 128, 256).ok) return fail(err, "a game picture path with .. was accepted");
+            std::printf("artimport: game pictures: %zu listed, s415bg01/00 is 128x256 with 256 colours, a picture is cut to it and written as images/field/stage/s415bg01/00.png, a partner field frame goes to partners/<key>/field/<NNN>.png\n", list.size());
+        }
     }
     // a picture with transparency keeps it (kinds that do not reserve colour 0 too)
     {

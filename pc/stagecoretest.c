@@ -17,6 +17,16 @@ static int fails;
 
 static char sRoot[500];
 
+/* the first `cap` well formed parts of the stage in `out`; how many parts the stage has */
+static int partsOf(const CoreStage *s, CoreBackgroundPart *out, int cap) {
+    CoreBackgroundPart *all;
+    const int n = coreStageBackgroundPartList(s, &all, NULL);
+
+    if (n > 0) memcpy(out, all, sizeof *out * (size_t)(n < cap ? n : cap));
+    free(all);
+    return n;
+}
+
 static void writeBytes(const char *path, const void *data, size_t len) {
     FILE *f = fopen(path, "wb");
 
@@ -501,7 +511,7 @@ static void testParts(void) {
     memset(&p, 0, sizeof p);
     CHECK(coreStageValidate(&c, &p) == 0);
     coreProblemsFree(&p);
-    CHECK(coreStageBackgroundParts(&c, parts, 4) == 3);
+    CHECK(partsOf(&c, parts, 4) == 3);
     CHECK(parts[0].rx == 1 && parts[0].ry == 1 && coreBackgroundPartWidth(&parts[0]) == 30 && coreBackgroundPartHeight(&parts[0]) == 40);
     CHECK(parts[2].fw == 16 && parts[2].rx == 3 && parts[2].ry == 2 && coreBackgroundPartWidth(&parts[2]) == 48 && coreBackgroundPartHeight(&parts[2]) == 32 && parts[2].tx == 32);
     CHECK(parts[0].stage == 200 && parts[0].fx == 10 && parts[0].fy == 20 && parts[0].fw == 30 && parts[0].fh == 40 && parts[0].tx == 50 && parts[0].ty == 60 && parts[0].mask[0] == '\0');
@@ -523,7 +533,7 @@ static void testParts(void) {
         free(text);
         coreStageInit(&again);
         CHECK(coreStageLoad(&again, dir2, err, sizeof err) == 0 && coreStageSave(&again, dir3, err, sizeof err) == 0 && sameFile(dir2, dir3, "stage.json"));
-        CHECK(coreStageBackgroundParts(&again, parts, 4) == 3 && parts[1].fw == 8 && parts[2].rx == 3 && parts[2].ry == 2 && coreStageSheets(&again, sheets, 4) == 2);
+        CHECK(partsOf(&again, parts, 4) == 3 && parts[1].fw == 8 && parts[2].rx == 3 && parts[2].ry == 2 && coreStageSheets(&again, sheets, 4) == 2);
         coreStageFree(&again);
         removeStage(dir2);
         removeStage(dir3);
@@ -866,7 +876,7 @@ static void testMaterials(void) {
     writeBytes(path, json, strlen(json));
     coreStageInit(&c);
     CHECK(coreStageLoad(&c, dir, err, sizeof err) == 0);
-    CHECK(coreStageBackgroundParts(&c, parts, 8) == 5);
+    CHECK(partsOf(&c, parts, 8) == 5);
     CHECK(!strcmp(parts[0].material, "m:wood") && parts[0].stage == 0 && parts[0].fw == 32 && parts[0].fh == 32 && parts[0].fx == 0 && parts[0].rx == 3 && parts[0].ry == 2);
     CHECK(coreBackgroundPartWidth(&parts[0]) == 96 && coreBackgroundPartHeight(&parts[0]) == 64 && parts[0].tx == 32 && parts[0].ty == 32);
     CHECK(!strcmp(parts[1].material, "m:wood") && parts[1].fx == 8 && parts[1].fy == 8 && parts[1].fw == 16 && parts[1].fh == 8 && !strcmp(parts[1].mask, "x.png"));
@@ -890,7 +900,7 @@ static void testMaterials(void) {
         CHECK(text != NULL && strstr(text, "\"material\": \"m:wood\"") != NULL && strstr(text, "\"repeat\": [3, 2]") != NULL);
         free(text);
         coreStageInit(&again);
-        CHECK(coreStageLoad(&again, dir2, err, sizeof err) == 0 && coreStageBackgroundParts(&again, parts, 8) == 5 && parts[0].fw == 32);
+        CHECK(coreStageLoad(&again, dir2, err, sizeof err) == 0 && partsOf(&again, parts, 8) == 5 && parts[0].fw == 32);
         coreStageFree(&again);
         removeStage(dir2);
     }
@@ -915,7 +925,7 @@ static void testMaterials(void) {
 
         writeBytes(path, js, strlen(js));
         coreStageInit(&b);
-        CHECK(coreStageLoad(&b, dir, err, sizeof err) == 0 && b.nMaterials == 0 && coreStageBackgroundParts(&b, parts, 8) == 1 && parts[0].stage == 200 && parts[0].material[0] == '\0');
+        CHECK(coreStageLoad(&b, dir, err, sizeof err) == 0 && b.nMaterials == 0 && partsOf(&b, parts, 8) == 1 && parts[0].stage == 200 && parts[0].material[0] == '\0');
         memset(&p, 0, sizeof p);
         CHECK(coreStageValidate(&b, &p) == 0);
         coreProblemsFree(&p);
@@ -925,6 +935,166 @@ static void testMaterials(void) {
 
 /* a battle that can fire needs a battle music whose sound bank exists: music 0 asks for bank 0, which has no files, and the battle menu
    stops the game (sound.c loadSoundBankInto reads SOUND_BANK_FILES[0]->headFile); a placeholder that never fires (rate 0) is left alone */
+/* A stage takes as many background parts as it likes: the parts end up in one picture. 600 parts parse clean and keep their order and numbers. */
+static void testManyParts(void) {
+    enum { N = 600 };
+    char dir[800], path[1500], err[256] = "";
+    char *json = (char *)malloc(200 + (size_t)N * 80), *at;
+    CoreBackgroundPart *all = NULL;
+    CoreProblems p;
+    CoreStage c;
+    int i, ok = 1;
+
+    makeDir("manyparts", dir, sizeof dir);
+    writePlane(dir, "floor.png", 256, 256, 1, 0, 0, -1);
+    at = json + sprintf(json, "{\"format\": \"stage-v2\", \"spawns\": [{\"id\": \"start\", \"x\": 10, \"y\": 10}], \"backgroundParts\": [");
+    for (i = 0; i < N; i++) at += sprintf(at, "%s{\"stage\": 200, \"from\": [%d, 0, 8, 8], \"to\": [%d, %d]}", i ? ", " : "", i, (i % 30) * 8, (i / 30) * 8);
+    strcpy(at, "]}\n");
+    snprintf(path, sizeof path, "%s/stage.json", dir);
+    writeBytes(path, json, strlen(json));
+    free(json);
+    coreStageInit(&c);
+    CHECK(coreStageLoad(&c, dir, err, sizeof err) == 0);
+    memset(&p, 0, sizeof p);
+    CHECK(coreStageValidate(&c, &p) == 0 && p.n == 0);
+    coreProblemsFree(&p);
+    CHECK(coreStageBackgroundPartList(&c, &all, &i) == N && i == N);
+    for (i = 0; i < N; i++) ok = ok && all[i].stage == 200 && all[i].fx == i && all[i].tx == (i % 30) * 8 && all[i].ty == (i / 30) * 8;
+    CHECK(ok);
+    free(all);
+    coreStageFree(&c);
+    removeStage(dir);
+}
+
+/* ---- floor by reference (W32) ---- */
+
+/* a w x h plane of `fill` with the cells marks[i] = {x, y, value} set */
+static void writeCells(const char *dir, const char *name, int w, int h, int fill, const int (*marks)[3], int nMarks) {
+    uint8_t rgb[64 * 3], *px = (uint8_t *)malloc((size_t)w * (size_t)h), *png = NULL;
+    size_t len = 0;
+    char path[1000];
+    int i;
+
+    for (i = 0; i < 64; i++) rgb[i * 3] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = (uint8_t)(i * 4);
+    memset(px, fill, (size_t)w * (size_t)h);
+    for (i = 0; i < nMarks; i++) px[marks[i][1] * w + marks[i][0]] = (uint8_t)marks[i][2];
+    CHECK(pngWriteIndexed(px, w, h, 8, rgb, 64, NULL, 0, &png, &len) == 0);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    writeBytes(path, png, len);
+    free(png);
+    free(px);
+}
+
+static int sNotes;
+static void countNote(void *ud, const char *line) {
+    (void)ud;
+    if (strstr(line, "not in your exported data") != NULL) sNotes++;
+}
+static int noStage(int n) { return n != 777; }
+
+static void testFloorParts(void) {
+    static const int srcFloor[][3] = {{64, 64, 1}, {65, 64, 5}, {66, 64, 22}};
+    static const int srcFloor1[][3] = {{70, 70, 22}};
+    char data[800], srcDir[900], mod[800], copy[800], path[1000], err[300] = "";
+    char json[1000];
+    CoreFloorPart *parts = NULL;
+    CoreStage s;
+    CoreProblems p;
+    int drawn = -1, listed = 0;
+    FILE *f;
+
+    /* the player's export: stage 900 has a closed floor with three marked cells and a second floor with one */
+    makeDir("fl-data", data, sizeof data);
+    snprintf(srcDir, sizeof srcDir, "%s/stages", data);
+    mkdir(srcDir, 0755);
+    snprintf(srcDir, sizeof srcDir, "%s/stages/s900", data);
+    mkdir(srcDir, 0755);
+    writeCells(srcDir, "floor.png", 256, 256, 0, srcFloor, 3);
+    writeCells(srcDir, "floor1.png", 256, 256, 0, srcFloor1, 1);
+
+    /* the mod: an open floor of its own, and parts: a window of 900 (both floors), one of an unexported stage 901 (skipped, a note) */
+    makeDir("fl-mod", mod, sizeof mod);
+    snprintf(json, sizeof json,
+             "{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":100,\"y\":100,\"dir\":0}],"
+             "\"floorParts\":[{\"stage\":900,\"from\":[64,64,64,64],\"to\":[0,0]},{\"stage\":901,\"from\":[0,0,8,8],\"to\":[200,200]}]}");
+    snprintf(path, sizeof path, "%s/stage.json", mod);
+    writeBytes(path, json, strlen(json));
+    writePlane(mod, "floor.png", 256, 256, 1, 0, 0, -1);
+
+    coreStageInit(&s);
+    CHECK(coreStageLoad(&s, mod, err, sizeof err) == 0);
+    CHECK(coreStageFloorPartList(&s, &parts, &listed) == 2 && listed == 2 && parts[0].stage == 900 && parts[0].fw == 64 && parts[0].planes == 3 && parts[1].tx == 200);
+    free(parts);
+    memset(&p, 0, sizeof p);
+    CHECK(coreStageValidate(&s, &p) == 0);
+    coreProblemsFree(&p);
+    sNotes = 0;
+    CHECK(coreStageComposeFloor(&s, data, NULL, countNote, NULL, &drawn, err, sizeof err) == 0 && drawn == 1 && sNotes == 1);
+    CHECK(s.floor.px[0] == 1 && s.floor.px[1] == 5 && s.floor.px[2] == 22 && s.floor.px[3] == 0); /* the source's cells, closed ones too */
+    CHECK(s.floor.px[100 * 256 + 100] == 1 && s.floor.px[200 * 256 + 200] == 1);                  /* outside the part: the mod's own floor */
+    CHECK(s.floor1.px != NULL && s.floor1.px[6 * 256 + 6] == 22 && s.floor1.px[0] == 0);          /* the second floor the part made */
+    CHECK(coreStageComposeFloor(&s, data, NULL, NULL, NULL, &drawn, err, sizeof err) == 0 && drawn == 0); /* twice does nothing */
+
+    /* a save keeps the mod's own planes: the original's cells never reach the file, and the plane the part made is not written */
+    makeDir("fl-copy", copy, sizeof copy);
+    CHECK(coreStageSave(&s, copy, err, sizeof err) == 0);
+    {
+        CoreStage back;
+        size_t i;
+        int same = 1;
+
+        coreStageInit(&back);
+        CHECK(coreStageLoad(&back, copy, err, sizeof err) == 0 && back.floor.w == 256 && back.floor1.px == NULL);
+        for (i = 0; i < 256 * 256 && back.floor.px != NULL; i++) same = same && back.floor.px[i] == 1; /* the mod's own floor, every cell */
+        CHECK(same);
+        coreStageFree(&back);
+    }
+    snprintf(path, sizeof path, "%s/floor1.png", copy);
+    f = fopen(path, "rb");
+    CHECK(f == NULL);
+    if (f != NULL) fclose(f);
+    coreStageFree(&s);
+
+    /* the planes member: only the first floor */
+    snprintf(json, sizeof json,
+             "{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":100,\"y\":100,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[64,64,64,64],\"to\":[0,0],\"planes\":[\"floor\"]}]}");
+    snprintf(path, sizeof path, "%s/stage.json", mod);
+    writeBytes(path, json, strlen(json));
+    coreStageInit(&s);
+    CHECK(coreStageLoad(&s, mod, err, sizeof err) == 0);
+    CHECK(coreStageComposeFloor(&s, data, NULL, NULL, NULL, &drawn, err, sizeof err) == 0 && drawn == 1 && s.floor.px[1] == 5 && s.floor1.px == NULL);
+    coreStageFree(&s);
+
+    /* a stage that is not the game's, and a rectangle outside the source floor, are named in words */
+    snprintf(json, sizeof json, "{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":100,\"y\":100,\"dir\":0}],\"floorParts\":[{\"stage\":777,\"from\":[0,0,8,8],\"to\":[0,0]}]}");
+    writeBytes(path, json, strlen(json));
+    coreStageInit(&s);
+    CHECK(coreStageLoad(&s, mod, err, sizeof err) == 0);
+    CHECK(coreStageComposeFloor(&s, data, noStage, NULL, NULL, &drawn, err, sizeof err) != 0 && strstr(err, "not a stage of the game") != NULL);
+    coreStageFree(&s);
+    snprintf(json, sizeof json, "{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":100,\"y\":100,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[200,200,100,100],\"to\":[0,0]}]}");
+    writeBytes(path, json, strlen(json));
+    coreStageInit(&s);
+    CHECK(coreStageLoad(&s, mod, err, sizeof err) == 0);
+    CHECK(coreStageComposeFloor(&s, data, NULL, NULL, NULL, &drawn, err, sizeof err) != 0 && strstr(err, "reaches outside the floor of the stage 900") != NULL);
+    coreStageFree(&s);
+
+    /* validation: the shape of a part and its destination */
+    CHECK(bad("{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":1,\"y\":1,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[0,0,64,64],\"to\":[200,0]}]}", 256, 256, 0, 0, "/floorParts/0"));
+    CHECK(bad("{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":1,\"y\":1,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[0,0,64],\"to\":[0,0]}]}", 256, 256, 0, 0, "/floorParts/0"));
+    CHECK(bad("{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":1,\"y\":1,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[0,0,8,8],\"to\":[0,0],\"planes\":[\"walls\"]}]}", 256, 256, 0, 0, "/floorParts/0"));
+    CHECK(bad("{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":1,\"y\":1,\"dir\":0}],\"floorParts\":[{\"stage\":900,\"from\":[0,0,8,8],\"to\":[0,0],\"mask\":\"a.png\"}]}", 256, 256, 0, 0, "/floorParts/0/mask"));
+    CHECK(bad("{\"format\":\"stage-v2\",\"spawns\":[{\"id\":\"a\",\"x\":1,\"y\":1,\"dir\":0}],\"floorParts\":{}}", 256, 256, 0, 0, "/floorParts"));
+    removeStage(mod);
+    removeStage(copy);
+    remove(strcat(strcpy(path, srcDir), "/floor.png"));
+    remove(strcat(strcpy(path, srcDir), "/floor1.png"));
+    rmdir(srcDir);
+    snprintf(path, sizeof path, "%s/stages", data);
+    rmdir(path);
+    rmdir(data);
+}
+
 static void addBattle(CoreStage *c, const char *json) {
     ExtJson o;
     CoreItem it;
@@ -1063,6 +1233,8 @@ int main(void) {
     testCatchMusic();
     testObjectPictures();
     testMaterials();
+    testManyParts();
+    testFloorParts();
     rmdir(sRoot);
     printf(fails ? "stagecoretest: %d FAILED\n" : "stagecoretest: ok\n", fails);
     return fails != 0;

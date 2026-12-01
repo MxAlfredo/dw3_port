@@ -48,6 +48,11 @@ int paFromPngFit(const uint8_t *data, size_t len, int icon, PaArt *out, int *red
 #define PA_FRAME_MIN 8
 #define PA_FRAME_MAX 64
 int paFrameFromPngFit(const uint8_t *data, size_t len, PaArt *out, int *reducedFrom, char *why, size_t whySize);
+/* The Digimon Lab's picture of a form (World Editor W34j): exactly PA_LAB_SIDE x PA_LAB_SIDE, one cell, the portrait's rules (at most 16 colours, index 0 transparent;
+   more colours are merged and *reducedFrom says how many it had). The original sheet's frames are the same 32x32 but 8-bit with a palette of 256 each
+   (docs/formats.md 4.12b); a mod's picture uses the 4-bit slot of the port's band instead. */
+#define PA_LAB_SIDE 32
+int paLabFromPngFit(const uint8_t *data, size_t len, PaArt *out, int *reducedFrom, char *why, size_t whySize);
 void paFree(PaArt *a);
 
 /* The animation of an art of `cells` cells: its length in steps and the cell of a step (the first cell outside 0..steps-1) */
@@ -75,5 +80,10 @@ void paSheetBuildSize(PaSheet *s, int cell, int cw, int ch, int u, int v, int cl
 int pcPartnerArtLoad(int partner, const char *file, const char *name);
 void pcPartnerArtsReset(void);
 int pcPartnerIconLoad(int partner, const char *file, const char *name);
+/* The lab picture of the form with Digimon id `id` (a 32x32 PNG, paLabFromPngFit), in a slot of the band; 0 on success. pcPartnerArtsReset forgets them with the arts. */
+int pcLabPicLoad(int id, const char *file, const char *name);
+int pcLabPicHas(int id);
+/* the pixels as RGBA (32x32x4) for the Studio and the proofs; 0 when the form has none */
+int pcLabPicRgba(int id, unsigned char *rgba);
 
 #endif

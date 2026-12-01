@@ -193,11 +193,14 @@ static void testScope(void) {
 
     /* Only what the game reads is exposed: d-pad, cross/circle/triangle/square,
        L1, R1, start, and the left stick for the pad */
-    CHECK(INPUT_EXPOSED_COUNT == 13);
+    CHECK(INPUT_EXPOSED_COUNT == 14 && INPUT_EXPOSED_BUTTONS == 12);
+    /* R2 is the battle fast-forward button: a Controls row and a settings.ini line, Right Ctrl and the right trigger by default */
+    CHECK(inputCfgIsExposed(INPUT_DEV_KEYBOARD, INPUT_BTN_R2) && inputCfgIsExposed(INPUT_DEV_PAD, INPUT_BTN_R2));
     inputCfgDefaults(&d);
     n = inputCfgFormat(&d, text, sizeof(text));
     CHECK(n > 0);
     CHECK(strstr(text, "select") == NULL && strstr(text, "l2") == NULL && strstr(text, "r3") == NULL);
+    CHECK(strstr(text, "r2 = Right Ctrl") != NULL && strstr(text, "r2 = righttrigger") != NULL);
     CHECK(strstr(text, "axis_right") == NULL && strstr(text, "axis_left_x = leftx") != NULL);
     CHECK(strstr(text, "dpad_left = Left") != NULL && strstr(text, "cross = C") != NULL);
     /* The keyboard section has no stick: the only axis_left_x line is the pad's */
@@ -855,7 +858,7 @@ static void testSettingsFile(const char *dir) {
         }
         p += len + (nl != NULL);
     }
-    CHECK(lines == 24 + 3 + 2 && comments == lines); /* the [debug] log and channels lines included */
+    CHECK(lines == 24 + 3 + 2 + 2 && comments == lines); /* the [debug] log and channels lines, and R2 (fast-forward) on both devices, included */
 
     /* change rows, write, read into a fresh row set: the file order is the rows' */
     csWidgetSet(CS_TAB_VIDEO, 0, 1);
@@ -1072,6 +1075,11 @@ static void testOptionsVideo(void) {
     optionsVideoInit();
     CHECK(g_cfg_integerScale == 2); /* the file value reaches the renderer */
     /* an older file keeps working: the moved rows still read [display] */
+    csWidgetsClear();
+    got = d;
+    CHECK(inputCfgParse("[display]\nbattle_speed = x3\n", &got, logSink) == 0);
+    optionsVideoInit();
+    CHECK(csWidgetGet(CS_TAB_ENHANCEMENTS, 0) == BATTLE_SPEED_X3 && battleSpeedMode() == BATTLE_SPEED_X3);
     csWidgetsClear();
     got = d;
     CHECK(inputCfgParse("[display]\nbattle_speed = x2\nstage_banner = classic\n", &got, logSink) == 0);
@@ -2203,7 +2211,8 @@ static void testPromptIcons(void) {
         for (n = 0; n < INPUT_EXPOSED_BUTTONS; n++) {
             int code = *inputCfgSlot(&cfg, INPUT_DEV_PAD, INPUT_EXPOSED[n]);
 
-            CHECK(code >= 0 && promptIconPad(f, code) != PI_NONE);
+            /* R2 is the right trigger (an axis): no glyph in the atlas, the row shows its name */
+            CHECK(code >= 0 && (INPUT_EXPOSED[n] == INPUT_BTN_R2 || promptIconPad(f, code) != PI_NONE));
         }
     }
     CHECK(promptIconKey(SDL_SCANCODE_ESCAPE) == PI_KEY_ESC && promptIconKey(SDL_SCANCODE_Q) == PI_KEY_Q);
@@ -2826,9 +2835,19 @@ static void testBattleSpeed(void) {
     CHECK(battleSpeedStep(BATTLE_SPEED_X15, 1, 0x100) == 0x180);
     CHECK(battleSpeedStep(BATTLE_SPEED_X2, 1, 0x100) == 0x200);
     CHECK(battleSpeedStep(BATTLE_SPEED_X15, 1, 0x200) == 0x300); /* a 30 Hz base scales too */
+    CHECK(battleSpeedStep(BATTLE_SPEED_X3, 1, 0x100) == 0x300 && battleSpeedStep(BATTLE_SPEED_X3, 0, 0x100) == 0x100);
+    CHECK(BATTLE_SPEED_X3 == 3 && BATTLE_SPEED_MODES == 4);
+    /* the held fast-forward button: x4 inside the gate whatever the mode is, nothing outside it */
+    CHECK(battleSpeedHeldStep(BATTLE_SPEED_NORMAL, 1, 1, 0x100) == 0x400 && battleSpeedHeldStep(BATTLE_SPEED_X3, 1, 1, 0x100) == 0x400);
+    CHECK(battleSpeedHeldStep(BATTLE_SPEED_X2, 0, 1, 0x100) == 0x100 && battleSpeedHeldStep(BATTLE_SPEED_NORMAL, 0, 1, 0x100) == 0x100);
+    CHECK(battleSpeedHeldStep(BATTLE_SPEED_X2, 1, 0, 0x100) == 0x200 && battleSpeedHeldStep(BATTLE_SPEED_NORMAL, 1, 0, 0x100) == 0x100);
     CHECK(battleSpeedStep(-1, 1, 0x100) == 0x100 && battleSpeedStep(BATTLE_SPEED_MODES, 1, 0x100) == 0x100);
+    CHECK(battleSpeedChoose(BATTLE_SPEED_X2, -1) == BATTLE_SPEED_X2 && battleSpeedChoose(BATTLE_SPEED_X2, BATTLE_SPEED_X3) == BATTLE_SPEED_X3 &&
+          battleSpeedChoose(BATTLE_SPEED_X3, BATTLE_SPEED_NORMAL) == BATTLE_SPEED_NORMAL && battleSpeedChoose(BATTLE_SPEED_X2, 9) == BATTLE_SPEED_X2);
     battleSpeedSetMode(BATTLE_SPEED_X2);
     CHECK(battleSpeedMode() == BATTLE_SPEED_X2);
+    battleSpeedSetMode(BATTLE_SPEED_X3);
+    CHECK(battleSpeedMode() == BATTLE_SPEED_X3);
     battleSpeedSetMode(99); /* not a mode: back to Normal */
     CHECK(battleSpeedMode() == BATTLE_SPEED_NORMAL);
     battleSpeedSetMode(BATTLE_SPEED_NORMAL);

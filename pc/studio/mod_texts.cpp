@@ -68,7 +68,7 @@ bool modTextsLoad(ModTexts &t, const std::string &modDir, std::string &err) {
         }
         const ExtJson *fmt = extJsonGet(&root, "format"), *about = extJsonGet(&root, "about"), *texts = extJsonGet(&root, "texts");
         if (fmt == nullptr || fmt->t != 1 || fmt->str == nullptr || std::string(fmt->str) != "stage-text-v1" || texts == nullptr || texts->t != 2) {
-            err = trf("%s is not a stage-text-v1 file", p.string().c_str());
+            err = trf("%s is not a stage text file", p.string().c_str());
             extJsonFree(&root);
             return false;
         }

@@ -126,6 +126,9 @@ public:
     std::string donorPlain(int i) const;
     const std::string &donor(int i) const { return donor_[i]; } // "dw3:digimon/373", "" when absent
     bool setDonor(int i, const std::string &text, std::string &why); // "" removes it; the others of the model object stay
+    // W29: "fill" of the model object: a motion slot 0..61 of the motions donor that every empty slot plays (-1: none). It needs a model by reference.
+    int fill() const;
+    bool setFill(int slot, std::string &why); // -1 removes it
     // The fighter whose effects archive animates this Digimon's techniques, as the loader picks it (digimon_ext.c n->model): the "from" donor, else the base.
     int animModel() const;
     // True when that fighter can animate the technique `ref` ("dw3:tech/N", a number or "<mod>:<key>"): its script is one of the fighter's
@@ -195,6 +198,8 @@ std::string recordReadFile(const std::string &path);
 std::string recordDataDir();
 std::string recordModDir(const std::string &mod, std::string *kind = nullptr);
 std::string recordCaptureStderr(void (*fn)());
+// True for a loader line that only says the Studio's in-process loader lacks something the game has (the virtual file numbers of a motions copy): not a problem of the mod.
+bool recordLoaderNoise(const std::string &line);
 bool recordWriteWholeFile(const std::string &file, const std::string &text, std::string &why);
 // Writes <file> ({"format", other members, "new": {...}}) with entry `key` replaced by `entry` (its JSON text, members at depth 3), added when missing; the others stay.
 bool recordWriteContentEntry(const std::string &file, ContentType type, const std::string &key, const std::string &entry, std::string &why);
@@ -209,10 +214,14 @@ bool recordDigimonBase(int id);
 // holds that script (its "scriptSlots"): 1 yes, 0 no, -1 when the export cannot tell.
 int recordTechScript(int tech);
 int recordFighterHasScript(int fighter, int script);
+// W35e: up to `max` English names of original techniques whose animation script is one of `scripts` (real examples for a slot's name); empty when the export is not loaded.
+std::vector<std::string> recordTechNamesOfScripts(const std::vector<int> &scripts, int max);
 // The Studio's way to the disc for the Digimon loader: the host's hook (StudioOptions.digimonBase) and the disc the command line named.
 void recordSetDiscHook(int (*hook)(const char *disc), const char *disc);
 // True when the Studio has the disc (the host opened it for its files and handed the loaders what they need, the model baker's "from" originals included).
 bool recordDiscReady();
+// What the Studio cannot check without the game's disc, in words (the wizard's checklist says it once, at its top).
+std::string recordDiscMissingNote();
 
 // "Item 12 / Technique 225 / Card 7 (no name in the game)": what the Studio calls an original whose text file holds only a placeholder.
 std::string recordPlainFallback(ContentType type, int id);

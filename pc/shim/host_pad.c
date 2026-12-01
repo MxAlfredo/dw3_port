@@ -95,6 +95,8 @@
 #undef OVL_NAME
 #include "menus/player_name.h"
 #include "menus/gym.h"
+#undef OVL_NAME
+#include "menus/digimon_lab.h"
 #include "cardgame/card_battle.h"
 #include "host.h"
 #include "host_st.h"
@@ -207,6 +209,10 @@ static const PadKey PAD_KEYS[] = {
 #define B_kindGym 8      /* the gym's exact drive (A4b): partner pick, training pick (`gymdrive:<k>`: the k-th of the menu), intensity and Yes, each press
                             answering a state the screen, menu or session task itself holds; ends when the training's result task exists */
 
+#define B_kindLab 9      /* the Digimon Lab's exact drive (W34i, `labdrive:<member>` and `labrow:<row>`): the menu's third screen ("Digivolve Chart") for the party member
+                            <member>, then R1 down to the chart's row <row> (0..3); each press answers a state the lab's menu or the chart screen holds; the run ends
+                            (the screenshot) once the row has settled */
+
 /* The conditions a B_kindUntil step waits for */
 #define C_none 0
 #define C_modeChanged 1    /* the game left the mode the step started in */
@@ -251,6 +257,10 @@ static int namePresses;         /* exact presses the current name drive fired */
 static int padGymTarget;        /* `gymdrive:<k>`: the training of the menu's first row, k columns to the right */
 static int padGymMoves;
 static int padGymPresses;
+static int padLabMember;        /* `labdrive:<member>` and `labrow:<row>`: the party member the chart is for */
+static int padLabRow;           /* and the chart's row the run stops on */
+static int padLabPresses;
+static int padLabQuiet;
 
 void pcBootPadRootTask(void *task) {
     padRootTask = task;
@@ -2941,6 +2951,15 @@ static void padRunScript(void) {
             padBarrierMode = -1;
             return;
         }
+        if (padModeFired != 0 && padModeValue == MODE_DIGI_LAB && GAME.funcs.getMode() == MODE_DIGI_LAB) {
+            /* mode:D00 skipped the country select: the lab's drive (labdrive) starts from the mode itself */
+            printf("pad: the lab is up; scripting %d step(s), member %d, chart row %d\n", padStepCount, padLabMember, padLabRow);
+            padPhase = 1;
+            padTimer = PAD_START_DELAY;
+            padIndex = 0;
+            padBarrierMode = -1;
+            return;
+        }
         if (menu == NULL || menu->state != TASK_RUN || menu->substate != MENU_SELECT) {
             return;
         }
@@ -3243,6 +3262,79 @@ static void padRunScript(void) {
                the closing tween) advances by itself. */
             return;
         }
+        return;
+    }
+
+    /* The Digimon Lab's exact drive (B_kindLab, W34i): the lab's menu says what it waits for (substate 3 picks the screen, 15 the party member) and the
+       chart screen (STGDGLAB_updateRecipeScreen, substate 3) waits for L1 / R1; no timing, a press answers a state. The run ends once the row settled. */
+    if (step->kind == B_kindLab) {
+        Task *mode = (Task *)padRootTask, *scene = NULL;
+        Lab *lab = NULL;
+        LabChildren *ch;
+        u16 bit = 0;
+        const char *what = NULL;
+
+        if (padPhase == 2) {
+            if (--padTimer > 0) {
+                return;
+            }
+            padFakeKey(step->keyBit, 0);
+            padPhase = 1;
+            padTimer = PAD_KEY_GAP;
+            return;
+        }
+        if (mode != NULL && mode->children != NULL && mode->childCount > 0) {
+            scene = ((Task **)mode->children)[0];
+        }
+        if (scene != NULL && scene->update == (void (*)(Task *))STGDGLAB_updateScene && scene->children != NULL && scene->childCount > 0) {
+            lab = ((Lab **)scene->children)[0];
+        }
+        if (lab == NULL || lab->children == NULL || lab->state != TASK_RUN) {
+            if (++padBarrierTimer >= PAD_BARRIER_TIMEOUT) {
+                fprintf(stderr, "pad: lab drive found no lab in %d frames; the script stops\n", (int)padBarrierTimer);
+                padPhase = 3;
+            }
+            return;
+        }
+        ch = (LabChildren *)lab->children;
+        if (ch->screen != NULL && ch->screen->update == (void (*)(Task *))STGDGLAB_updateRecipeScreen) {
+            LabRecipeScreen *sc = (LabRecipeScreen *)ch->screen;
+
+            if (sc->state == TASK_RUN && sc->substate == 3 && sc->row < padLabRow) {
+                bit = padKeyBit("r1");
+                what = "r1: next chart row";
+            } else if (sc->state == TASK_RUN && sc->substate == 3 && sc->row == padLabRow) {
+                if (++padLabQuiet == 90) {
+                    printf("pad: lab drive done after %d exact press(es): the chart's row %d settled (table %d)\n", padLabPresses, (int)sc->row, (int)sc->table);
+                    pcHarnessState("lab chart");
+                    pcBootStopInMode(GAME.funcs.getMode(), 30);
+                }
+                return;
+            } else {
+                padLabQuiet = 0;
+            }
+        } else if (ch->screen == NULL && ch->menu != NULL && ch->menu->state == TASK_RUN) {
+            if (ch->menu->substate == 3) {
+                bit = padKeyBit(ch->menu->choice < 2 ? "down" : "cross");
+                what = ch->menu->choice < 2 ? "down: next screen" : "cross picks the chart";
+            } else if (ch->menu->substate == 15) {
+                bit = padKeyBit(lab->member < padLabMember ? "right" : "cross");
+                what = lab->member < padLabMember ? "right: next member" : "cross picks the member";
+            }
+        }
+        if (bit == 0) {
+            return;
+        }
+        if (padTimer > 0) {
+            padTimer--;
+            return;
+        }
+        step->keyBit = bit;
+        printf("pad: lab press %d: %s\n", padLabPresses + 1, what);
+        padLabPresses++;
+        padFakeKey(bit, 1);
+        padPhase = 2;
+        padTimer = PAD_KEY_HOLD;
         return;
     }
 
@@ -3641,6 +3733,15 @@ void pcBootPadInit(const char *script) {
                default name), partners and Yes; ends when the mode leaves
                the name entry */
             padAddStep(padKeyBit("cross"), B_kindName, C_none);
+            continue;
+        }
+        if (padTokenStarts(token, "labrow:")) {
+            padLabRow = (int)padParseBattleArg(token + 7);
+            continue;
+        }
+        if (padTokenStarts(token, "labdrive:")) {
+            padLabMember = (int)padParseBattleArg(token + 9);
+            padAddStep(padKeyBit("cross"), B_kindLab, C_none);
             continue;
         }
         if (padTokenStarts(token, "gymdrive:")) {

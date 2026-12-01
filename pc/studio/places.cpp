@@ -13,6 +13,7 @@ extern "C" {
 #include "edit_commands.h"
 #include "i18n.h"
 #include "icons.h"
+#include "pieces.h"
 #include "theme.h"
 #include "ui_widgets.h"
 
@@ -217,7 +218,7 @@ std::unique_ptr<EditCommand> makePlaceCommand(const StageView &v, PlaceKind kind
     if (prefix == nullptr) return nullptr;
     const std::string id = uniqueItemId(v, prefix, ItemKind::Slot);
     const std::string label = trf("place %s %s", placeInfo(kind).label, id.c_str());
-    return makeDrawSlotCommand(v, id, label, x, y, w, h, [kind](CoreItem &it) {
+    std::unique_ptr<EditCommand> slot = makeDrawSlotCommand(v, id, label, x, y, w, h, [kind](CoreItem &it) {
         itemSetRestString(it, "type", placeTypeName(kind));
         switch (kind) {
         case PlaceKind::DigHole: // the original's dig holes: the tunnels' stage 0x2E9 at (176, 248) facing 7, open from story step 30 (special 0x94)
@@ -234,6 +235,21 @@ std::unique_ptr<EditCommand> makePlaceCommand(const StageView &v, PlaceKind kind
             break;
         }
     });
+    // The game paints a mark where Digmon digs and where Submarimon dives (a window of stage 330's picture, by reference): the matching
+    // piece goes under the new slot in the same edit, centred on its rectangle. A stage that takes no pieces (a patch, no floor, no room
+    // for another background part) gets the slot alone.
+    const char *mark = kind == PlaceKind::DigHole ? "dig-hole-mark" : kind == PlaceKind::SubPort ? "submarimon-port-mark" : nullptr;
+    const PieceDef *piece = mark != nullptr && slot != nullptr ? pieceFind(mark) : nullptr;
+    if (piece == nullptr) return slot;
+    int ox = 0, oy = 0;
+    pieceFitOrigin(v, *piece, x + w / 2 - piece->art.w / 2, y + h / 2 - piece->art.h / 2, &ox, &oy);
+    std::string why;
+    std::unique_ptr<EditCommand> art = makePlacePieceCommand(v, *piece, ox, oy, why);
+    if (art == nullptr) return slot;
+    std::vector<std::unique_ptr<EditCommand>> parts;
+    parts.push_back(std::move(slot));
+    parts.push_back(std::move(art));
+    return makeCompoundCommand(std::move(parts), label);
 }
 
 void drawPlaceGlyph(ImDrawList *dl, ImVec2 c, PlaceKind kind, ImU32 col, float r) { uiIconChip(dl, c, defOf(kind).icon, col, r); }

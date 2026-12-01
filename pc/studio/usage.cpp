@@ -17,6 +17,7 @@ extern "C" {
 #include "../shim/port_paths.h"
 }
 #include "catalogue.h"
+#include "connections.h"
 #include "mechanics.h"
 #include "i18n.h"
 #include "places.h"
@@ -26,6 +27,14 @@ extern "C" {
 #include "talk_text.h"
 
 namespace fs = std::filesystem;
+
+int usageExitStage(const ExtJson &slot) {
+    const ExtJson *t = extJsonGet(&slot, "stage");
+    if (t != nullptr && t->t == 0) return static_cast<int>(t->num);
+    if (t != nullptr && t->t == 1 && t->str != nullptr) return std::atoi(t->str);
+    const ExtJson *arg = extJsonGet(&slot, "arg"); // an original's slot (the export) holds the first game MODE of the stage it leads to, not its number
+    return arg != nullptr && arg->t == 0 ? connectionStageOfMode(static_cast<int>(arg->num)) : 0;
+}
 
 namespace {
 
@@ -194,8 +203,9 @@ struct Builder {
         const long arg = numberOf(extJsonGet(&slot, "arg"), -1);
         const PlaceKind kind = placeKindOfJson(slot);
         if (kind == PlaceKind::Exit || kind == PlaceKind::LaunchOut) {
-            const auto it = titles != nullptr ? titles->find("s" + std::to_string(arg)) : std::map<std::string, std::string>::const_iterator();
-            dest = titles != nullptr && it != titles->end() ? it->second : arg >= 0 ? trf("stage %d", static_cast<int>(arg)) : "";
+            const int stage = usageExitStage(slot);
+            const auto it = titles != nullptr && stage > 0 ? titles->find("s" + std::to_string(stage)) : std::map<std::string, std::string>::const_iterator();
+            dest = titles != nullptr && stage > 0 && it != titles->end() ? it->second : stage > 0 ? trf("stage %d", stage) : "";
         } else if (kind == PlaceKind::EventTrigger) {
             const auto it = events.find(std::to_string(stageNum) + "/" + std::to_string(arg));
             if (it != events.end()) evWords = it->second.words;

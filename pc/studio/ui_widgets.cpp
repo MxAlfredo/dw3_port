@@ -6,6 +6,7 @@
 
 #include "imgui_internal.h"
 #include "theme.h"
+#include "thumbs.h"
 
 bool uiGridBegin(const char *id) {
     if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_PadOuterX)) return false;
@@ -69,7 +70,7 @@ void uiHintLine(const char *text) {
     uiTextEllipsis(text, &muted, text);
 }
 
-bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked) {
+bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, const std::string &title, const std::string &detail, bool selected, const std::string &tooltip, bool *rightClicked, const Thumb *thumb, bool thumbSlot) {
     const ImGuiStyle &st = ImGui::GetStyle();
     const float line = ImGui::GetTextLineHeight();
     const float height = detail.empty() ? line : line * 2 + st.ItemInnerSpacing.y;
@@ -78,10 +79,18 @@ bool uiTwoLineRow(const char *id, const char *icon, const ImVec4 *iconColour, co
     const bool hovered = ImGui::IsItemHovered();
     if (rightClicked != nullptr) *rightClicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
     const ImVec2 after = ImGui::GetCursorScreenPos();
-    const float left = icon != nullptr ? ImGui::GetFontSize() * 1.6f : 0.0f;
+    const float iconWidth = icon != nullptr ? ImGui::GetFontSize() * 1.6f : 0.0f;
+    const float slot = thumbSlot ? height : 0.0f;
+    const float left = iconWidth + slot + (thumbSlot ? st.ItemInnerSpacing.x : 0.0f);
     if (icon != nullptr) {
         ImGui::SetCursorScreenPos(origin);
         ImGui::TextColored(iconColour != nullptr ? *iconColour : themeTextMuted(), "%s", icon);
+    }
+    if (thumbSlot && thumb != nullptr && thumb->tex != 0 && thumb->w > 0 && thumb->h > 0) {
+        const float k = std::min(slot / static_cast<float>(thumb->w), slot / static_cast<float>(thumb->h));
+        const ImVec2 size(static_cast<float>(thumb->w) * k, static_cast<float>(thumb->h) * k);
+        const ImVec2 at(origin.x + iconWidth + (slot - size.x) * 0.5f, origin.y + (slot - size.y) * 0.5f);
+        ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(thumb->tex), at, ImVec2(at.x + size.x, at.y + size.y));
     }
     ImGui::SetCursorScreenPos(ImVec2(origin.x + left, origin.y));
     uiTextEllipsis(title.c_str());

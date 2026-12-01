@@ -96,6 +96,7 @@ long long digimonExtRowRef(const char *name);
 int digimonExtNewCount(void);                /* new enemies and new partner forms together */
 int digimonExtNewId(const char *fullName);   /* "<mod>:<key>" -> the id (>= 471), or -1 */
 const char *digimonExtNewName(int id);       /* the "<mod>:<key>" of a new Digimon id, or NULL */
+void digimonExtLoadLabPictures(void);       /* digimon/<key>/lab.png of every new partner form, to the lab's picture slots (after partnerExtLoad) */
 int digimonExtIsPartner(int id);             /* 1: `id` is a new partner form (P2), 0: an enemy or no new Digimon */
 int digimonExtBaseOf(int id);                /* the original Digimon id a new Digimon was based on, or -1 */
 
@@ -132,6 +133,25 @@ BattleEnemy *digimonExtPlaceRow(int i, const BattleEnemy *orig);
 void digimonExtPatchBattleTable(uint8_t *buf, size_t len);
 int digimonExtEnemyPatchCount(void);
 
+
+/* Does the effects archive that animates Digimon `id` (original or new) have script `slot`? 1 yes, 0 no, -1 unknown. For a new form this follows its
+   "scripts" replacements, its "effects" donor and its model's fighter, which techExtHasSlot (original fighters only) cannot. */
+int digimonExtHasScript(int id, int slot);
+
+/* The fighter that original fighter `fighter`'s effects script `slot` puts in model `model` (the model command `2 6 <model + 1> <id>` among the first
+   words of the script), or -1: what an original pair's script 12 brings out as model 2 (DNA, dna_ext.h). Needs the disc reader. */
+int digimonExtScriptModel(int fighter, int slot, int model);
+
+/* The effects archive reference ((file << 16) | entry) of original fighter `fighter` (0: none), its FighterInfo height (-1: unknown), and whether the motions
+   archive of Digimon `id` has motion `slot` (1 yes, 0 no, -1 unknown: no disc probe; a new form follows its model's fighter and its "fill"). DNA (dna_ext.h) plays
+   the scene of an original pair: its script 12, and checks the motions that scene plays on the Digimon of a record. */
+unsigned digimonExtEffectsRef(int fighter);
+int digimonExtFighterHeight(int fighter);
+int digimonExtHasMotion(int id, int slot);
+
+/* The original fighter whose effects archive animates Digimon `id` (the script the DNA animation plays is that fighter's): `id` itself for an original, a
+   new form's "effects" donor, else its model's fighter; -1 when unknown. */
+int digimonExtEffectsFighter(int id);
 
 /* ---- the fields a form edits (World Editor W3): the loader's own table, seen flat ---- */
 

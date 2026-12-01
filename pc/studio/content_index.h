@@ -33,6 +33,7 @@ struct ContentEntry {
     std::string detail;  // the dim second line
     std::string search;  // lower case text the search box looks in
     std::string path;    // the file or folder that holds it ("Open file")
+    std::string thumb;   // a PNG that shows it (an original or mod sprite's first frame, a card's face); empty when it has none (W27)
     bool isFolder = false;
     bool attack = false; // a technique the game names "a" (recordIsAttack): the browser and the pickers list it apart, as "Attacks"
     int itemTop = -1, itemType = 0; // an item's group (item_groups.h): a mod's item takes its base's; -1 for anything else

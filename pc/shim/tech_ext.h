@@ -65,6 +65,7 @@ int techExtMissingSlot(int digimon, int script, int partner);
 /* Does the fighter of `digimon` have script `slot` in its effects archive? 1 yes, 0 no, -1 unknown (no fighters file to look in).
    The reference export lists these as "scriptSlots". */
 int techExtHasSlot(int digimon, int slot);
+int techExtHasMotion(int digimon, int slot);
 
 /* The fields a technique's form edits, with the loader's own table and checks (the Studio never keeps a copy of them). Field i (0 ..
    techExtFieldCount()-1): its name as the file writes it, the range, and whether only a value some original technique uses is accepted
@@ -84,5 +85,7 @@ int techExtFieldOf(int id, const char *name, long *out);
 
 typedef int (*TechExtProbeFn)(int digimonId, int slot);
 void techExtSetFighterProbe(TechExtProbeFn probe);
+/* The same for the motions archive (62 slots): does the fighter have motion `slot`? 1 yes, 0 no, -1 unknown (no probe or no disc). */
+void techExtSetMotionProbe(TechExtProbeFn probe);
 
 #endif

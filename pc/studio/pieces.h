@@ -160,6 +160,9 @@ const PieceDef *pieceFind(const std::string &id);
 // The text of a piece in the Studio's language (the starter pieces are translated; the modder's own show as they wrote them).
 std::string pieceName(const PieceDef &p);
 std::string pieceAbout(const PieceDef &p);
+// The name of the catalogue piece whose picture is frame `frame` of the sheet of stage `sheet` (a stage object that matches a piece reads as that piece: "Launch tower"); the starter
+// pieces come first. "" when no piece uses that sheet and frame.
+std::string pieceNameForObject(int sheet, int frame);
 // Where the modder's own pieces are kept; empty when the user folder is unknown.
 std::string pieceUserFile();
 
@@ -193,7 +196,7 @@ PieceUse pieceUserUse(const std::string &id, const StageView *open);
 std::string pieceMakeId(const std::string &name);
 
 // Placing: the piece's origin goes to (x, y) of the map (moved to fit the map). ONE edit: the background part, the floor cells, the slots, the objects and the hidden
-// spots. Null with a reason in why when it cannot go: a read-only stage or a patch, a map with no floor, a piece bigger than the map, 256 parts already.
+// spots. Null with a reason in why when it cannot go: a read-only stage or a patch, a map with no floor, a piece bigger than the map.
 std::unique_ptr<EditCommand> makePlacePieceCommand(const StageView &v, const PieceDef &p, int x, int y, std::string &why);
 // Where the piece will stand when placed at (x, y): the same fit as makePlacePieceCommand (the origin of the piece on the map).
 void pieceFitOrigin(const StageView &v, const PieceDef &p, int x, int y, int *ox, int *oy);

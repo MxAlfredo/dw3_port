@@ -15,6 +15,7 @@
 #include "catalogue.h"
 #include "kick_tree.h"
 #include "i18n.h"
+#include "pieces.h"
 #include "places.h"
 #include "stage_browser.h"
 #include "test_profile.h"
@@ -567,8 +568,8 @@ bool runCmd(StageView &v, std::unique_ptr<EditCommand> cmd, const char *what, st
 
 bool runArtTest(std::unique_ptr<StageView> &pv, std::string &err) {
     StageView *v = pv.get();
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int n = coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v->stage);
+    const int n = static_cast<int>(parts.size());
     int sheets[8];
     const int nSheets = coreStageSheets(&v->stage, sheets, 8);
     if (n < 1 || nSheets < 2) { err = "the stage needs backgroundParts and objects on two sheets (a copy of the w8a-art proof mod)"; return false; }
@@ -617,9 +618,9 @@ bool runArtTest(std::unique_ptr<StageView> &pv, std::string &err) {
     // the round trip: save and reopen keep every number
     if (!saveView(*v, err) || !reopen(pv, err)) return false;
     v = pv.get();
-    CoreBackgroundPart again[CORE_PARTS_MAX];
+    const std::vector<CoreBackgroundPart> again = backgroundParts(v->stage);
     int sheets2[8];
-    if (coreStageBackgroundParts(&v->stage, again, CORE_PARTS_MAX) != n || coreStageSheets(&v->stage, sheets2, 8) != nSheets || std::memcmp(parts, again, sizeof(CoreBackgroundPart) * static_cast<size_t>(n)) != 0) {
+    if (static_cast<int>(again.size()) != n || coreStageSheets(&v->stage, sheets2, 8) != nSheets || std::memcmp(parts.data(), again.data(), sizeof(CoreBackgroundPart) * static_cast<size_t>(n)) != 0) {
         err = "the parts or the sheets changed in a save and reopen";
         return false;
     }
@@ -813,6 +814,16 @@ bool runPlacesTest(std::unique_ptr<StageView> &pv, std::string &err) {
     if (!runCmd(*v, makePlaceCommand(*v, PlaceKind::SubPort, 100, 40, 32, 32), "port", err)) return false;
     if (!runCmd(*v, makePlaceCommand(*v, PlaceKind::Fishing, 160, 40, 32, 32), "fishing spot", err)) return false;
     if (v->stage.slots.n != n0 + 3) { err = "three places were not added"; return false; }
+    { // the game's own marks go under a dig hole and a port in the same edit (L181): the pieces are the ones the Assets dock lists
+        const std::vector<PieceRecord> marks = pieceRecords(*v);
+        int holes = 0, ports = 0;
+        for (const PieceRecord &r : marks) {
+            holes += r.piece == "dig-hole-mark" ? 1 : 0;
+            ports += r.piece == "submarimon-port-mark" ? 1 : 0;
+        }
+        if (holes != 1 || ports != 1) { err = "a dig hole and a port do not bring their marks (" + std::to_string(holes) + " hole marks, " + std::to_string(ports) + " port marks)"; return false; }
+        std::printf("studio: places: a dig hole and a port each bring the game's mark (pieces dig-hole-mark, submarimon-port-mark)\n");
+    }
     const CoreItem &dig = v->stage.slots.v[n0], &port = v->stage.slots.v[n0 + 1], &fish = v->stage.slots.v[n0 + 2];
     if (placeKindOf(dig) != PlaceKind::DigHole || placeKindOf(port) != PlaceKind::SubPort || placeKindOf(fish) != PlaceKind::Fishing) { err = "the new places are not recognised"; return false; }
     auto restNumber = [](const CoreItem &it, const char *key) { const ExtJson *m = extJsonGet(&it.rest, key); return m != nullptr && m->t == 0 ? static_cast<int>(m->num) : -1; };

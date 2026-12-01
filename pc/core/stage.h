@@ -93,6 +93,11 @@ typedef struct CoreStage {
     int nFiles;
     struct CoreMaterial *materials; /* the materials the parts name, as the mod's folder has them (coreStageResolveMaterials); never saved */
     int nMaterials;
+    /* Floor by reference (W32, coreStageComposeFloor): once the original's cells are in floor / floor1, these hold what the mod's own files say, so a save writes
+     * the mod's base and never the original's cells (ADR-001). floorCover: bit 0 = the cell of floor came from a part, bit 1 = the cell of floor1 did. */
+    PngImage floorBase, floor1Base;
+    uint8_t *floorCover;
+    int floorComposed;
 } CoreStage;
 
 /* The in-memory file `name` of the stage (NULL when there is none) and a way to set it (a copy of data is kept; len 0 removes it). 0, or -1 out of memory / name too long. */
@@ -179,7 +184,6 @@ void coreStageResolveMaterials(CoreStage *s, const char *stageDir);
  *   repeat is optional too (W5c, the texture brush): the rectangle is drawn nx x ny times side by side from "to" (a floor of one tile, painted in one part); the mask repeats with it
  *   {"material": "<mod>:<name>", "to": [x, y], "repeat": [nx, ny], "from"?: [x, y, w, h], "mask"?: ...}  the source is a material; "from" (optional) is a rectangle inside its tile, default the whole tile
  * The list order is the drawing order. */
-#define CORE_PARTS_MAX 256
 #define CORE_MASK_MAX 64
 typedef struct CoreBackgroundPart {
     int stage;                /* the original stage whose background is the source */
@@ -193,8 +197,31 @@ typedef struct CoreBackgroundPart {
 /* the size in pixels a part covers on the map: its rectangle times its repeat */
 int coreBackgroundPartWidth(const CoreBackgroundPart *q);
 int coreBackgroundPartHeight(const CoreBackgroundPart *q);
-/* The well formed entries of "backgroundParts" in list order (at most cap), and how many the list holds; a malformed entry is skipped (coreStageValidate says why). */
-int coreStageBackgroundParts(const CoreStage *s, CoreBackgroundPart *out, int cap);
+/* Every well formed entry of "backgroundParts" in list order, in a heap array the caller frees (NULL when there are none): the number of them. A stage takes as many
+ * parts as it likes: the parts are drawn into the stage's one picture and the game only sees that. *listed (optional) is how many entries the list holds, so a caller can
+ * tell that a malformed entry would shift the numbers. */
+int coreStageBackgroundPartList(const CoreStage *s, CoreBackgroundPart **out, int *listed);
+/* Floor by reference (W32, ADR-021 am. 1): a stage-v2 "floorParts" entry copies the cells of an original stage's floor over the stage's own floor when the game loads the
+ * stage, from the player's own exported data (<data>/stages/s<nnn>/floor.png and floor1.png); the mod keeps only these numbers (ADR-001).
+ *   {"stage": N, "from": [x, y, w, h], "to": [x, y], "planes": ["floor", "floor1"]}   planes is optional (default both): which of the two floors the part copies; a source
+ *   without floor1.png copies nothing to the second floor
+ * The mod's own floor.png / floor1.png is the base; the parts are drawn over it in list order, so a later part wins over an earlier one and every part wins over the base. */
+typedef struct CoreFloorPart {
+    int stage;          /* the original stage whose floor is the source */
+    int fx, fy, fw, fh; /* the rectangle of the source floor, in pixels */
+    int tx, ty;         /* where its top-left corner goes in this stage's map */
+    int planes;         /* bit 0: floor, bit 1: floor1 */
+} CoreFloorPart;
+#define CORE_FLOOR_PLANE_1 1
+#define CORE_FLOOR_PLANE_2 2
+/* Every well formed entry of "floorParts" in list order, in a heap array the caller frees (NULL when there are none): the number of them. *listed (optional) is how many entries the list holds. */
+int coreStageFloorPartList(const CoreStage *s, CoreFloorPart **out, int *listed);
+/* One line of the log for something that does not stop the stage (a part whose source is not exported: the mod's own floor stays there). */
+typedef void (*CoreFloorNote)(void *ud, const char *line);
+/* Draws the parts into s->floor / s->floor1 from <dataDir>/stages/s<nnn>/ (the game does it after coreStageLoad, the Studio after opening a stage), keeping the mod's own planes in
+ * floorBase / floor1Base for coreStageSave. `stageExists` (optional) says whether a number is a stage of the game. *drawn (optional) is how many parts were copied. A part whose
+ * floor is not exported is skipped with a note. 0, or -1 with the reason in err (a stage that is not the game's, a rectangle outside the source floor). Calling it twice does nothing. */
+int coreStageComposeFloor(CoreStage *s, const char *dataDir, int (*stageExists)(int), CoreFloorNote note, void *ud, int *drawn, char *err, size_t errSize);
 /* The original stage whose sprite sheet draws object `it`: its own "sheet", else the stage's "objectSheet"; 0 when it has neither. */
 int coreObjectSheet(const CoreStage *s, const CoreItem *it);
 /* The distinct sheets the stage's objects use, in order of first use (at most cap); the number of them. One sheet is the borrowed-sheet case; more is a merged sheet. */

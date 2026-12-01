@@ -556,7 +556,7 @@ void drawMoviesTab() {
     MovieState &m = S.movie;
     const float em = ImGui::GetFontSize();
     const std::vector<MovieItem> movies = movieItems();
-    ImGui::TextWrapped("%s", tr("The game plays a movie of the disc; a mod replaces it with an AVI of its own (video_mod.h). Rule: MJPEG video and, if you want sound, 16-bit PCM audio, at 1 to 60 frames per second and any picture size (it is scaled to the game's 320x416 area)."));
+    ImGui::TextWrapped("%s", tr("The game plays a movie of the disc; a mod replaces it with an AVI of its own. Rule: MJPEG video and, if you want sound, 16-bit PCM audio, at 1 to 60 frames per second and any picture size (it is scaled to the game's 320x416 area)."));
     ImGui::BeginChild("##movielist", ImVec2(em * 22, std::max(em * 8, ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing() * 2.2f)), true);
     for (size_t i = 0; i < movies.size(); i++) {
         const bool mine = !movieModPath(S.mod, movies[i].name).empty();

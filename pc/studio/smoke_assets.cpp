@@ -35,8 +35,8 @@ std::string catNames(const std::vector<AssetCat> &cats) {
 
 // What a placement changes on the stage, as one line: parts, slots, objects, actors, hidden spots and the undo depth.
 std::string fingerprint(const StageView &v) {
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int n = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int n = static_cast<int>(parts.size());
     return "parts " + std::to_string(n) + ", slots " + std::to_string(v.stage.slots.n) + ", objects " + std::to_string(v.stage.objects.n) + ", actors " + std::to_string(v.stage.actors.n) +
            ", spots " + std::to_string(v.stage.hiddenSpots.n);
 }
@@ -72,7 +72,7 @@ bool runAssetsTest(std::unique_ptr<StageView> &pv, std::string &err) {
     toolsSetStage(false, false);
 
     // ---- the categories each mode shows ----
-    const char *const expected[] = {"Materials,Game textures", "Pieces,Objects", "Characters", "", ""}; // Terrain (W16d: materials and the originals' textures, never pieces), Objects, Characters & events, Story, Test
+    const char *const expected[] = {"Materials,Game textures", "Pieces,Elements", "Characters", "", ""}; // Terrain (W16d: materials and the originals' textures, never pieces), Objects, Characters & events, Story, Test
     for (int m = 0; m < static_cast<int>(Mode::Count); m++) {
         const std::string got = catNames(assetCategoriesFor(static_cast<Mode>(m)));
         if (got != expected[m]) return fail(err, std::string("mode ") + modeName(static_cast<Mode>(m)) + " shows \"" + got + "\", expected \"" + expected[m] + "\"");

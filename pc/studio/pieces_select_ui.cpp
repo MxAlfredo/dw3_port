@@ -407,7 +407,7 @@ void summaryPanel() {
     std::string slots;
     if (s.drops > 0) slots += trf("%d drops", s.drops) + " ";
     if (s.climbs > 0) slots += trf("%d climbs", s.climbs) + " ";
-    if (s.exits > 0) slots += trf("%d doors", s.exits) + " ";
+    if (s.exits > 0) slots += trf("%d exits", s.exits) + " ";
     while (!slots.empty() && slots.back() == ' ') slots.pop_back();
     ImGui::Checkbox((trf("%d slots", s.drops + s.climbs + s.exits) + (slots.empty() ? "" : " (" + slots + ")")).c_str(), &gE.kinds.slots);
     ImGui::Checkbox(trf("%d objects", s.objects).c_str(), &gE.kinds.objects);

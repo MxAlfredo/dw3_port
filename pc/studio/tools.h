@@ -84,5 +84,11 @@ std::string toolFloorStatusName(int value);
 // The row under the options with the selected item's kind and id, and its Delete and Duplicate buttons. Draws nothing
 // when no item is selected.
 void drawSelectionBar(StageView &view);
+// The same actions as that row's buttons, for the Edit menu: Duplicate copies the selected item (a copy with a new id), Delete removes the selected item or placed piece. They do
+// nothing and return false when the selection cannot (an original stage, an original item of a patch, nothing selected).
+bool toolsCanDuplicate(const StageView &view);
+bool toolsCanDelete(const StageView &view);
+bool toolsDuplicateSelected(StageView &view);
+bool toolsDeleteSelected(StageView &view);
 
 #endif

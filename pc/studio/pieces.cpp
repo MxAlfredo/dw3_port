@@ -57,6 +57,8 @@ const BuiltinText kBuiltinTexts[] = {
     {"slim-palm-short", TR_NOOP("Slim palm (short)"), TR_NOOP("A thin palm on a pole; only its foot blocks (frame 6 of stage 505).")},
     {"slim-palm-tall", TR_NOOP("Slim palm (tall)"), TR_NOOP("A taller thin palm on a pole; only its foot blocks (frame 9 of stage 505).")},
     {"dark-tower", TR_NOOP("Dark tower"), TR_NOOP("A very tall dark tower drawn above everything, as a backdrop (frame 0 of stage 810). It has no collision: paint the floor under it yourself.")},
+    {"dig-hole-mark", TR_NOOP("Dig hole mark"), TR_NOOP("The ring of reddish earth with a dark hole that the game paints where Digmon digs (a window of the picture of stage 330, from your disc). It has no collision. Placing a dig hole adds it.")},
+    {"submarimon-port-mark", TR_NOOP("Submarimon port mark"), TR_NOOP("The stone slab on four posts that the game paints where Submarimon dives (a window of the picture of stage 330, from your disc). It has no collision. Placing a Submarimon port adds it.")},
     {"red-beacon", TR_NOOP("Red beacon"), TR_NOOP("A pulsing red beacon on a round base, drawn flat on the ground (frames 3 to 8 of stage 450). It has no collision.")},
     {"neon-pad-pink", TR_NOOP("Pink neon pad"), TR_NOOP("A pink striped light pad on the floor (frame 0 of stage 540). It has no collision.")},
     {"neon-ring-magenta", TR_NOOP("Magenta neon ring"), TR_NOOP("A magenta hexagon ring with a pink pad (frame 3 of stage 540). It has no collision.")},
@@ -656,6 +658,14 @@ std::string pieceName(const PieceDef &p) {
 }
 
 std::string pieceAbout(const PieceDef &p) { return p.builtin ? tr(p.about.c_str()) : p.about; }
+
+std::string pieceNameForObject(int sheet, int frame) {
+    if (frame < 0) return "";
+    for (const PieceDef &p : pieceCatalogue())
+        for (const PieceObject &o : p.objects)
+            if (o.sheet == sheet && o.frame == frame) return pieceName(p);
+    return "";
+}
 
 std::string pieceMakeId(const std::string &name) {
     std::string id;
@@ -1780,11 +1790,6 @@ std::unique_ptr<EditCommand> makePlacePieceCommand(const StageView &v, const Pie
         why = tr("The piece is bigger than the map.");
         return nullptr;
     }
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    if (p.hasArt && coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX) >= CORE_PARTS_MAX) {
-        why = tr("The stage already has the most background parts a stage takes (256).");
-        return nullptr;
-    }
     int ox = 0, oy = 0;
     pieceFitOrigin(v, p, x, y, &ox, &oy);
     Builder b2(v);
@@ -2111,12 +2116,6 @@ std::unique_ptr<EditCommand> makeStretchPieceCommand(const StageView &v, const s
     const PRect b = pieceBounds(use);
     if (b.w > v.mapW || b.h > v.mapH) {
         why = tr("The piece is bigger than the map.");
-        return nullptr;
-    }
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int have = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX) - static_cast<int>((r->hasPart ? 1 : 0) + r->more.size());
-    if (have + static_cast<int>(pieceArtParts(use).size()) > CORE_PARTS_MAX) {
-        why = tr("The stage already has the most background parts a stage takes (256).");
         return nullptr;
     }
     const std::string label = trf("resize piece %s", pieceRecordTitle(*r).c_str());

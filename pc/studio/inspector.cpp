@@ -3,9 +3,11 @@
 #include "model_ui.h"
 #include "media_ui.h"
 #include "partner_editor.h"
+#include "dna_ui.h"
 #include "record_editor.h"
 #include "table_editor.h"
 #include "inspector.h"
+#include "connections.h"
 
 #include "content_browser.h"
 
@@ -38,6 +40,7 @@
 #include "usage.h"
 #include "ui_widgets.h"
 #include "i18n.h"
+#include "previews.h"
 
 extern "C" {
 #include "../shim/mods.h"
@@ -139,6 +142,9 @@ bool saveModDescription(const std::string &dir, const std::string &description, 
     return true;
 }
 
+// What the Inspector asked for this frame, for the Studio to do (it may have to ask about unsaved changes first): "Create patch", "Turn the mod on/off" and, in the Test mode, "Test".
+InspectorRequest gRequest;
+
 void drawMod(int selectedMod) {
     if (selectedMod < 0 || selectedMod >= modsReportCount()) return;
     const ModsReport *r = modsReportAt(selectedMod);
@@ -164,6 +170,13 @@ void drawMod(int selectedMod) {
         uiGridRow(tr("folder"));
         uiTextEllipsis(r->dir);
         uiGridEnd();
+    }
+    if (r->status != MODS_REP_REJECTED && r->status != MODS_REP_MISSING) { // one click to turn the mod on or off (the game's own Mods settings: setModEnabled)
+        const bool on = r->status == MODS_REP_ACTIVE;
+        if (ImGui::Button(on ? trId("Turn the mod off") : trId("Turn the mod on"), ImVec2(-FLT_MIN, 0))) {
+            inspectorRequestSetEnabled(r->name, !on);
+        }
+        if (ImGui::IsItemHovered()) uiTooltipText(on ? tr("The game stops loading this mod. Nothing is deleted.") : tr("The game loads this mod again, in the load order."));
     }
     if (!gModNote.readable || !uiSection(trId("Description"), true)) return;
     if (gModNote.text.empty()) ImGui::TextDisabled("%s", tr("No description yet. Say what the mod does so others can tell."));
@@ -218,8 +231,6 @@ void drawStage(StageView &v) {
     }
 }
 
-// What the Inspector asked for this frame, for the Studio to do (it may have to ask about unsaved changes first): "Create patch" and, in the Test mode, "Test".
-InspectorRequest gRequest;
 
 // The strip at the top of the Inspector when the open stage is an original (the badge and the one primary button: Create patch) or a patch (the badge).
 void drawStageBanner(StageView &v, bool withTest) {
@@ -262,7 +273,7 @@ void drawMember(const char *key, const ExtJson &value) {
     extJsonBufFree(&buf);
 }
 
-const char *const kDirNames[8] = {TR_NOOP("0 down"), TR_NOOP("1 down-left"), TR_NOOP("2 left"), TR_NOOP("3 up-left"), TR_NOOP("4 up"), TR_NOOP("5 up-right"), TR_NOOP("6 right"), TR_NOOP("7 down-right")};
+const char *const kDirNames[8] = {TR_NOOP("down"), TR_NOOP("down-left"), TR_NOOP("left"), TR_NOOP("up-left"), TR_NOOP("up"), TR_NOOP("up-right"), TR_NOOP("right"), TR_NOOP("down-right")};
 
 // The text of a field. While it is being typed in, the typed text stays; otherwise it follows the item. Returns true in
 // the frame the field is left after a change (Enter, Tab or a click elsewhere); `typed` then holds the new text.
@@ -364,18 +375,7 @@ void drawAbout(StageView &v, const CoreItem &it) {
     }
 }
 
-std::string targetText(const CoreItem &it) {
-    const ExtJson *t = extJsonGet(&it.rest, "stage");
-    if (t == nullptr) { // an original's slots (the export) hold the stage number as "arg"
-        const PlaceKind kind = placeKindOf(it);
-        const ExtJson *arg = extJsonGet(&it.rest, "arg");
-        const bool leaves = kind == PlaceKind::Exit || kind == PlaceKind::DigHole || kind == PlaceKind::SubPort || kind == PlaceKind::LaunchOut;
-        return leaves && arg != nullptr && arg->t == 0 && extJsonGet(&it.rest, "type") != nullptr ? std::to_string(static_cast<long>(arg->num)) : "";
-    }
-    if (t->t == 1 && t->str != nullptr) return t->str;
-    if (t->t == 0) return std::to_string(static_cast<long>(t->num));
-    return "";
-}
+std::string targetText(const CoreItem &it) { return connectionTargetText(it); }
 
 // The stage an exit leads to: a search over the originals (number and place name) and the enabled mods' stages; a typed number is accepted. The item keeps the JSON the game reads ("stage": 12 or "stage": "<mod>:<name>").
 void drawTarget(StageView &v, const CoreItem &it, const StageBrowser *browser) {
@@ -559,6 +559,7 @@ void drawBattle(StageView &v, const CoreItem &it) {
         const EncounterEntry *e = findEncounter(cat, slots[i].encounter);
         const std::string label = e != nullptr ? e->title : slots[i].encounter.empty() ? std::string(tr("(none)")) : slots[i].encounter;
         uiTextEllipsis((std::to_string(i + 1) + "  " + label).c_str());
+        if (e != nullptr && !e->enemyRefs.empty()) previewEnemyStrip(e->enemyRefs, e->members, e->mod, ImGui::GetFontSize() * 2.5f); // W28: who is in it
     }
     uiGridRow("");
     if (ImGui::Button(trId("Edit fights..."), ImVec2(-FLT_MIN, 0))) gModalWant = EditModal::Fights;
@@ -906,7 +907,9 @@ void drawItem(StageView &v, const StageBrowser *browser, bool locked) {
                 const CoreItem *c = current();
                 if (c != nullptr && c->hasX && c->hasY) drawPlace(v, *c, true);
                 c = current();
-                if (c != nullptr && c->hasDir) drawDir(v, *c, TR_NOOP("target dir"));
+                if (c != nullptr && c->hasDir) drawDir(v, *c, TR_NOOP("arrives facing"));
+                c = current();
+                if (c != nullptr && (group == "Exit" || group == "Destination") && connectionLeaves(placeKindOf(*c))) connectionsDrawTargetRows(v, *c);
                 uiGridEnd();
             });
         } else if (group == "Position") {
@@ -1074,6 +1077,11 @@ void inspectorRequestOpenStage(const std::string &mod, const std::string &stage,
     gRequest.openEvent = event;
 }
 
+void inspectorRequestSetEnabled(const std::string &mod, bool enable) {
+    gRequest.setEnabledMod = mod;
+    gRequest.enable = enable;
+}
+
 InspectorRequest inspectorTakeRequest() {
     InspectorRequest r = gRequest;
     gRequest = InspectorRequest();
@@ -1086,6 +1094,7 @@ void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser
     ImGui::Begin(trId(kInspectorWindow), nullptr); // the grid takes shares of the panel's width: nothing is clipped, so no horizontal bar
     const bool testMode = currentMode() == Mode::Test && view != nullptr;
     if (view != nullptr) drawStageBanner(*view, testMode);
+    if (view != nullptr) connectionsDrawNotice(*view);
     const bool item = !testMode && view != nullptr && itemOf(*view, view->selected) != nullptr;
     if (item) {
         bool locked = view->readOnly || (view->patch && itemLocked(*view, view->selected));
@@ -1098,6 +1107,7 @@ void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser
         if (!testMode) drawMod(selectedMod);
         if (view != nullptr) {
             drawStage(*view);
+            connectionsDrawWaysIn(*view);
             if (!view->readOnly) drawTestProfileSection(*view, testMode); // an original has no test profile card: it is patched or copied first
         }
         if (testMode) {
@@ -1108,6 +1118,7 @@ void drawInspector(int selectedMod, StageView *view, const StageBrowser *browser
         drawTableEditor(*browser);
         drawRecordEditor(*browser);
         drawPartnerEditor(*browser);
+        drawDnaWindow(browser->content);
         drawArtEditor(*browser);
         drawMediaEditor(*browser);
     }

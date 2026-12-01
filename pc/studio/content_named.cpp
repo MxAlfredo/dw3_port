@@ -97,7 +97,7 @@ void digimonRows(Rows &rows, const ContentEntry &e, const ExtJson *obj, const Co
         if (k == 1) kind = "partner";
         else if (k == 2) kind = "enemy";
         const ContentEntry *b = contentAt(ix, ContentType::Digimon, "", base);
-        rows.emplace_back(tr("values come from"), b != nullptr ? b->title : base);
+        rows.emplace_back(tr("based on"), b != nullptr ? b->title : base);
     } else if (facet != nullptr) {
         kind = extJsonGet(obj, "partner") != nullptr ? "partner" : "enemy";
     }
@@ -160,7 +160,7 @@ void partnerRows(Rows &rows, const ContentEntry &e, const ExtJson *obj, const Co
     const std::string id = strOf(disc, "id");
     if (!id.empty()) rows.emplace_back(tr("number"), trf("partner %s", id.substr(id.rfind('/') + 1).c_str()));
     const std::string base = strOf(obj, "base");
-    if (!base.empty()) rows.emplace_back(tr("values come from"), partnerChoiceTitle(ix, base));
+    if (!base.empty()) rows.emplace_back(tr("based on"), partnerChoiceTitle(ix, base));
     const std::string first = strOf(obj, "firstForm");
     if (!first.empty()) rows.emplace_back(tr("starts as"), partnerFormTitle(ix, first));
     const ExtJson *evo = extJsonGet(obj, "evolution");

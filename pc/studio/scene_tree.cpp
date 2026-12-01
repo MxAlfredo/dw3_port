@@ -35,7 +35,7 @@ const char *sceneGroupName(SceneGroupId id) {
     case SceneGroupId::Exits: return tr("Exits");
     case SceneGroupId::Events: return tr("Events");
     case SceneGroupId::Battles: return tr("Battle zones");
-    case SceneGroupId::Objects: return tr("Objects");
+    case SceneGroupId::Objects: return tr("Map elements");
     case SceneGroupId::HiddenSpots: return tr("Kick trees");
     case SceneGroupId::Pieces: return tr("Pieces");
     }
@@ -172,6 +172,7 @@ std::string sceneEntryTitle(const StageView &v, const SceneEntry &e) {
     if (e.ref.kind == ItemKind::HiddenSpot) return trf("Kick tree %d", e.ref.index + 1);
     const std::string name = itemName(v, e.ref);
     if (!name.empty()) return it->id != nullptr ? name + " (" + it->id + ")" : name;
+    if (e.ref.kind == ItemKind::Object) return trf("Map element %d", e.ref.index + 1); // W31a: the generated id (deco-1) is a file name; the id stays searchable and shows in the Inspector
     if (it->id != nullptr) return it->id;
     return "#" + std::to_string(e.ref.index);
 }

@@ -8,6 +8,10 @@
 #include <string>
 #include <vector>
 
+extern "C" {
+#include "../core/json.h"
+}
+
 #include "behaviour.h"
 #include "story.h"
 
@@ -42,5 +46,8 @@ void usageReload();
 // A story step in words ("Part 7 · <title>  -  step 15: Get <item> in <place>"; `withPartTitle` false: "Part 7  -  step 15: ..."); empty when no stage code sets that
 // value or the data is not exported.
 std::string usageStepTitle(int value, bool withPartTitle = true);
+// The number of the original stage an exit, dig hole or port slot leads to: its "stage" member, else the stage that runs the game mode its "arg" holds (an original's slot
+// names a mode, not a stage: mode 541 is stage 330). 0 when it leads nowhere known, or to a mod's stage (a "<mod>:<name>" text).
+int usageExitStage(const ExtJson &slot);
 
 #endif

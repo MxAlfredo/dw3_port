@@ -326,6 +326,20 @@ static int loadStage(const SmHost *host, const char *dir, Header *h, MsSpawn **s
         }
         goto done;
     }
+    { /* floor by reference (W32): the cells of an original's floor, from the player's own export, over the mod's own floor; its own stays where the export has none */
+        int cells = 0, nFloorParts;
+        CoreFloorPart *fp;
+
+        nFloorParts = coreStageFloorPartList(&s, &fp, NULL);
+        free(fp);
+        if (nFloorParts > 0) {
+            snprintf(at, atCap, "%s/" NS_FILE, dir);
+            sArtHost = host;
+            sArtDir = dir;
+            if (coreStageComposeFloor(&s, assetDataDir(), artStageExists, artNote, NULL, &cells, err, cap) != 0) goto done;
+            plogLine("stages", "%s: %d of %d floor parts drawn from your exported data\n", dir, cells, nFloorParts);
+        }
+    }
     errors = coreStageValidate(&s, &probs);
     for (i = 0; i < probs.n; i++) {
         const CoreProblem *p = &probs.v[i];
@@ -406,8 +420,8 @@ static int loadStage(const SmHost *host, const char *dir, Header *h, MsSpawn **s
     }
     snprintf(at, atCap, "%s/background.png", dir);
     {
-        CoreBackgroundPart parts[CORE_PARTS_MAX];
-        int nParts = coreStageBackgroundParts(&s, parts, CORE_PARTS_MAX);
+        CoreBackgroundPart *parts;
+        int nParts = coreStageBackgroundPartList(&s, &parts, NULL);
         SaBackground bg;
         int drawn = 0;
 
@@ -420,20 +434,23 @@ static int loadStage(const SmHost *host, const char *dir, Header *h, MsSpawn **s
             if (saComposeBackground(assetDataDir(), dir, s.background.px != NULL ? &s.background : NULL, pd->bgStage, w, hgt, parts, nParts, artStageExists, &bg, &drawn, artNote, NULL, err, cap) != 0 ||
                 saBuildPack(&bg, &pd->pack, &pd->packLen, artNote, NULL, err, cap) != 0) {
                 saBackgroundFree(&bg);
+                free(parts);
                 goto done;
             }
             saBackgroundFree(&bg);
             {
                 int k, mats = 0;
 
-                for (k = 0; k < nParts && k < CORE_PARTS_MAX; k++) mats += parts[k].material[0] != '\0';
+                for (k = 0; k < nParts; k++) mats += parts[k].material[0] != '\0';
                 if (mats > 0) plogLine("stages", "%s: %d of %d background parts drawn (%d name a material of the mod)\n", dir, drawn, nParts, mats);
             }
             pd->bgStage = 0;
             snprintf(at, atCap, "%s/background.png", dir);
         } else if (pd->bgStage == 0 && !buildPack(&s.background, &pd->pack, &pd->packLen, err, cap)) {
+            free(parts);
             goto done;
         }
+        free(parts);
     }
     if (nSheets > 1) {
         snprintf(at, atCap, "%s/" NS_FILE, dir);

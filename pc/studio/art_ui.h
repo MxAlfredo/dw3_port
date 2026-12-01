@@ -19,6 +19,13 @@ void artEditorRequest(const std::string &mod, ArtTab tab);
 // "<partner>/<training>"). `key` and `sub` (when given) replace the plausible names of the preset, e.g. an original partner's folder to see its picture.
 void artEditorShowImport(const std::string &mod, ArtKind kind, const std::string &pngPath, const std::string &key = "", const std::string &sub = "");
 void artEditorShowAnim(const std::string &mod, ArtTab tab, const std::string &what);
+// W27: opens the Art window on one of the game's own sprites (data/sprites/<name>/) read-only: frames, animations and a live preview, no Save. The sprite is read through
+// the same parser the editor uses for a mod's sprite.json.
+void artEditorViewOriginalSprite(const std::string &name);
+// What the read-only view holds: false when no original sprite is open; else its folder name and how many frames and animations were read (for the proof).
+bool artEditorViewState(std::string &name, int &frames, int &clips);
+// What the import form holds right now (for the proof): the mod, the kind and the target key a click or a button asked for; false when no import was asked for.
+bool artEditorImportAsked(std::string &mod, ArtKind &kind, std::string &key, std::string &sub);
 void drawArtEditor(const StageBrowser &b); // call it every frame from a window (the Inspector)
 bool artEditorIsOpen();
 

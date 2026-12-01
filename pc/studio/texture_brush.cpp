@@ -154,10 +154,10 @@ std::unique_ptr<EditCommand> makeTextureStrokeCommand(const StageView &v, const 
     }
     const std::vector<BgPartSpec> added = textureParts(s, v.mapW, v.mapH);
     if (added.empty()) return nullptr; // the cursor is outside the map
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int listed = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int listed = static_cast<int>(parts.size());
     std::vector<int> drop;
-    if (listed <= CORE_PARTS_MAX) { // the entries that are now fully under the new picture (a malformed entry would shift the numbers: then nothing is dropped)
+    { // the entries that are now fully under the new picture (a malformed entry would shift the numbers: then nothing is dropped)
         const ExtJson *l = extJsonGet(&v.stage.other, "backgroundParts");
         if (l != nullptr && l->n == listed) {
             for (int i = 0; i < listed; i++) {
@@ -170,10 +170,6 @@ std::unique_ptr<EditCommand> makeTextureStrokeCommand(const StageView &v, const 
                     }
             }
         }
-    }
-    if (listed - static_cast<int>(drop.size()) + static_cast<int>(added.size()) > CORE_PARTS_MAX) {
-        why = tr("The stage would have more background parts than a stage takes (256): paint bigger areas at once (Shift+drag a rectangle) or a bigger cell.");
-        return nullptr;
     }
     std::vector<BgPartSpec> placed = added;
     if (materialRefIsLibrary(s.src.material)) { // W16d: a library material goes into the stage's mod first, so the mod stays self-contained
@@ -363,12 +359,11 @@ std::unique_ptr<EditCommand> makeTextureEraseRectsCommand(const StageView &v, co
         why = tr("The texture brush paints a mod stage: copy the original stage first (File > Copy as new stage...).");
         return nullptr;
     }
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int listed = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int listed = static_cast<int>(parts.size());
     const ExtJson *l = extJsonGet(&v.stage.other, "backgroundParts");
-    if (listed > CORE_PARTS_MAX || l == nullptr || l->n != listed) return nullptr; // a malformed entry would shift the numbers: nothing is erased
+    if (l == nullptr || l->n != listed) return nullptr; // a malformed entry would shift the numbers: nothing is erased
     std::map<int, std::vector<BgPartSpec>> replace;
-    int total = listed;
     for (int i = 0; i < listed; i++) {
         const CoreBackgroundPart &q = parts[i];
         if (q.mask[0] != '\0' || pieceOwnsPart(v, q)) continue;
@@ -377,14 +372,9 @@ std::unique_ptr<EditCommand> makeTextureEraseRectsCommand(const StageView &v, co
         for (const PixelRect &r : rects) hit = hit || overlaps(r, q.tx, q.ty, w, h);
         if (!hit) continue;
         std::vector<BgPartSpec> rest = splitPart(q, rects);
-        total += static_cast<int>(rest.size()) - 1;
         replace[i] = std::move(rest);
     }
     if (replace.empty()) return nullptr; // nothing of the picture is under the stroke
-    if (total > CORE_PARTS_MAX) {
-        why = tr("Erasing there would cut the picture into more background parts than a stage takes (256): erase whole squares, or a bigger area at once.");
-        return nullptr;
-    }
     std::unique_ptr<EditCommand> c = makeBackgroundPartsSpliceCommand(v, replace, tr("erase texture"));
     if (c == nullptr) why = tr("The stage's background parts are not a list the Studio can change.");
     return c;
@@ -399,8 +389,8 @@ std::unique_ptr<EditCommand> makeTextureEraseCommand(const StageView &v, const s
 }
 
 bool textureSquareAt(const StageView &v, int mx, int my, PixelRect *block, int *partIndex) {
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int n = std::min(coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int n = static_cast<int>(parts.size());
     for (int i = n - 1; i >= 0; i--) { // the last part is drawn on top
         const CoreBackgroundPart &q = parts[i];
         if (mx < q.tx || my < q.ty || mx >= q.tx + coreBackgroundPartWidth(&q) || my >= q.ty + coreBackgroundPartHeight(&q)) continue;

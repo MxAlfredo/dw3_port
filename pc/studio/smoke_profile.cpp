@@ -44,7 +44,8 @@ bool testProfileArg(const std::function<bool(const StageView &, std::vector<std:
     std::vector<std::string> args;
     std::string why;
     file.clear();
-    if (!command(v, args, why)) return fail(err, "the Test command could not be built: " + why);
+    // This proof builds the real Test command, which needs a disc: give it on the command line (boot "<disc>.bin" --studio ...).
+    if (!command(v, args, why)) return fail(err, "the Test command could not be built (the proof needs the disc as the first argument: boot \"<disc>.bin\" --studio --studio-test-profile): " + why);
     for (size_t i = 0; i + 1 < args.size(); i++)
         if (args[i] == "--test-profile") file = args[i + 1];
     if (file.empty()) return fail(err, "the Test command has no --test-profile");

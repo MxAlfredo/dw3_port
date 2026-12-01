@@ -9,6 +9,12 @@
  *   DW3_PREVIEW_SCRIPT   the script of that archive, 0..17 (an explicit script wins over the technique's)
  *   DW3_PREVIEW_TECH     a technique ("dw3:tech/<n>", <n> or "<mod>:<key>"): its script, effect, sound and stage, as the battle takes them (WFIGHTMN_startTech)
  *   DW3_PREVIEW_SIDE     "partner" (0, the default) or "enemy" (1): the side the caster stands on
+ *   DW3_PREVIEW_DNA      a DNA (pair technique) preview: the other form of the pair ("dw3:digimon/<n>" or "<mod>:<key>"); the fighter is the first form and the
+ *                        script is the pair animation (12), which brings the pair's models in (pc/shim/dna_ext.h)
+ *   DW3_PREVIEW_SPEED    the battle speed the preview plays at: normal, 1.5, 2 or 3 (an optional "x" in front); this run only, the player's setting is not read or
+ *                        written. Without it the preview plays at the player's Battle speed setting (the script is a "turn running": the speed gate is open)
+ *   DW3_PREVIEW_FRAMING  "up,back": the framing of a mod's DNA record for this run only (the pair's own file says otherwise); the Studio's reference pictures use it
+ *                        to show a framing before it is saved
  *   DW3_PREVIEW_TARGET   who takes the hit (the same names as the fighter); the battle test's own fighter of the other side by default
  *
  * This file is the pure part (the parsing and the checks that need no game data); the game's names are looked up through PreviewHost.
@@ -31,12 +37,14 @@ typedef struct PreviewHost {
 
 typedef struct PreviewArgs {
     int fighter;     /* the caster */
+    int dna;         /* the other form of a DNA pair, -1 for none */
     int target;      /* the other side's fighter, -1 for the battle test's own */
     int side;        /* 0 the caster is the partner, 1 the enemy */
     int script;      /* 0..PREVIEW_SCRIPT_COUNT - 1 */
     int effect;      /* BattleScript.effect (0 when no technique says) */
     int sound;       /* BattleScript.sound (0x39, the battle test's, when no technique says) */
     int stage;       /* BattleScript.stage (-1: none) */
+    int speed;       /* BATTLE_SPEED_* this run plays at, -1 for the player's setting */
     char fighterName[96], techName[96];
 } PreviewArgs;
 

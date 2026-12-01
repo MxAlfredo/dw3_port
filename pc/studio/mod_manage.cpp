@@ -75,7 +75,7 @@ void loadModLists(std::vector<std::string> &order, std::vector<std::string> &dis
 
 bool saveModLists(const std::vector<std::string> &order, const std::vector<std::string> &disabled, std::string &err) {
     if (inputCfgSaveMods(joinNames(order).c_str(), joinNames(disabled).c_str()) != 0) {
-        err = tr("settings.ini could not be written");
+        err = tr("The mod settings could not be saved");
         return false;
     }
     return true;
@@ -413,8 +413,8 @@ bool doRenameMod(const ManageRequest &req, const std::string &modsDir, ManageRes
         for (std::string &n : order) if (n == req.mod) n = req.newName;
         for (std::string &n : disabled) if (n == req.mod) n = req.newName;
         std::string e;
-        if (!saveModLists(order, disabled, e)) out.notes.push_back(trf("settings.ini: %s", e.c_str()));
-        else out.notes.push_back(tr("The [mods] lines of settings.ini follow the new name."));
+        if (!saveModLists(order, disabled, e)) out.notes.push_back(trf("Mod settings: %s", e.c_str()));
+        else out.notes.push_back(tr("The list of turned-off mods follows the new name."));
     }
     // Other mods may use the old name (a dependency, a stage warp, a table row): they are not touched.
     for (fs::directory_iterator it(modsDir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -439,7 +439,7 @@ bool doDeleteMod(const ManageRequest &req, const std::string &modsDir, ManageRes
         order.erase(std::remove(order.begin(), order.end(), req.mod), order.end());
         disabled.erase(std::remove(disabled.begin(), disabled.end(), req.mod), disabled.end());
         std::string e;
-        if (!saveModLists(order, disabled, e)) out.notes.push_back(trf("settings.ini: %s", e.c_str()));
+        if (!saveModLists(order, disabled, e)) out.notes.push_back(trf("Mod settings: %s", e.c_str()));
     }
     out.summary = trf("Moved the mod %s to %s.", req.mod.c_str(), out.where.c_str());
     return true;
@@ -515,7 +515,7 @@ bool performManage(const ManageRequest &req, const std::string &modsDir, ManageR
         std::string err;
         ok = setModEnabled(req.mod, req.enable, err);
         if (!ok) return fail(out, err);
-        out.summary = req.enable ? trf("Turned on %s (the [mods] lines of settings.ini).", req.mod.c_str()) : trf("Turned off %s (the [mods] lines of settings.ini).", req.mod.c_str());
+        out.summary = req.enable ? trf("Turned on %s.", req.mod.c_str()) : trf("Turned off %s.", req.mod.c_str());
         break;
     }
     case ManageKind::RenameMod: ok = doRenameMod(req, modsDir, out); break;

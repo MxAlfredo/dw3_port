@@ -1,4 +1,4 @@
-DW3 Port 2.1.0
+DW3 Port 2.2.0
 ==============
 
 Downloads, new versions and the source: https://github.com/MxAlfredo/dw3_port/releases
@@ -15,11 +15,11 @@ Italian (often named "Digimon World 2003 (Europe) (En,Fr,De,Es,It)"), as a
 Getting started
 ---------------
 
-The downloads of version 2.1.0 are named:
-  DW3Port-2.1.0-Setup.exe               Windows installer
-  DW3Port-2.1.0-windows-portable.zip    Windows, portable
-  DW3Port-2.1.0-x86_64.AppImage         Linux
-  DW3Port-2.1.0-android.apk             Android
+The downloads of version 2.2.0 are named:
+  DW3Port-2.2.0-Setup.exe               Windows installer
+  DW3Port-2.2.0-windows-portable.zip    Windows, portable
+  DW3Port-2.2.0-x86_64.AppImage         Linux
+  DW3Port-2.2.0-android.apk             Android
 
 Windows, installer (DW3Port-...-Setup.exe)
   Run it. On the "Your game" page, choose your disc image and, if you want to
@@ -55,6 +55,47 @@ Controllers work too (Xbox, PlayStation and most others).
 F1 (or Select on the controller) opens the options: controls, video (with the
 battle speed), display, audio and language. The language list includes
 "Espanol Latam".
+
+
+What's new in 2.2.0
+-------------------
+
+Your saves, settings and 2.1.0 mods load as they are. The game updates its data folder by
+itself the first time you start.
+
+In the game:
+  - Battle speed: a x3 speed and a fast-forward you can hold down.
+  - Digimon Lab: the digivolution chart works for partners added by mods, with their own
+    list, and a mod form can have its own lab picture.
+  - DNA digivolution: mods can add DNA pairs (or swap one form of an original pair), with
+    the pair's scene framed to the new model. A pair keeps the game's stage rule.
+  - Fixes: the DNA card draws one box per model and says when the result only exists in
+    the pair animation; 3D model views start facing the front.
+  - Example pack betamon-pack: a partner list shaped like the originals' (alternate lines
+    from several partners) and four DNA pairs. The training-field example has seabed and
+    tunnel stages for the safari, with Submarimon ports and Digmon dig holes.
+
+Mod Studio (desktop only: run the game with --studio):
+  - New stages: safari-style seabed and tunnel areas and warps between floors, a stage can
+    reuse the floor of an original stage (floorParts), no limit on background parts, and
+    stage connections are picked on the map.
+  - One "New Digimon" wizard (model fill, technique check, art copy, encounter placement)
+    and readable names everywhere, with 2D and 3D previews in forms.
+  - Digivolution requirements read like the guide (Lv. / DV Lv., attributes, tiers).
+  - The partner window has tabs: summary checklist, evolution links, DNA, lab,
+    techniques, equipment, art and texts. Techniques are edited in place and saved with
+    the window's Save.
+  - Upload buttons for every replaceable picture: game pictures and partner field frames
+    in the Art window, model textures and glTF import. Clicking a lab picture opens the
+    import.
+  - Motion slots are grouped into whole techniques with a play-sequence row and real
+    technique names.
+
+For modders:
+  - content/dna.json defines DNA pairs (schema dna-v1, with a "framing" tweak).
+  - digimon/d<nnn>/lab.png patches the lab picture of an original form; mod forms have
+    their own 32x32, 16-colour lab picture.
+  - The guide in docs/modding describes all of this.
 
 
 What's new in 2.1.0

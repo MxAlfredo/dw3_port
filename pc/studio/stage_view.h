@@ -7,6 +7,7 @@
 
 #include <SDL_opengl.h>
 
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,6 +17,15 @@
 
 extern "C" {
 #include "../core/stage.h"
+}
+
+// The well formed background parts of the stage in list order (a stage takes as many as it likes); *listed (optional) is how many entries the list holds.
+inline std::vector<CoreBackgroundPart> backgroundParts(const CoreStage &s, int *listed = nullptr) {
+    CoreBackgroundPart *all = nullptr;
+    const int n = coreStageBackgroundPartList(&s, &all, listed);
+    std::vector<CoreBackgroundPart> out(all, all + n);
+    std::free(all);
+    return out;
 }
 
 // The order is the order they are stacked and listed. LAYER_FLOOR1 is the second floor some original stages have (FIELD_MAP_FLOOR1).
@@ -71,6 +81,9 @@ struct StageView {
     PngImage borrowedBackground = {};
     CoreProblems problems = {};
     int errors = 0;
+    // "floorParts" (W32): what coreStageComposeFloor said when the stage was opened. The floor the map shows and the checks read is the composed one (the original's cells from the
+    // player's own export over the mod's own floor); the save writes only the mod's own. floorError is a part the export cannot honour; floorNote a part whose floor is not exported.
+    std::string floorError, floorNote;
     int mapW = 0, mapH = 0;
     std::vector<BattleBox> battleBoxes; // one per entry of stage.battles
     // The box around the cells of triggers.png that name each slot: where a slot WITHOUT an "area" stands (the original stages: their slots live in the plane).

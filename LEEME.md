@@ -11,21 +11,21 @@ contenido nuevo, imágenes, audio, escenarios, modelos) con un editor visual, el
 > todo de ella en tu equipo. Es un proyecto de fans, sin relación con Bandai Namco ni Sony ni
 > respaldo de ellas.
 
-**Jugadores:** [baja la versión 2.1.0](https://github.com/MxAlfredo/dw3_port/releases/latest), instálala y apúntala a tu propio disco.
+**Jugadores:** [baja la versión 2.2.0](https://github.com/MxAlfredo/dw3_port/releases/latest), instálala y apúntala a tu propio disco.
 **Modders:** abre el [DW3 Mod Studio](#dw3-mod-studio) (incluido en las descargas de Windows y Linux) o empieza por la [guía de mods](docs/modding/README.md): un primer mod en 5 minutos, dónde van los mods en
 cada sistema (también Android), las herramientas y los formatos de archivo. Errores e ideas: [issues](https://github.com/MxAlfredo/dw3_port/issues).
 
 ## Descarga
 
-Baja la versión **2.1.0** desde **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (cada archivo está en
+Baja la versión **2.2.0** desde **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (cada archivo está en
 `SHA256SUMS`; las versiones anteriores están en la misma página):
 
 | Sistema | Archivo |
 |---|---|
-| Windows (recomendado) | `DW3Port-2.1.0-Setup.exe`: instalador; pide tu disco y, si quieres, una tarjeta de memoria de un emulador |
-| Windows, portátil | `DW3Port-2.1.0-windows-portable.zip`: descomprímelo donde quieras, pon tu disco en `game/` y abre `DW3.exe` |
-| Linux (x86_64, glibc 2.34+, de 2022 en adelante) | `DW3Port-2.1.0-x86_64.AppImage`: dale permiso de ejecución y ábrelo |
-| Android 10+ (arm64) | `DW3Port-2.1.0-android.apk`: cópialo al equipo, ábrelo y permite instalar desde ese origen; la app pide tu disco con el selector de archivos del sistema |
+| Windows (recomendado) | `DW3Port-2.2.0-Setup.exe`: instalador; pide tu disco y, si quieres, una tarjeta de memoria de un emulador |
+| Windows, portátil | `DW3Port-2.2.0-windows-portable.zip`: descomprímelo donde quieras, pon tu disco en `game/` y abre `DW3.exe` |
+| Linux (x86_64, glibc 2.34+, de 2022 en adelante) | `DW3Port-2.2.0-x86_64.AppImage`: dale permiso de ejecución y ábrelo |
+| Android 10+ (arm64) | `DW3Port-2.2.0-android.apk`: cópialo al equipo, ábrelo y permite instalar desde ese origen; la app pide tu disco con el selector de archivos del sistema |
 
 Cada descarga trae un `LEEME.txt` / `README.txt` con los controles, dónde quedan tus partidas y qué
 hacer si algo falla.
@@ -40,13 +40,13 @@ hacer si algo falla.
 
 ## Estado
 
-La versión 2.1.0 trae el editor de mundos del Mod Studio (escenarios por modos, arte y colisión por referencia de los escenarios originales, parches que agregan objetos y eventos), emotes propios, un panel 3D con la cámara de batalla y la vista previa de técnicas, y una pasada de legibilidad para que los modders lean palabras y no códigos. Las partidas, los ajustes y los mods de 2.0.0 cargan tal cual (ver las notas de la versión). Los errores son bienvenidos como *issues*: en [CONTRIBUTING.md](CONTRIBUTING.md) está qué incluir.
+La versión 2.2.0 agrega pares de digievolución DNA moddeables, velocidad de batalla x3, escenarios de fondo marino y túnel del safari, la tabla del Laboratorio Digimon para compañeros de mods, y un Studio con ventana de compañero en pestañas, técnicas editadas ahí mismo, botones para subir cada imagen reemplazable y animaciones agrupadas en técnicas completas. Las partidas, los ajustes y los mods de 2.1.0 cargan tal cual (ver las notas de la versión). Los errores son bienvenidos como *issues*: en [CONTRIBUTING.md](CONTRIBUTING.md) está qué incluir.
 
 ## DW3 Mod Studio
 
 Las descargas de Windows y Linux traen el **DW3 Mod Studio**, un editor visual de mods (no en Android). Se abre
 iniciando el juego con `--studio`: `DW3.exe --studio` en Windows (desde una terminal en la carpeta de instalación, o un
-acceso directo con ese argumento) y `./DW3Port-2.1.0-x86_64.AppImage --studio` en Linux. El juego tiene que conocer tu
+acceso directo con ese argumento) y `./DW3Port-2.2.0-x86_64.AppImage --studio` en Linux. El juego tiene que conocer tu
 disco antes (ábrelo una vez normalmente). Con él puedes:
 
 - **Armar escenarios** como en un motor de juegos, por modos (Terreno, Objetos, Personajes y eventos, Historia, Probar):
@@ -59,6 +59,8 @@ disco antes (ábrelo una vez normalmente). Con él puedes:
   original.
 - **Previsualizar** el modelo de un Digimon en un panel 3D (cámara de batalla, animaciones con el nombre de su uso) y
   reproducir la animación completa de una técnica en la prueba de batalla del propio juego.
+- **Digievolucionar a tu manera**: compañeros en pestañas (enlaces de evolución, pares DNA, tabla e imágenes del
+  laboratorio, técnicas editadas ahí mismo), con botones para subir cada imagen y textura de modelo.
 - **Agregar lo tuyo**: emotes (desde imágenes o GIF), materiales y piezas, y revisar todo en el panel Problemas antes de
   compartir el mod.
 
@@ -137,7 +139,7 @@ Las versiones se arman en una máquina Linux con MinGW-w64, NSIS (`makensis`), D
 desde un checkout limpio después de `scripts/fetch_deps.sh`:
 
 ```sh
-pc/make_release.sh <versión>      # por ejemplo 2.1.0
+pc/make_release.sh <versión>      # por ejemplo 2.2.0
 ```
 
 Escribe `pc/build-release/<versión>/`: el instalador y el zip portátil de Windows, el AppImage de Linux

@@ -452,6 +452,31 @@ bool drawToolOptions(StageView &view) {
     return true;
 }
 
+bool toolsCanDuplicate(const StageView &view) { return itemOf(view, view.selected) != nullptr && !view.readOnly && kindAddable(view, view.selected.kind); }
+
+bool toolsCanDelete(const StageView &view) {
+    if (view.pieceSelected) return !view.readOnly && !view.patch;
+    return itemOf(view, view.selected) != nullptr && itemDeletable(view, view.selected);
+}
+
+bool toolsDuplicateSelected(StageView &view) {
+    if (!toolsCanDuplicate(view)) return false;
+    std::unique_ptr<EditCommand> cmd = makeDuplicateItemCommand(view, view.selected);
+    if (cmd == nullptr) return false;
+    view.history.run(view, std::move(cmd));
+    return true;
+}
+
+bool toolsDeleteSelected(StageView &view) {
+    if (!toolsCanDelete(view)) return false;
+    if (view.pieceSelected) {
+        std::string why;
+        return pieceRemoveSelected(view, why);
+    }
+    requestDeleteItem(view, view.selected); // asks first when other items mention the id
+    return true;
+}
+
 void drawSelectionBar(StageView &view) {
     if (itemOf(view, view.selected) == nullptr) return;
     ImGui::AlignTextToFramePadding();
@@ -460,15 +485,12 @@ void drawSelectionBar(StageView &view) {
     ImGui::TextColored(themeAccent(), "%s", itemTitle(view, view.selected).c_str());
     ImGui::SameLine();
     ImGui::BeginDisabled(!itemDeletable(view, view.selected));
-    if (ImGui::Button(trId("Delete"))) requestDeleteItem(view, view.selected);
+    if (ImGui::Button(trId("Delete"))) toolsDeleteSelected(view);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("Remove the selected item (Del). Undo brings it back."));
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(view.readOnly || !kindAddable(view, view.selected.kind));
-    if (ImGui::Button(trId("Duplicate"))) {
-        std::unique_ptr<EditCommand> cmd = makeDuplicateItemCommand(view, view.selected);
-        if (cmd != nullptr) view.history.run(view, std::move(cmd));
-    }
+    if (ImGui::Button(trId("Duplicate"))) toolsDuplicateSelected(view);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tr("A copy with a new id, 16 px down and right."));
     ImGui::EndDisabled();
 }

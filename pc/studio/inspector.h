@@ -31,10 +31,14 @@ std::string inspectorBadge(const StageView &v);
 struct InspectorRequest {
     bool createPatch = false; // the "Create patch" button of an original stage: open the dialog that picks the mod
     bool test = false;        // the "Test" button of the Test mode
+    std::string setEnabledMod; // the "Turn the mod on" / "Turn the mod off" button of a mod: the mod's folder name (empty: none); `enable` says which
+    bool enable = false;
     std::string openMod, openStage, openEvent; // a link of the Main character section: open this stage of the mod and select its event (empty: none)
 };
 // Asks the Studio to open <mod>:<stage> and select the event (empty: none); the Studio takes it with inspectorTakeRequest.
 void inspectorRequestOpenStage(const std::string &mod, const std::string &stage, const std::string &event);
+// The "Turn the mod on" / "Turn the mod off" button of a mod (also what the headless proof calls): asks the Studio to turn <mod> on or off.
+void inspectorRequestSetEnabled(const std::string &mod, bool enable);
 InspectorRequest inspectorTakeRequest();
 
 #endif

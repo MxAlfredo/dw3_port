@@ -1,5 +1,6 @@
 // The partner and team form's window and the wizards; see partner_editor.h.
 #include "partner_editor.h"
+#include "dna_ui.h"
 
 #include <algorithm>
 #include <cctype>
@@ -9,22 +10,33 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 
 #include "i18n.h"
+#include "art_ui.h"
+#include "lab_view.h"
+#include "model_ui.h"
 #include "icons.h"
 #include "imgui.h"
 extern "C" {
 #include "../shim/mods.h"
 }
 #include "mechanics.h"
+#include "new_digimon.h"
 #include "partner_model.h"
 #include "pickers.h"
+#include "previews.h"
+#include "process_launch.h"
+#include "studio.h"
 #include "record_editor.h"
+#include "records_model.h"
 #include "stage_browser.h"
 #include "theme.h"
 #include "ui_widgets.h"
 
 namespace fs = std::filesystem;
+
+extern "C" int dpToolDisc(const char *arg, char *bin, int cap); // shim/disc_picker.c: the disc the command line names, else the one the game remembers
 
 namespace {
 
@@ -41,18 +53,57 @@ struct State {
     std::map<std::string, CellBuf> cells;
     // the wizards
     bool wizWant = false, wizOpen = false, wizMade = false, wizKeyEdited = false, wizTeam = true, wizQuest = true, wizModel = true;
-    int wizKind = 0, wizForms = 3, wizEnemyBase = 0;
+    int wizKind = 0, wizForms = 3, wizEnemyBase = 0; // wizKind: 0 partner pack, 1 enemy, 2 not chosen yet (the first step of "New Digimon...")
+    bool wizOwnModel = false, wizFill = true, wizCopyArt = true, wizPlace = false; // W29
+    int wizEvo[2] = {10, 30}, wizEncounter = 34, wizSlot = 1, wizLevel = 5;
+    std::string wizModelFrom, wizFixMsg;
+    bool wizFixOk = true, wizAdvanced = false;
     std::string wizMod, wizBase, wizErr, wizPartner, wizTeamKey, wizEnemyKey;
     char wizName[64] = "";
     char wizKey[64] = "";
     char wizSearch[96] = "";
     std::vector<PackStep> steps;
+    ChildProcess validator; // W31a: "Validate the mod" runs the game's own validator in a child process; its output is read as the window draws
+    std::string validatorOut, validatorMsg;
+    bool validatorOk = true;
     PartnerChange change;
     bool changeReady = false;
     bool wizShow = false; // partnerWizardShow: open on what exists
+    // W34k: the tabs of the partner window
+    int tab = 0, wantTab = -1, selLink = -1, group = 0;
+    char filter[96] = "";
+    bool sumDirty = true, sumFixOk = true;
+    std::vector<PackStep> sumSteps;
+    std::string sumTeam, sumFixMsg;
+    // W35d: the Digimon record of each own form whose technique slots are edited in the Techniques tab, kept open until the window closes or the partner changes
+    std::map<std::string, std::unique_ptr<RecordDoc>> forms;
+    std::string formsError;
 };
 
 State S;
+
+// ---- the forms' records edited inside the partner window (W35d) ----
+
+// The open record of an own form (digimon/<key>/digimon.json of the mod), opened the first time it is asked for; nullptr with the reason when it cannot be opened.
+RecordDoc *formRecord(const std::string &mod, const std::string &form, const ContentIndex &ix, std::string &why) {
+    std::unique_ptr<RecordDoc> &slot = S.forms[form];
+    if (!slot) slot.reset(new RecordDoc());
+    if (!slot->isOpen() && !slot->open(mod, ContentType::Digimon, form, &ix, why)) return nullptr;
+    return slot.get();
+}
+
+bool formRecordsChanged() {
+    for (const auto &kv : S.forms)
+        if (kv.second && kv.second->isOpen() && kv.second->changed()) return true;
+    return false;
+}
+
+// Writes every edited form record (the same Save button of the window as the partner's own file); false with the first reason.
+bool saveFormRecords(std::string &why) {
+    for (const auto &kv : S.forms)
+        if (kv.second && kv.second->isOpen() && kv.second->changed() && !kv.second->save(why)) return false;
+    return true;
+}
 
 // ---- small widgets ----
 
@@ -114,9 +165,129 @@ void cellError(const std::string &id) {
 
 std::string itemWord(const ContentIndex &ix, const std::string &ref) { return recordRefTitle(ix, false, ref); }
 
-std::string statShown(const std::string &stat) { return partnerStatWord(stat); }
+// W34b: the requirement on the partner as named controls (kind: nothing / base level / attribute; which attribute; the value). Returns 0 when nothing changed, 1 when the
+// stat did (the new stat number is in `stat`), 2 when the value was typed (the text is in `out`). `allowNothing` false hides "nothing" unless the row already has it.
+int drawRequirementControls(int &stat, int value, bool allowNothing, const std::string &vid, std::string &out) {
+    const float em = ImGui::GetFontSize();
+    int changed = 0;
+    const char *const kindWord[3] = {tr("Nothing on the partner"), tr("Base level (Lv.)"), tr("An attribute")};
+    const int kind = evoKindOfStat(stat);
+    if (ImGui::BeginCombo("##kind", kindWord[kind], ImGuiComboFlags_WidthFitPreview)) {
+        for (int k = 0; k < 3; k++) {
+            if (k == kEvoNothing && !allowNothing && kind != kEvoNothing) continue;
+            if (ImGui::Selectable(kindWord[k], kind == k) && kind != k) {
+                stat = evoStatForKind(k, stat);
+                changed = 1;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (evoKindOfStat(stat) == kEvoAttribute) {
+        ImGui::SameLine();
+        if (ImGui::BeginCombo("##attr", evoAttributeName(stat).c_str(), ImGuiComboFlags_WidthFitPreview)) {
+            for (int a : {1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14})
+                if (ImGui::Selectable(evoAttributeName(a).c_str(), stat == a) && stat != a) {
+                    stat = a;
+                    changed = 1;
+                }
+            ImGui::EndCombo();
+        }
+    }
+    if (evoKindOfStat(stat) != kEvoNothing) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted(">=");
+        ImGui::SameLine();
+        if (numberCell(vid, std::to_string(value), em * 6, out) && changed == 0) changed = 2;
+    }
+    return changed;
+}
+
+// The row as the guide would say it, with the tier the base level gives it (Champion / Ultimate / Mega).
+void drawEvoSentence(const std::string &partner, int stat, int value, const std::vector<EvoNeedWord> &needs) {
+    std::string line = evoSentence(partner, stat, value, needs);
+    const std::string tier = evoTierWord(stat, value, !needs.empty());
+    if (!tier.empty()) line += "  [" + tier + "]";
+    ImGui::TextWrapped("%s", line.c_str());
+}
+
+void drawEvoHelp() {
+    ImGui::PushStyleColor(ImGuiCol_Text, themeTextMuted());
+    ImGui::TextWrapped("%s", evoHelpText());
+    ImGui::PopStyleColor();
+}
 
 // ---- the evolution tree ----
+
+std::string firstPartnerForm(const std::string &baseRef);
+
+// W35c: one button for every picture the partner has, each opening the Art window's import on the right kind and target of the open mod: the portrait, the
+// memory card icon, a field sprite frame, a gym training sprite and the lab picture of each own form (and its model).
+void drawPictureUploads(const PartnerDoc &d, const std::string &name, const ContentIndex &ix) {
+    ImGui::SeparatorText(tr("Replace a picture"));
+    if (!d.editable()) {
+        ImGui::TextWrapped("%s", tr("An original partner's pictures are replaced from a mod: open the mod, then Import image... in the Art window, pick the kind and this partner's folder."));
+        return;
+    }
+    ImGui::TextWrapped("%s", tr("Each button opens the Art window on that picture of this partner: choose any picture, it is cut, scaled and reduced to what the game reads, with a preview, and written into the mod."));
+    const std::string mod = d.mod();
+    ImGui::PushID("uploads");
+    if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Portrait...") + "###upportrait").c_str())) artEditorShowImport(mod, ArtKind::Portrait, "", name);
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Memory card icon...") + "###upicon").c_str())) artEditorShowImport(mod, ArtKind::Icon, "", name);
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Field sprite frame...") + "###upfield").c_str())) artEditorShowImport(mod, ArtKind::PartnerField, "", name);
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Gym training sprite...") + "###uptrain").c_str())) artEditorShowImport(mod, ArtKind::Training, "", name);
+    std::vector<std::string> forms;
+    for (const PartnerDoc::TreeNode &n : d.treeNodes())
+        if (std::find(forms.begin(), forms.end(), n.form) == forms.end()) forms.push_back(n.form);
+    if (forms.empty() && !d.firstForm().empty()) forms.push_back(d.firstForm());
+    const std::string prefix = mod + ":";
+    bool header = false;
+    for (const std::string &f : forms) {
+        if (f.rfind(prefix, 0) != 0) continue;
+        if (!header) {
+            ImGui::Spacing();
+            ImGui::TextColored(themeTextMuted(), "%s", tr("Forms of this mod: their Digimon Lab picture and model."));
+            header = true;
+        }
+        const std::string key = f.substr(prefix.size());
+        ImGui::PushID(f.c_str());
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(partnerFormTitle(ix, f).c_str()); // the form's own name; its key stays in the tooltip
+        if (ImGui::IsItemHovered()) uiTooltipText(f.c_str());
+        ImGui::SameLine(ImGui::GetFontSize() * 14);
+        if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Lab picture...") + "###uplab").c_str())) artEditorShowImport(mod, ArtKind::LabPicture, "", key);
+        if (modelEditorSourceOf(mod, key) != ModelSource::None) {
+            ImGui::SameLine();
+            if (ImGui::Button((std::string(ICON_BOX "  ") + tr("Model, texture and glTF...") + "###upmodel").c_str())) modelEditorRequest(mod, key);
+        }
+        ImGui::PopID();
+    }
+    ImGui::PopID();
+    ImGui::Spacing();
+}
+
+// W28: what the partner looks like: the portrait, icon and first field frame (its own files or, where it has none, its base's: the loader falls back file by file)
+// and the 3D model of the form it starts as.
+void drawPictures(const PartnerDoc &d, const ContentIndex &ix) {
+    const std::string name = d.key().find(':') == std::string::npos ? d.key() : d.key().substr(d.key().find(':') + 1);
+    const std::string dir = d.editable() ? recordModDir(d.mod()) : std::string();
+    const std::string base = d.editable() ? previewBaseFolder(d.base()) : name; // an original partner is its own base
+    const PreviewPartnerArt art = previewPartnerArt(dir, name, base);
+    const float em = ImGui::GetFontSize();
+    previewPartnerPictures(art, em * 5);
+    ImGui::Spacing();
+    drawPictureUploads(d, name, ix);
+    std::string form = d.firstForm();
+    if (form.empty()) form = firstPartnerForm(d.base()); // no first form of its own: the base's
+    if (form.empty()) {
+        ImGui::TextColored(themeTextMuted(), "%s", tr("It has no first form yet, so there is no model to show."));
+        return;
+    }
+    ImGui::TextColored(themeTextMuted(), "%s", trf("First form: %s", partnerFormTitle(ix, form).c_str()).c_str());
+    previewLive(form, d.mod(), true, em * 15);
+}
 
 void drawTree(const PartnerDoc &d) {
     const std::vector<PartnerDoc::TreeNode> nodes = d.treeNodes();
@@ -180,6 +351,58 @@ void drawTree(const PartnerDoc &d) {
     if (!hover.empty()) uiTooltipText(hover.c_str());
 }
 
+// The Digimon Lab's "Digivolve Chart" for the partner as the game will show it (shim/lab_chart.h): the recipes in four rows, each a line of forms
+void drawLabChart(const PartnerDoc &d, const ContentIndex &ix) {
+    int dropped = 0;
+    const std::vector<PartnerDoc::LabRecipe> chart = d.labChart(dropped);
+    ImGui::TextWrapped("%s", tr("The Digimon Lab's third screen (Digivolve Chart) shows these lines of forms, four to a row, as the partner collects them. A recipe appears once the partner has its first form; the rest are shown as soon as it has them. An original partner's chart is the game's own; a partner of a mod takes the chart of its base original partner with the forms its list lacks left out and its own forms first."));
+    if (d.isTeam() || chart.empty()) return;
+    { // W34j: the chart as the game's third screen draws it, four lines a page
+        std::vector<LabViewRecipe> view(chart.size());
+        for (size_t i = 0; i < chart.size(); i++) {
+            view[i].needed = chart[i].needed;
+            for (int c = 0; c < 5; c++) view[i].forms[c] = chart[i].forms[static_cast<size_t>(c)];
+        }
+        const std::string name = d.key().find(':') == std::string::npos ? d.key() : d.key().substr(d.key().find(':') + 1);
+        const PreviewPartnerArt art = previewPartnerArt(d.editable() ? recordModDir(d.mod()) : std::string(), name, d.editable() ? previewBaseFolder(d.base()) : name);
+        std::string first = d.firstForm();
+        if (first.empty()) first = firstPartnerForm(d.base());
+        labChartView(d.title(), view, first, art.portrait.path, [&](const std::string &ref) { return partnerFormTitle(ix, ref); }, d.editable() ? d.mod() : std::string());
+        ImGui::Spacing();
+    }
+    if (dropped > 0) ImGui::TextColored(themeWarn(), "%s", trf("%d form(s) of the list do not fit in the lab's 16 recipes of 5 and will not show.", dropped).c_str());
+    const float em = ImGui::GetFontSize();
+    const float cellW = em * 8.5f, cellH = em * 1.7f, gap = em * 0.4f;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    for (int row = 0; row < 4; row++) {
+        ImGui::TextColored(themeTextMuted(), "%s", trf("Row %d", row + 1).c_str());
+        bool any = false;
+        for (int col = 0; col < 4; col++) {
+            const PartnerDoc::LabRecipe &r = chart[static_cast<size_t>(row * 4 + col)];
+            int count = 0;
+            for (const std::string &f : r.forms) count += f.empty() ? 0 : 1;
+            if (count == 0) continue;
+            any = true;
+            const ImVec2 o = ImGui::GetCursorScreenPos();
+            for (int c = 0; c < 5; c++) {
+                const ImVec2 a(o.x + c * (cellW + gap), o.y), b(a.x + cellW, a.y + cellH);
+                if (r.forms[static_cast<size_t>(c)].empty()) continue;
+                const std::string &form = r.forms[static_cast<size_t>(c)];
+                const bool own = form.rfind("dw3:", 0) != 0;
+                const ImVec4 colour = own ? themeFamilyColour(ColourFamily::Character) : themeTextMuted();
+                dl->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(colour.x, colour.y, colour.z, 0.22f)), 4.0f);
+                dl->AddRect(a, b, ImGui::GetColorU32(colour), 4.0f, 0, 1.2f);
+                std::string t = partnerFormTitle(ix, form);
+                while (t.size() > 3 && ImGui::CalcTextSize(t.c_str()).x > cellW - em) t.pop_back();
+                dl->AddText(ImVec2(a.x + em * 0.4f, a.y + (cellH - em) * 0.5f), ImGui::GetColorU32(themeText()), t.c_str());
+            }
+            ImGui::Dummy(ImVec2(5 * (cellW + gap), cellH + gap));
+        }
+        if (!any) ImGui::TextColored(themeTextMuted(), "%s", tr("(empty)"));
+    }
+    ImGui::TextColored(themeTextMuted(), "%s", tr("A form a mod adds has a \"?\" in the lab until it has a lab picture (the form's \"Digimon Lab picture\" slot)."));
+}
+
 // ---- the partner form ----
 
 void drawFormPicker(PartnerDoc &d, const ContentIndex &ix, const char *id, const std::string &current, const std::function<bool(const std::string &, std::string &)> &set) {
@@ -192,14 +415,18 @@ void drawFormPicker(PartnerDoc &d, const ContentIndex &ix, const char *id, const
     (void)d;
 }
 
-void drawEvolution(PartnerDoc &d, const ContentIndex &ix) {
-    ImGui::TextWrapped("%s", tr("What the partner can learn after a battle in which it earned experience: one form per report. A link needs a stat to reach a value (for example Level 10) and, optionally, up to 2 earlier forms at a level."));
-    ImGui::BeginDisabled(!d.editable());
+// W34k: the editor of ONE link (the one picked in the list of the "Forms and evolution" tab); true when the link was removed in this frame.
+bool drawEvoRow(PartnerDoc &d, const ContentIndex &ix, int i) {
     const float em = ImGui::GetFontSize();
-    for (int i = 0; i < static_cast<int>(d.evolutions().size()); i++) {
+    {
         const PartnerDoc::Evo &e = d.evolutions()[static_cast<size_t>(i)];
         ImGui::PushID(i);
         ImGui::BeginChild("##evo", ImVec2(0, 0), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY);
+        {
+            std::vector<EvoNeedWord> words;
+            for (const PartnerDoc::Need &nd : e.needs) words.push_back({partnerFormTitle(ix, nd.digimon), nd.level});
+            drawEvoSentence(d.title(), partnerStatNumber(e.stat), e.value, words);
+        }
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(themeTextMuted(), "%s", tr("Learns"));
         ImGui::SameLine(em * 6);
@@ -210,29 +437,26 @@ void drawEvolution(PartnerDoc &d, const ContentIndex &ix) {
             S.cells.clear();
             ImGui::EndChild();
             ImGui::PopID();
-            break;
+            return true;
         }
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(themeTextMuted(), "%s", tr("When"));
         ImGui::SameLine(em * 6);
-        if (ImGui::BeginCombo("##stat", statShown(e.stat).c_str(), ImGuiComboFlags_WidthFitPreview)) {
-            for (const char *s : {"level", "strength", "defense", "spirit", "wisdom", "speed", "charisma"}) {
-                std::string why;
-                if (ImGui::Selectable(partnerStatWord(s).c_str(), e.stat == s) && !d.setEvoStat(i, s, why)) S.error = why;
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::SameLine();
-        ImGui::TextUnformatted(">=");
-        ImGui::SameLine();
-        std::string out;
-        const std::string vid = "value" + std::to_string(i);
-        if (numberCell(vid, std::to_string(e.value), em * 6, out)) {
+        {
+            int stat = partnerStatNumber(e.stat);
+            std::string out;
+            const std::string vid = "value" + std::to_string(i);
+            const int ch = drawRequirementControls(stat, e.value, false, vid, out);
             std::string why;
-            const bool ok = d.setEvoValue(i, out, why);
-            cellResult(vid, ok, why);
+            if (ch == 1) {
+                if (!d.setEvoStat(i, partnerStatName(stat), why)) S.error = why;
+            } else if (ch == 2) {
+                const bool ok = d.setEvoValue(i, out, why);
+                cellResult(vid, ok, why);
+            }
+            cellError(vid);
         }
-        cellError(vid);
+        std::string out;
         for (int n = 0; n < static_cast<int>(e.needs.size()); n++) {
             ImGui::PushID(n);
             ImGui::AlignTextToFramePadding();
@@ -240,7 +464,7 @@ void drawEvolution(PartnerDoc &d, const ContentIndex &ix) {
             ImGui::SameLine(em * 6);
             drawFormPicker(d, ix, "needform", e.needs[static_cast<size_t>(n)].digimon, [&](const std::string &r, std::string &w) { return d.setNeedForm(i, n, r, w); });
             ImGui::SameLine();
-            ImGui::TextUnformatted(tr("at level"));
+            ImGui::TextUnformatted(tr("at DV Lv."));
             ImGui::SameLine();
             const std::string lid = "need" + std::to_string(i) + "_" + std::to_string(n);
             if (numberCell(lid, std::to_string(e.needs[static_cast<size_t>(n)].level), em * 4, out)) {
@@ -269,13 +493,7 @@ void drawEvolution(PartnerDoc &d, const ContentIndex &ix) {
         ImGui::EndChild();
         ImGui::PopID();
     }
-    std::string picked;
-    if (choiceButton("addevo", std::string(ICON_PLUS "  ") + tr("Add a link: a form it learns"), em * 18, [&](const std::string &q) { return partnerFormChoices(ix, q); }, picked)) {
-        std::string why;
-        if (d.addEvolution(picked, why)) S.error.clear();
-        else S.error = why;
-    }
-    ImGui::EndDisabled();
+    return false;
 }
 
 // An original partner's 44 evolution entries (tables/evolutions.json): the same rows and the same patch as the table editor, with the forms and stats by name.
@@ -296,6 +514,7 @@ std::vector<PartnerChoice> tableFormChoices(const std::string &query) {
 void drawEvoTable(PartnerDoc &d, int selectedMod) {
     const float em = ImGui::GetFontSize();
     ImGui::TextWrapped("%s", tr("What the partner learns after a battle: its entries are checked from the first to the last and the first one it qualifies for (and has not learned yet) wins, one per report. The order is part of the data: move an entry up to make it win. An unused entry can be filled with a form."));
+    drawEvoHelp();
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(themeTextMuted(), "%s", tr("Save the changes in"));
     ImGui::SameLine();
@@ -331,6 +550,12 @@ void drawEvoTable(PartnerDoc &d, int selectedMod) {
             if (d.setEvoSlot(i, n, why)) S.error.clear();
             else S.error = why;
         };
+        if (s.form > 0) {
+            std::vector<EvoNeedWord> words;
+            if (s.need1 > 0) words.push_back({mechFormName(s.need1), s.need1Level});
+            if (s.need2 > 0) words.push_back({mechFormName(s.need2), s.need2Level});
+            drawEvoSentence(d.title(), s.stat, s.value, words);
+        }
         ImGui::AlignTextToFramePadding();
         ImGui::TextColored(d.evoSlotEdited(i) ? themeWarn() : themeTextMuted(), "%s", trf("Entry %d", i + 1).c_str());
         ImGui::SameLine(em * 6);
@@ -366,27 +591,14 @@ void drawEvoTable(PartnerDoc &d, int selectedMod) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextColored(themeTextMuted(), "%s", tr("When"));
             ImGui::SameLine(em * 6);
-            const std::string statName = s.stat == 0 ? std::string(tr("none")) : mechStatByNumber(s.stat);
-            if (ImGui::BeginCombo("##stat", statName.c_str(), ImGuiComboFlags_WidthFitPreview)) {
-                for (int st : {0, 7, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14}) {
-                    const std::string name = st == 0 ? std::string(tr("none")) : mechStatByNumber(st);
-                    if (ImGui::Selectable(name.c_str(), s.stat == st)) {
-                        PartnerDoc::Slot n = s;
-                        n.stat = st;
-                        apply(n);
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            if (s.stat != 0) {
-                ImGui::SameLine();
-                ImGui::TextUnformatted(">=");
-                ImGui::SameLine();
+            {
+                int stat = s.stat;
                 std::string out;
-                const std::string vid = "tv" + std::to_string(i);
-                if (numberCell(vid, std::to_string(s.value), em * 6, out)) {
+                const int ch = drawRequirementControls(stat, s.value, true, "tv" + std::to_string(i), out);
+                if (ch != 0) {
                     PartnerDoc::Slot n = s;
-                    n.value = std::atoi(out.c_str());
+                    n.stat = stat;
+                    if (ch == 2) n.value = std::atoi(out.c_str());
                     apply(n);
                 }
             }
@@ -407,7 +619,7 @@ void drawEvoTable(PartnerDoc &d, int selectedMod) {
                 }
                 if (need > 0) {
                     ImGui::SameLine();
-                    ImGui::TextUnformatted(tr("at level"));
+                    ImGui::TextUnformatted(tr("at DV Lv."));
                     ImGui::SameLine();
                     std::string out;
                     const std::string lid = "tl" + std::to_string(i) + "_" + std::to_string(q);
@@ -613,9 +825,60 @@ void drawVerdict(const PartnerDoc &d) {
     for (const std::string &p : d.textProblems()) ImGui::TextColored(themeWarn(), "%s", p.c_str());
 }
 
+// ---- "Validate the mod" (W31a) ----
+
+void startValidator(const std::string &mod, const std::string &team) {
+    char bin[1024] = "";
+    std::string err;
+    S.validatorOut.clear();
+    S.validatorOk = true;
+    if (S.validator.running()) return;
+    if (!dpToolDisc(studioDiscArg(), bin, sizeof bin)) {
+        S.validatorMsg = tr("The validator needs the game's disc.");
+        S.validatorOk = false;
+        return;
+    }
+    std::vector<std::pair<std::string, std::string>> env;
+    if (!team.empty()) env.push_back({"DW3_STARTER_SET", mod + ":" + team});
+    if (!S.validator.start({currentExecutable(), bin, "--validate-mod", mod}, env, err)) {
+        S.validatorMsg = trf("The validator could not be started: %s", err.c_str());
+        S.validatorOk = false;
+        return;
+    }
+    S.validatorMsg = tr("Validating the mod...");
+}
+
+// The last lines of the validator's output: what it rejected.
+std::string tailLines(const std::string &text, int count) {
+    std::vector<std::string> lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        if (end > start) lines.push_back(text.substr(start, end - start));
+        start = end + 1;
+    }
+    std::string out;
+    for (size_t i = lines.size() > static_cast<size_t>(count) ? lines.size() - static_cast<size_t>(count) : 0; i < lines.size(); i++) out += lines[i] + "\n";
+    return out;
+}
+
+void pollValidator() {
+    if (!S.validator.running()) return;
+    std::string more;
+    const bool going = S.validator.poll(more);
+    S.validatorOut += more;
+    if (going) return;
+    S.validatorOk = S.validator.exitCode() == 0;
+    S.validatorMsg = S.validatorOk ? tr("The validator rejected nothing in this mod.") : tr("The validator found problems; the last lines it wrote:");
+    S.validatorOut = tailLines(S.validatorOut, 20);
+}
+
 // ---- the wizards' checklist ----
 
-void drawSteps(const std::vector<PackStep> &steps) {
+// Returns the index of the step whose fix button was pressed, or -1.
+int drawSteps(const std::vector<PackStep> &steps) {
+    int fixed = -1;
     for (size_t i = 0; i < steps.size(); i++) {
         const PackStep &s = steps[i];
         ImGui::PushID(static_cast<int>(i));
@@ -631,10 +894,16 @@ void drawSteps(const std::vector<PackStep> &steps) {
         ImGui::TextUnformatted(s.detail.c_str());
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
-        if (s.state == PackStep::Manual && (s.detail.find("--validate-mod") != std::string::npos || s.detail.rfind("python3", 0) == 0)) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton((std::string(ICON_COPY) + "###copy").c_str())) ImGui::SetClipboardText(s.detail.c_str());
-            if (ImGui::IsItemHovered()) uiTooltipText(tr("Copy the command"));
+        if (s.fix != FixNone && s.state != PackStep::Done) {
+            const char *label = s.fix == FixFill ? tr("Fill the empty slots") : s.fix == FixKeepBaseTech ? tr("Keep the base's technique") : s.fix == FixCopyArt ? tr("Copy the base's art") : s.fix == FixValidate ? tr("Validate the mod") : tr("Add to the encounter");
+            if (ImGui::SmallButton((std::string(label) + "###fix").c_str())) fixed = static_cast<int>(i);
+            if (ImGui::IsItemHovered()) {
+                uiTooltipText(s.fix == FixFill ? tr("Sets the model's \"fill\": every empty motion slot plays a slot the motions donor has.")
+                              : s.fix == FixKeepBaseTech ? tr("Takes your technique out of this slot, so the form keeps the technique of the Digimon it is based on.")
+                              : s.fix == FixCopyArt ? tr("Copies the base partner's portrait, icon, field and training art into the partner's folder, only the files it lacks. They are yours to edit.")
+                              : s.fix == FixValidate ? tr("Runs the game's own validator over the whole mod (the same check as starting the game with --validate-mod) and shows what it rejects.")
+                                                    : tr("Writes the enemy into content/encounters.json at the encounter and slot chosen below."));
+            }
         }
         ImGui::Unindent(ImGui::GetFontSize() * 1.6f);
         ImGui::PopID();
@@ -646,6 +915,27 @@ void drawSteps(const std::vector<PackStep> &steps) {
     }
     ImGui::Spacing();
     ImGui::TextColored(themeTextMuted(), "%s", trf("%d of %d checks the game's loaders can answer are done.", done, auto_).c_str());
+    return fixed;
+}
+
+void drawPlaceInputs(float em) {
+    ImGui::SetNextItemWidth(em * 6);
+    ImGui::InputInt("##wizenc", &S.wizEncounter, 0, 0);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(tr("encounter"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(em * 4);
+    ImGui::InputInt("##wizslot", &S.wizSlot, 0, 0);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(tr("slot"));
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(em * 4);
+    ImGui::InputInt("##wizlevel", &S.wizLevel, 0, 0);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(tr("level"));
+    S.wizEncounter = std::max(1, std::min(334, S.wizEncounter));
+    S.wizSlot = std::max(1, std::min(3, S.wizSlot));
+    S.wizLevel = std::max(1, std::min(99, S.wizLevel));
 }
 
 // ---- the wizards ----
@@ -666,6 +956,12 @@ bool makePack(const ContentIndex &ix, std::string &why) {
     r.team = S.wizTeam;
     r.quest = S.wizQuest;
     r.model = S.wizModel;
+    r.ownModel = S.wizOwnModel;
+    r.fill = S.wizFill;
+    r.copyArt = S.wizCopyArt;
+    r.modelFrom = std::atoi(S.wizModelFrom.c_str());
+    r.evoLevel[0] = S.wizEvo[0];
+    r.evoLevel[1] = S.wizEvo[1];
     PackResult out;
     const bool ok = partnerMakePack(r, ix, out, why);
     S.wizPartner = out.partner;
@@ -681,6 +977,14 @@ bool makeEnemy(const ContentIndex &ix, std::string &why) {
     r.name = S.wizName;
     r.base = S.wizEnemyBase;
     r.model = S.wizModel;
+    r.ownModel = S.wizOwnModel;
+    r.fill = S.wizFill;
+    r.modelFrom = std::atoi(S.wizModelFrom.c_str());
+    if (S.wizPlace) {
+        r.encounter = S.wizEncounter;
+        r.slot = S.wizSlot;
+        r.level = S.wizLevel;
+    }
     std::vector<PackStep> steps;
     const bool ok = enemyMake(r, ix, steps, why);
     S.wizEnemyKey = r.key;
@@ -700,8 +1004,15 @@ void drawWizard(const StageBrowser &b) {
             S.wizKeyEdited = false;
             S.wizBase.clear();
             S.wizEnemyBase = 0;
+            S.wizOwnModel = false;
+            S.wizFill = S.wizCopyArt = true;
+            S.wizPlace = S.wizAdvanced = false;
+            S.wizEvo[0] = 10;
+            S.wizEvo[1] = 30;
+            S.wizModelFrom.clear();
+            S.wizFixMsg.clear();
         }
-        if (S.wizShow) S.steps = S.wizKind == 0 ? partnerPackSteps(S.wizMod, S.wizPartner, S.wizTeamKey) : enemySteps(S.wizMod, S.wizEnemyKey, &b.content);
+        if (S.wizShow) S.steps = newDigimonSteps(S.wizKind == 0, S.wizMod, S.wizKind == 0 ? S.wizPartner : S.wizEnemyKey, S.wizTeamKey, b.content);
         S.wizShow = false;
         ImGui::OpenPopup("###partnerwizard");
     }
@@ -710,15 +1021,54 @@ void drawWizard(const StageBrowser &b) {
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(em * 46, vp->Size.y * 0.85f), ImGuiCond_Appearing);
-    const std::string title = (S.wizKind == 0 ? trf("New partner pack in %s", S.wizMod.c_str()) : trf("New enemy in %s", S.wizMod.c_str())) + "###partnerwizard";
+    const std::string title = trf("New Digimon in %s", S.wizMod.c_str()) + "###partnerwizard";
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
         S.wizOpen = false;
         return;
     }
     bool close = false;
+    if (!S.wizMade && S.wizKind == 2) { // the first step: what kind of Digimon
+        ImGui::TextWrapped("%s", tr("A new Digimon needs more than its record: a model, techniques that model can play, 2D art and, for a partner, evolutions. This makes all of it with safe defaults and checks each piece with the game's own loaders. What do you want to make?"));
+        ImGui::Spacing();
+        const float w = em * 20;
+        if (ImGui::Button((std::string(ICON_PLUS "  ") + tr("An enemy") + "###kindenemy").c_str(), ImVec2(w, 0))) S.wizKind = 1;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("fights in encounters; starts from an original enemy"));
+        if (ImGui::Button((std::string(ICON_PLUS "  ") + tr("A partner pack (1 to 3 forms)") + "###kindpartner").c_str(), ImVec2(w, 0))) S.wizKind = 0;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("a partner with its forms, evolutions, team and art"));
+        if (ImGui::Button((std::string(ICON_PENCIL "  ") + tr("Just a record (advanced)") + "###kindrecord").c_str(), ImVec2(w, 0))) S.wizAdvanced = true;
+        ImGui::SameLine();
+        ImGui::TextDisabled("%s", tr("the bare Digimon record from any original, nothing else"));
+        ImGui::Separator();
+        if (ImGui::Button(trId("Cancel"))) S.wizOpen = false;
+        if (S.wizAdvanced) {
+            S.wizAdvanced = false;
+            S.wizOpen = false;
+            recordNewRequest(S.wizMod, ContentType::Digimon);
+        }
+        if (!S.wizOpen) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
     if (!S.wizMade) {
         ImGui::TextWrapped("%s", S.wizKind == 0 ? tr("Makes the whole pack the README describes: the forms, the partner that learns them, a starter team and the rows of an unlock quest. Then it shows the checklist, ticked by the game's own loaders; what is left you finish in the forms.")
                                                  : tr("Makes a new enemy from an original one, with its model by reference, and shows what is left to do before the game can use it."));
+        {
+            int kind = S.wizKind;
+            ImGui::RadioButton(tr("An enemy"), &kind, 1);
+            ImGui::SameLine();
+            ImGui::RadioButton(tr("A partner pack (1 to 3 forms)"), &kind, 0);
+            if (kind != S.wizKind) {
+                S.wizKind = kind;
+                S.wizBase.clear();
+                S.wizEnemyBase = 0;
+                S.wizKeyEdited = false;
+                S.wizKey[0] = 0;
+                S.wizModelFrom.clear();
+                S.wizErr.clear();
+            }
+        }
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(tr("Name"));
         ImGui::SameLine(em * 7);
@@ -731,7 +1081,7 @@ void drawWizard(const StageBrowser &b) {
         ImGui::TextUnformatted(tr("Key"));
         ImGui::SameLine(em * 7);
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (ImGui::InputText("##wizkey", S.wizKey, sizeof S.wizKey)) S.wizKeyEdited = true;
+        if (ImGui::InputTextWithHint("##wizkey", S.wizKind == 0 ? tr("e.g. my-partner") : tr("e.g. my-enemy"), S.wizKey, sizeof S.wizKey)) S.wizKeyEdited = true;
         if (ImGui::IsItemHovered()) uiTooltipText(tr("Its name inside the mod: lower case letters, digits, - and _. The full name is <mod>:<key>; the game stores that name, never a number."));
         ImGui::Spacing();
         if (S.wizKind == 0) {
@@ -766,7 +1116,47 @@ void drawWizard(const StageBrowser &b) {
             }
             ImGui::EndChild();
         }
-        ImGui::Checkbox(S.wizKind == 0 ? tr("Models by reference (the same original form's model, motions and effects)") : tr("Model by reference (the original enemy's model, motions and effects)"), &S.wizModel);
+        ImGui::Spacing();
+        ImGui::TextUnformatted(tr("Model"));
+        int modelMode = S.wizOwnModel ? 1 : S.wizModel ? 0 : 2;
+        ImGui::RadioButton(S.wizKind == 0 ? tr("Reuse the base's model by reference (recommended: nothing is copied from the disc)") : tr("Reuse the original enemy's model by reference (recommended: nothing is copied from the disc)"), &modelMode, 0);
+        ImGui::RadioButton(tr("Start my own model from an original (a model/ folder you can replace with your own glTF)"), &modelMode, 1);
+        ImGui::RadioButton(tr("Keep the base's model with no reference (the Digimon it is based on)"), &modelMode, 2);
+        S.wizOwnModel = modelMode == 1;
+        S.wizModel = modelMode != 2;
+        if (modelMode != 2) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(tr("Model from"));
+            ImGui::SameLine(em * 7);
+            std::string pickedFrom;
+            if (recordFighterPicker("wizmodelfrom", b.content, S.wizKind == 0 ? 1 : 0, S.wizModelFrom, true, tr("the same original as the base"), em * 24, pickedFrom)) S.wizModelFrom = pickedFrom;
+            if (ImGui::IsItemHovered()) uiTooltipText(tr("The original whose look (and, by reference, motions) the new Digimon takes. The techniques and effects stay the base's, so its techniques keep playing."));
+        }
+        if (modelMode == 0) {
+            ImGui::Checkbox(tr("Fill the empty motion slots (recommended)"), &S.wizFill);
+            if (ImGui::IsItemHovered()) uiTooltipText(tr("A borrowed model can leave motion slots empty, and a battle that plays one reads garbage. With this on, every empty slot plays one the model has (the generic attack when it can)."));
+        }
+        if (S.wizKind == 0) {
+            ImGui::Checkbox(tr("Copy the base's 2D art as a starting point (portrait, icon, field and training)"), &S.wizCopyArt);
+            if (ImGui::IsItemHovered()) uiTooltipText(tr("Without it the game uses the base's art file by file until you add your own. The copies are yours to edit."));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(tr("Evolution levels"));
+            for (int e = 0; e < 2 && e < std::max(1, S.wizForms) - 1; e++) {
+                const EvoRange rg = newDigimonOriginalEvoRange(e > 0);
+                ImGui::SameLine(em * 7 + em * 14 * static_cast<float>(e));
+                ImGui::SetNextItemWidth(em * 5);
+                ImGui::InputInt((std::string("##evo") + std::to_string(e)).c_str(), &S.wizEvo[e], 0, 0);
+                S.wizEvo[e] = std::max(1, std::min(99, S.wizEvo[e]));
+                ImGui::SameLine();
+                ImGui::TextDisabled("%s", rg.known ? trf("originals: %d-%d", rg.lo, rg.hi).c_str() : tr("originals: unknown"));
+            }
+        } else {
+            ImGui::Checkbox(tr("Place it in an encounter now"), &S.wizPlace);
+            if (S.wizPlace) {
+                ImGui::SameLine();
+                drawPlaceInputs(em);
+            }
+        }
         if (!S.wizErr.empty()) ImGui::TextColored(themeError(), "%s", S.wizErr.c_str());
         ImGui::Separator();
         ImGui::BeginDisabled(S.wizKey[0] == 0 || (S.wizKind == 0 ? S.wizBase.empty() : S.wizEnemyBase == 0));
@@ -786,13 +1176,50 @@ void drawWizard(const StageBrowser &b) {
     } else {
         ImGui::TextColored(themeOk(), "%s", S.wizKind == 0 ? trf("Made %s in %s.", S.wizPartner.c_str(), S.wizMod.c_str()).c_str() : trf("Made %s in %s.", S.wizEnemyKey.c_str(), S.wizMod.c_str()).c_str());
         ImGui::TextWrapped("%s", tr("The checklist below follows the README (\"Making a partner pack\"). A check is ticked when the game's own loader or the files say it is done; the arrows are steps only you can do."));
+        for (const PackStep &st : S.steps)
+            if (st.noDisc) { // once for the whole list, not in every step
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextColored(themeWarn(), "%s", recordDiscMissingNote().c_str());
+                ImGui::PopTextWrapPos();
+                break;
+            }
         ImGui::Separator();
+        if (S.wizKind == 1) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(tr("Place in:"));
+            ImGui::SameLine();
+            drawPlaceInputs(em);
+        }
         ImGui::BeginChild("##wizsteps", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 2));
-        drawSteps(S.steps);
+        const int fixed = drawSteps(S.steps);
         ImGui::EndChild();
+        pollValidator();
+        if (fixed >= 0 && S.steps[static_cast<size_t>(fixed)].fix == FixValidate) {
+            startValidator(S.wizMod, S.wizKind == 0 ? S.wizTeamKey : std::string());
+        } else if (fixed >= 0) {
+            NewPlace place;
+            place.encounter = S.wizEncounter;
+            place.slot = S.wizSlot;
+            place.level = S.wizLevel;
+            std::string why;
+            S.wizFixOk = newDigimonFix(S.steps[static_cast<size_t>(fixed)], S.wizMod, b.content, place, why);
+            S.wizFixMsg = S.wizFixOk ? tr("Done. The checklist was read again.") : why;
+            S.steps = newDigimonSteps(S.wizKind == 0, S.wizMod, S.wizKind == 0 ? S.wizPartner : S.wizEnemyKey, S.wizTeamKey, b.content);
+        }
+        if (!S.wizFixMsg.empty()) ImGui::TextColored(S.wizFixOk ? themeOk() : themeError(), "%s", S.wizFixMsg.c_str());
+        if (!S.validatorMsg.empty()) {
+            ImGui::TextColored(S.validator.running() ? themeTextMuted() : S.validatorOk ? themeOk() : themeError(), "%s", S.validatorMsg.c_str());
+            if (!S.validator.running() && !S.validatorOk && !S.validatorOut.empty()) {
+                ImGui::BeginChild("##validatorout", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 6), true);
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(S.validatorOut.c_str());
+                ImGui::PopTextWrapPos();
+                ImGui::EndChild();
+            }
+        }
         ImGui::Separator();
         if (ImGui::Button((std::string(ICON_REDO_2 "  ") + tr("Check again") + "###wizcheck").c_str()))
-            S.steps = S.wizKind == 0 ? partnerPackSteps(S.wizMod, S.wizPartner, S.wizTeamKey) : enemySteps(S.wizMod, S.wizEnemyKey, &b.content);
+            S.steps = newDigimonSteps(S.wizKind == 0, S.wizMod, S.wizKind == 0 ? S.wizPartner : S.wizEnemyKey, S.wizTeamKey, b.content);
         ImGui::SameLine();
         if (ImGui::Button((std::string(ICON_PENCIL "  ") + (S.wizKind == 0 ? tr("Edit the partner") : tr("Edit the Digimon")) + "###wizedit").c_str())) {
             S.change.mod = S.wizMod;
@@ -821,6 +1248,293 @@ void drawWizard(const StageBrowser &b) {
     ImGui::EndPopup();
 }
 
+// ---- W34k: the partner's window as tabs ----
+
+std::string lowered(std::string s) {
+    for (char &ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return s;
+}
+
+// The starter team of `mod` that holds this partner ("" when none): the checklist asks the loaders about it.
+std::string teamHolding(const ContentIndex &ix, const std::string &mod, const std::string &partnerFull) {
+    for (const ContentEntry &e : ix.entries) {
+        if (e.type != ContentType::Partner || e.source != mod || e.file.size() < 10 || e.file.compare(e.file.size() - 10, 10, "teams.json") != 0) continue;
+        PartnerDoc t;
+        std::string why;
+        if (!t.open(mod, e.key, true, &ix, why)) continue;
+        for (int i = 0; i < 3; i++)
+            if (t.member(i) == partnerFull) return e.key.substr(e.key.find(':') + 1);
+    }
+    return "";
+}
+
+// "Summary": what the partner is, and the checklist of what the game still needs (the New Digimon wizard's, read from the saved files and the game's loaders).
+void drawSummary(PartnerDoc &d, const StageBrowser &b) {
+    const float em = ImGui::GetFontSize();
+    if (!d.editable()) {
+        ImGui::TextWrapped("%s", tr("An original partner: its evolution list, DNA pairs, lab chart, pictures and equipment are the game's own. Open a tab to read them; to change a partner make a new one in a mod (Partners > New...)."));
+        return;
+    }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(themeTextMuted(), "%s", trf("Based on: %s", partnerChoiceTitle(b.content, d.base()).c_str()).c_str());
+    ImGui::SameLine();
+    std::string picked;
+    if (choiceButton("base", tr("Change base..."), em * 16, [&](const std::string &) { return partnerOriginalChoices(); }, picked)) {
+        std::string why;
+        if (!d.setBase(picked, why)) S.error = why;
+    }
+    if (ImGui::IsItemHovered()) uiTooltipText(tr("An original partner: its art and its equipment bit stand in until this partner has its own. Changing it makes everything you have not set take the new one's."));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(themeTextMuted(), "%s", tr("Starts as"));
+    ImGui::SameLine(em * 10);
+    drawFormPicker(d, b.content, "first", d.firstForm(), [&](const std::string &r, std::string &w) { return d.setFirstForm(r, w); });
+    const std::string orig = firstPartnerForm(d.base());
+    if (!orig.empty()) {
+        ImGui::SameLine();
+        ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("Original (the base's):")) + " " + partnerFormTitle(b.content, orig)).c_str());
+    }
+    const std::string full = d.mod() + ":" + (d.key().find(':') == std::string::npos ? d.key() : d.key().substr(d.key().find(':') + 1));
+    if (S.sumDirty) {
+        S.sumTeam = teamHolding(b.content, d.mod(), full);
+        S.sumSteps = newDigimonSteps(true, d.mod(), d.key().substr(d.key().find(':') + 1), S.sumTeam, b.content);
+        S.sumDirty = false;
+    }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(themeTextMuted(), "%s", tr("Starter team"));
+    ImGui::SameLine(em * 10);
+    ImGui::TextUnformatted(S.sumTeam.empty() ? tr("none (optional: a quest can unlock the partner instead)") : S.sumTeam.c_str());
+    std::vector<std::string> forms;
+    for (const PartnerDoc::TreeNode &n : d.treeNodes())
+        if (std::find(forms.begin(), forms.end(), n.form) == forms.end()) forms.push_back(n.form);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(themeTextMuted(), "%s", tr("Contents"));
+    ImGui::SameLine(em * 10);
+    ImGui::TextUnformatted(trf("%d forms, %d evolution links, %d items it can always wear", static_cast<int>(forms.size()), static_cast<int>(d.evolutions().size()), static_cast<int>(d.allow().size())).c_str());
+    ImGui::Spacing();
+    ImGui::SeparatorText(tr("What the game still needs"));
+    ImGui::TextWrapped("%s", tr("Read from the saved files and the game's own loaders: save your changes, then check again. A ticked line is done; an arrow is a step only you can do."));
+    for (const PackStep &st : S.sumSteps)
+        if (st.noDisc) {
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextColored(themeWarn(), "%s", recordDiscMissingNote().c_str());
+            ImGui::PopTextWrapPos();
+            break;
+        }
+    const int fixed = drawSteps(S.sumSteps);
+    if (fixed >= 0 && S.sumSteps[static_cast<size_t>(fixed)].fix != FixValidate && S.sumSteps[static_cast<size_t>(fixed)].fix != FixPlace) {
+        NewPlace place;
+        std::string why;
+        S.sumFixOk = newDigimonFix(S.sumSteps[static_cast<size_t>(fixed)], d.mod(), b.content, place, why);
+        S.sumFixMsg = S.sumFixOk ? tr("Done. The checklist was read again.") : why;
+        S.sumDirty = true;
+    } else if (fixed >= 0 && S.sumSteps[static_cast<size_t>(fixed)].fix == FixValidate) {
+        startValidator(d.mod(), S.sumTeam);
+    }
+    pollValidator();
+    if (!S.validatorMsg.empty()) {
+        ImGui::TextColored(S.validator.running() ? themeTextMuted() : S.validatorOk ? themeOk() : themeError(), "%s", S.validatorMsg.c_str());
+        if (!S.validator.running() && !S.validatorOk && !S.validatorOut.empty()) {
+            ImGui::BeginChild("##validatorout", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 6), true);
+            ImGui::PushTextWrapPos(0.0f);
+            ImGui::TextUnformatted(S.validatorOut.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::EndChild();
+        }
+    }
+    if (!S.sumFixMsg.empty()) ImGui::TextColored(S.sumFixOk ? themeOk() : themeError(), "%s", S.sumFixMsg.c_str());
+    if (ImGui::Button((std::string(ICON_REDO_2 "  ") + tr("Check again") + "###partcheck").c_str())) S.sumDirty = true;
+}
+
+// "Forms and evolution" of a partner of a mod: the links grouped by the earlier form they grow from (or by tier), a filter, and the editor of the one picked.
+void drawFormsTab(PartnerDoc &d, const StageBrowser &b) {
+    const float em = ImGui::GetFontSize();
+    const ContentIndex &ix = b.content;
+    if (d.hasEvoTable()) {
+        drawEvoTable(d, b.selectedMod);
+        return;
+    }
+    ImGui::TextWrapped("%s", tr("What the partner can learn after a battle in which it earned experience: one form per report. A link asks for the partner's base level or an attribute and, optionally, up to 2 forms at a DV level."));
+    if (ImGui::TreeNodeEx((std::string(tr("What do Lv. and DV Lv. mean?")) + "###evohelp").c_str(), ImGuiTreeNodeFlags_SpanAvailWidth)) {
+        drawEvoHelp();
+        ImGui::TreePop();
+    }
+    ImGui::Spacing();
+    const int count = static_cast<int>(d.evolutions().size());
+    if (S.selLink >= count) S.selLink = count - 1;
+    if (S.selLink < 0 && count > 0) S.selLink = 0;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(themeTextMuted(), "%s", trf("%d links", count).c_str());
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(em * 14);
+    ImGui::InputTextWithHint("##evofilter", tr("Search a form..."), S.filter, sizeof S.filter);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(em * 14);
+    const char *groups[2] = {tr("Group by earlier form"), tr("Group by tier")};
+    if (ImGui::BeginCombo("##evogroup", groups[S.group])) {
+        for (int g = 0; g < 2; g++)
+            if (ImGui::Selectable(groups[g], S.group == g)) S.group = g;
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!d.editable());
+    std::string picked;
+    if (choiceButton("addevo", std::string(ICON_PLUS "  ") + tr("Add a link: a form it learns"), em * 18, [&](const std::string &q) { return partnerFormChoices(ix, q); }, picked)) {
+        std::string why;
+        if (d.addEvolution(picked, why)) {
+            S.error.clear();
+            S.selLink = static_cast<int>(d.evolutions().size()) - 1;
+        } else S.error = why;
+    }
+    ImGui::EndDisabled();
+    // the links by group
+    std::vector<std::string> groupNames;
+    std::vector<std::vector<int>> members;
+    const std::string needle = lowered(S.filter);
+    for (int i = 0; i < count; i++) {
+        const PartnerDoc::Evo &e = d.evolutions()[static_cast<size_t>(i)];
+        std::vector<EvoNeedWord> words;
+        for (const PartnerDoc::Need &nd : e.needs) words.push_back({partnerFormTitle(ix, nd.digimon), nd.level});
+        const std::string title = partnerFormTitle(ix, e.digimon);
+        if (!needle.empty() && lowered(title + " " + evoSentence(d.title(), partnerStatNumber(e.stat), e.value, words)).find(needle) == std::string::npos) continue;
+        std::string g;
+        if (S.group == 0) g = e.needs.empty() ? std::string(tr("From the start")) : trf("After %s", words[0].name.c_str());
+        else {
+            g = evoTierWord(partnerStatNumber(e.stat), e.value, !e.needs.empty());
+            if (g.empty()) g = tr("Other links");
+        }
+        size_t at = 0;
+        while (at < groupNames.size() && groupNames[at] != g) at++;
+        if (at == groupNames.size()) {
+            groupNames.push_back(g);
+            members.emplace_back();
+        }
+        members[at].push_back(i);
+    }
+    const float listW = em * 24, height = std::max(em * 14, ImGui::GetContentRegionAvail().y - em * 4.5f);
+    ImGui::BeginChild("##evolist", ImVec2(listW, height), ImGuiChildFlags_Borders);
+    if (groupNames.empty()) ImGui::TextColored(themeTextMuted(), "%s", count == 0 ? tr("No links yet: add a form it learns.") : tr("No link matches the search."));
+    for (size_t g = 0; g < groupNames.size(); g++) {
+        if (!needle.empty()) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
+        else if (g == 0) ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+        if (!ImGui::CollapsingHeader((groupNames[g] + " (" + std::to_string(members[g].size()) + ")###evog" + std::to_string(g)).c_str())) continue;
+        for (const int i : members[g]) {
+            const PartnerDoc::Evo &e = d.evolutions()[static_cast<size_t>(i)];
+            std::string label = partnerFormTitle(ix, e.digimon) + "   " + evoRequirementShort(partnerStatNumber(e.stat), e.value);
+            for (const PartnerDoc::Need &nd : e.needs) label += "  + " + evoNeedShort(partnerFormTitle(ix, nd.digimon), nd.level);
+            if (ImGui::Selectable((label + "###evl" + std::to_string(i)).c_str(), S.selLink == i)) S.selLink = i;
+            if (ImGui::IsItemHovered()) {
+                std::vector<EvoNeedWord> words;
+                for (const PartnerDoc::Need &nd : e.needs) words.push_back({partnerFormTitle(ix, nd.digimon), nd.level});
+                uiTooltipText(evoSentence(d.title(), partnerStatNumber(e.stat), e.value, words).c_str());
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::SameLine();
+    ImGui::BeginChild("##evoone", ImVec2(0, height));
+    if (S.selLink < 0 || S.selLink >= count) {
+        ImGui::TextColored(themeTextMuted(), "%s", tr("Pick a link in the list to edit it."));
+    } else {
+        ImGui::BeginDisabled(!d.editable());
+        if (drawEvoRow(d, ix, S.selLink)) S.selLink = -1;
+        ImGui::EndDisabled();
+    }
+    ImGui::EndChild();
+    ImGui::Spacing();
+    const bool small = d.treeNodes().size() <= 12;
+    if (!small) ImGui::SetNextItemOpen(false, ImGuiCond_Once);
+    if (uiHeaderRow((std::string(tr("Diagram")) + "###partdiagram").c_str(), small ? ImGuiTreeNodeFlags_DefaultOpen : 0)) drawTree(d);
+}
+
+// "Techniques": the techniques each form of this mod has (its digimon.json), with a button to edit the form; the pair's techniques are in the DNA tab.
+void drawTechniques(PartnerDoc &d, const StageBrowser &b) {
+    const ContentIndex &ix = b.content;
+    ImGui::TextWrapped("%s", tr("The techniques of each form the partner has in this mod. Pick a technique by name in a slot to change it; the window's Save writes it into the form. A form keeps the technique of the Digimon it is based on in every slot you do not set. A form of the original game has its own techniques from the disc. The pair technique of each form is in the DNA tab."));
+    ImGui::Spacing();
+    std::vector<std::string> forms;
+    for (const PartnerDoc::TreeNode &n : d.treeNodes())
+        if (std::find(forms.begin(), forms.end(), n.form) == forms.end()) forms.push_back(n.form);
+    if (forms.empty() && !d.firstForm().empty()) forms.push_back(d.firstForm());
+    const std::string prefix = d.mod() + ":";
+    int own = 0;
+    for (const std::string &f : forms) {
+        if (!d.editable() || f.rfind(prefix, 0) != 0) continue;
+        own++;
+        std::string why;
+        ImGui::PushID(f.c_str());
+        ImGui::SeparatorText(partnerFormTitle(ix, f).c_str());
+        RecordDoc *form = formRecord(d.mod(), f, ix, why);
+        if (form == nullptr) {
+            ImGui::TextColored(themeError(), "%s", why.c_str());
+        } else {
+            if (form->changed()) ImGui::TextColored(themeWarn(), "%s", tr("This form's techniques are edited and not saved: the window's Save writes them."));
+            recordEditorRefsTable(*form, b, S.formsError);
+            if (form->refs() == 0) ImGui::TextColored(themeTextMuted(), "%s", tr("This form has no technique slots of its own."));
+            // the mod's own techniques this form uses: open each one's own editor (name, MP, power...)
+            const std::string prefix2 = d.mod() + ":";
+            std::vector<std::string> own2;
+            for (int r = 0; r < form->refs(); r++) {
+                const std::string res = form->refResult(r);
+                if (form->ref(r).tech && res.rfind(prefix2, 0) == 0 && std::find(own2.begin(), own2.end(), res) == own2.end()) own2.push_back(res);
+            }
+            for (const std::string &t : own2) {
+                std::string shown = recordRefTitle(ix, true, t);
+                if (ImGui::Button((std::string(ICON_PENCIL "  ") + trf("Edit the technique %s...", shown.c_str()) + "###edtech" + t).c_str())) recordEditorRequest(d.mod(), ContentType::Tech, t);
+                if (ImGui::IsItemHovered()) uiTooltipText(tr("This technique is the mod's own: its name, MP, power and the rest are in its own editor."));
+                ImGui::SameLine();
+            }
+            if (ImGui::Button((std::string(ICON_PENCIL "  ") + tr("Edit the form...") + "###edform").c_str())) recordEditorRequest(d.mod(), ContentType::Digimon, f);
+        }
+        ImGui::PopID();
+    }
+    if (!S.formsError.empty()) ImGui::TextColored(themeError(), "%s", S.formsError.c_str());
+    if (own == 0) ImGui::TextColored(themeTextMuted(), "%s", tr("No form of this mod yet: the forms of the original game keep their own techniques."));
+}
+
+// The tab bar of a partner (a team keeps its short single list).
+void drawPartnerTabs(PartnerDoc &d, const StageBrowser &b) {
+    if (!ImGui::BeginTabBar("##parttabs", ImGuiTabBarFlags_FittingPolicyScroll)) return;
+    struct Tab {
+        const char *label;
+        std::function<void()> body;
+    };
+    const std::vector<Tab> tabs = {
+        {tr("Summary"), [&] { drawSummary(d, b); }},
+        {tr("Forms and evolution"), [&] { drawFormsTab(d, b); }},
+        {tr("Pair / DNA"), [&] {
+             std::vector<std::string> forms;
+             for (const PartnerDoc::TreeNode &n : d.treeNodes())
+                 if (std::find(forms.begin(), forms.end(), n.form) == forms.end()) forms.push_back(n.form);
+             if (forms.empty() && !d.firstForm().empty()) forms.push_back(d.firstForm());
+             drawDnaPanel(("partner:" + d.mod() + ":" + d.key()).c_str(), d.editable() ? d.mod() : std::string(), forms, b.content);
+         }},
+        {tr("Digimon Lab"), [&] {
+             drawLabChart(d, b.content);
+             std::string form = d.firstForm();
+             const size_t colon = form.find(':');
+             if (d.editable() && colon != std::string::npos && form.compare(0, colon, d.mod()) == 0) { // W34j: the lab picture of the first form (also the chart's big picture)
+                 ImGui::Spacing();
+                 if (uiHeaderRow((std::string(tr("Digimon Lab picture")) + "###partlabpic").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) labPictureSlot(d.mod(), form.substr(colon + 1));
+             }
+         }},
+        {tr("Techniques"), [&] { drawTechniques(d, b); }},
+        {tr("Compatible equipment"), [&] { drawEquipment(d, b.content); }},
+        {tr("Pictures and model"), [&] { drawPictures(d, b.content); }},
+        {tr("Texts"), [&] { drawTexts(d); }},
+    };
+    for (int i = 0; i < static_cast<int>(tabs.size()); i++) {
+        const std::string id = std::string(tabs[static_cast<size_t>(i)].label) + "###parttab" + std::to_string(i);
+        if (ImGui::BeginTabItem(id.c_str(), nullptr, S.wantTab == i ? ImGuiTabItemFlags_SetSelected : 0)) {
+            S.tab = i;
+            ImGui::Spacing();
+            tabs[static_cast<size_t>(i)].body();
+            ImGui::EndTabItem();
+        }
+    }
+    S.wantTab = -1;
+    ImGui::EndTabBar();
+}
+
 } // namespace
 
 void partnerEditorRequest(const std::string &source, const std::string &key, bool team) {
@@ -830,7 +1544,23 @@ void partnerEditorRequest(const std::string &source, const std::string &key, boo
     S.wantTeam = team;
 }
 
+bool partnerEditorFormSetTech(const std::string &mod, const std::string &form, int slot, const std::string &tech, const ContentIndex &ix, std::string &why) {
+    RecordDoc *r = formRecord(mod, form, ix, why);
+    if (r == nullptr) return false;
+    if (slot < 0 || slot >= r->refs()) {
+        why = "the form has no such technique slot";
+        return false;
+    }
+    return r->setRef(slot, tech, why);
+}
+
+bool partnerEditorFormsChanged() { return formRecordsChanged(); }
+
+bool partnerEditorSaveForms(std::string &why) { return saveFormRecords(why); }
+
 bool partnerEditorIsOpen() { return S.open || S.wizOpen; }
+
+void partnerEditorShowTab(int tab) { S.wantTab = tab; }
 
 void partnerWizardRequest(const std::string &mod, int kind) {
     S.wizWant = true;
@@ -865,7 +1595,13 @@ void drawPartnerEditor(const StageBrowser &b) {
         S.message.clear();
         S.cells.clear();
         S.confirmClose = false;
+        S.sumDirty = true;
+        S.sumFixMsg.clear();
+        S.selLink = -1;
+        S.filter[0] = 0;
         std::string why;
+        S.forms.clear();
+        S.formsError.clear();
         if (!S.doc.open(S.wantSource, S.wantKey, S.wantTeam, &b.content, why)) S.error = why;
         S.open = true;
         ImGui::OpenPopup("###partnerEditor");
@@ -875,16 +1611,17 @@ void drawPartnerEditor(const StageBrowser &b) {
     const float em = ImGui::GetFontSize();
     const ImGuiViewport *vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(em * 58, vp->Size.y * 0.88f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(em * 64, vp->Size.y * 0.88f), ImGuiCond_Appearing);
     ImGui::SetNextWindowSizeConstraints(ImVec2(em * 40, em * 18), ImVec2(vp->Size.x * 0.95f, vp->Size.y * 0.95f));
     std::string title = d.isOpen() ? std::string(d.isTeam() ? tr("Team") : tr("Partner")) + " " + d.title() + (d.editable() ? " - " + d.mod() : " - " + std::string(tr("original game"))) : std::string(tr("Partner"));
     title += "###partnerEditor";
     if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
-        if (d.isOpen() && d.changed()) {
+        if (d.isOpen() && (d.changed() || formRecordsChanged())) {
             S.confirmClose = true;
             ImGui::OpenPopup("###partnerEditor");
         } else {
             S.open = false;
+            S.forms.clear();
             d.close();
         }
         return;
@@ -906,55 +1643,22 @@ void drawPartnerEditor(const StageBrowser &b) {
         if (d.isTeam()) {
             if (uiHeaderRow((std::string(tr("Members")) + "###partmembers").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTeam(d, b.content);
         } else {
-            if (uiHeaderRow((std::string(tr("Forms and evolution")) + "###partevo").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextColored(themeTextMuted(), "%s", trf("Unchanged values come from %s", partnerChoiceTitle(b.content, d.base()).c_str()).c_str());
-                if (d.editable()) {
-                    ImGui::SameLine();
-                    std::string picked;
-                    if (choiceButton("base", tr("Change where they come from..."), em * 16, [&](const std::string &) { return partnerOriginalChoices(); }, picked)) {
-                        std::string why;
-                        if (!d.setBase(picked, why)) S.error = why;
-                    }
-                    if (ImGui::IsItemHovered()) uiTooltipText(tr("An original partner: its art and its equipment bit stand in until this partner has its own. Changing it makes everything you have not set take the new one's."));
-                }
-                ImGui::AlignTextToFramePadding();
-                ImGui::TextColored(themeTextMuted(), "%s", tr("Starts as"));
-                ImGui::SameLine(em * 10);
-                ImGui::BeginDisabled(!d.editable());
-                drawFormPicker(d, b.content, "first", d.firstForm(), [&](const std::string &r, std::string &w) { return d.setFirstForm(r, w); });
-                ImGui::EndDisabled();
-                if (d.editable()) {
-                    const std::string orig = firstPartnerForm(d.base());
-                    if (!orig.empty()) {
-                        ImGui::SameLine();
-                        ImGui::TextColored(themeTextMuted(), "%s", (std::string(tr("Original (the base's):")) + " " + partnerFormTitle(b.content, orig)).c_str());
-                    }
-                }
-                ImGui::Spacing();
-                if (d.hasEvoTable()) {
-                    drawEvoTable(d, b.selectedMod);
-                } else {
-                    drawTree(d);
-                    if (d.editable()) {
-                        ImGui::Spacing();
-                        drawEvolution(d, b.content);
-                    }
-                }
-            }
-            if (uiHeaderRow((std::string(tr("Equipment")) + "###partequip").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawEquipment(d, b.content);
+            drawPartnerTabs(d, b);
         }
-        if (uiHeaderRow((std::string(tr("Texts")) + "###parttexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
+        if (d.isTeam() && uiHeaderRow((std::string(tr("Texts")) + "###parttexts").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawTexts(d);
         drawVerdict(d);
         ImGui::EndChild();
         ImGui::Separator();
         if (d.savable()) {
-            ImGui::BeginDisabled(!d.changed());
+            ImGui::BeginDisabled(!d.changed() && !formRecordsChanged());
             if (ImGui::Button((std::string(ICON_SAVE "  ") + tr("Save") + "###partsave").c_str())) {
                 std::string why;
-                S.messageOk = d.save(why);
+                S.messageOk = !d.changed() || d.save(why);
+                if (S.messageOk) S.messageOk = saveFormRecords(why); // the forms' techniques edited in their tab go with it
                 S.message = S.messageOk ? trf("Saved %s", d.file().c_str()) : why;
+                S.formsError.clear();
                 S.cells.clear();
+                S.sumDirty = true;
                 if (S.messageOk) { // the index shows the new name
                     S.change.mod = d.mod();
                     S.change.key = d.key();
@@ -966,13 +1670,13 @@ void drawPartnerEditor(const StageBrowser &b) {
             ImGui::SameLine();
         }
         if (ImGui::Button(trId("Close"))) {
-            if (d.changed()) S.confirmClose = true;
+            if (d.changed() || formRecordsChanged()) S.confirmClose = true;
             else close = true;
         }
         if (!S.message.empty()) {
             ImGui::SameLine();
             ImGui::TextColored(S.messageOk ? themeOk() : themeError(), "%s", S.message.c_str());
-        } else if (d.changed()) {
+        } else if (d.changed() || formRecordsChanged()) {
             ImGui::SameLine();
             ImGui::TextColored(themeWarn(), "%s", tr("Edited, not saved"));
         }
@@ -983,7 +1687,7 @@ void drawPartnerEditor(const StageBrowser &b) {
         ImGui::TextUnformatted(tr("This record has changes that are not saved."));
         if (ImGui::Button(trId("Save and close"))) {
             std::string why;
-            if (d.save(why)) close = true;
+            if ((!d.changed() || d.save(why)) && saveFormRecords(why)) close = true;
             else {
                 S.message = why;
                 S.messageOk = false;
@@ -1001,6 +1705,7 @@ void drawPartnerEditor(const StageBrowser &b) {
     }
     if (close) {
         S.open = false;
+        S.forms.clear();
         d.close();
         ImGui::CloseCurrentPopup();
     }

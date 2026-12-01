@@ -29,6 +29,8 @@ bool modelEditorViewByReference(const std::string &mod, const std::string &key);
 // own model/ folder or from its donors (model of A, motions of B, fill; model_doc.h modelEffective), buttons to play it by role, and the origin of each slot
 // (own / inherited / filled / missing) with "Inherit the common ones" for an own model. `key` is the Digimon's folder name in `mod`.
 void modelInlineView(const std::string &mod, const std::string &key, bool partner, const StageBrowser &b);
+// Call once a frame: frees the compact view's GL texture and scene when no form drew it the frame before (W28: nothing stays resident after a form closes).
+void modelInlineBeginFrame();
 // For the proof: processes a pending request as the window would on its first frame (without drawing) and says what it would show, then drops the viewers.
 struct ModelProbe {
     bool creating = false;   // the "Create the model" panel

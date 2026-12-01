@@ -20,6 +20,10 @@
 #include "records_model.h"
 #include "stage_browser.h"
 #include "emotes.h"
+#include "catalogue.h"
+#include "game_texts.h"
+#include "previews.h"
+#include "purposes.h"
 #include "theme.h"
 
 extern "C" {
@@ -127,7 +131,7 @@ std::string basedOn(const Builder &b, const ExtJson *obj) {
     std::string ref;
     if (base != nullptr && base->t == 1 && base->str != nullptr) ref = base->str;
     else if (base != nullptr && base->t == 0) ref = std::to_string(static_cast<long>(base->num));
-    return ref.empty() ? "" : trf("values come from %s", b.nameOf(ref).c_str());
+    return ref.empty() ? "" : trf("based on %s", b.nameOf(ref).c_str());
 }
 
 // The item added last takes its group (item_groups.h): the words of the group join its search text, so "weapons" finds every weapon.
@@ -145,6 +149,37 @@ void setEntryGroup(ContentEntry &e, const ItemGroup &g) {
 }
 
 std::string join(const std::string &a, const std::string &b) { return a.empty() ? b : b.empty() ? a : a + ", " + b; }
+
+// A text file's stem on disk is the language prefix and the file's base in lower case ("esdmg200": "es" + DMG200): what the file is for in the UI language,
+// else the stem as it is.
+std::string textTitle(const std::string &stem) {
+    const int file = gameTextFileOf(stem.size() > 2 ? stem.substr(2) : "");
+    return file >= 0 ? gameTextTitle(gameTextBase(file)) : stem;
+}
+
+// "item_prices" -> "Item prices": the table's own name in words, nothing more is claimed.
+std::string tableTitle(const std::string &name) {
+    std::string t = name;
+    for (char &c : t)
+        if (c == '_') c = ' ';
+    if (!t.empty()) t[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(t[0])));
+    return t;
+}
+
+// An original sprite folder: the character it shows ("Leomon (p047leom)"), what it is when the character table proves it, and the picture. Without a proven name the
+// row keeps the folder and says only what the file is.
+void originalSprite(Builder &b, const fs::path &data, const std::string &name) {
+    const fs::path dir = data / "sprites" / name;
+    SpriteIdentity id;
+    const bool known = spriteIdentity(catalogue(), name, id);
+    std::string kind = tr("field sprite");
+    if (known && id.from == CharacterEntry::NameFrom::PartnerSprite) kind = tr("partner field sprite");
+    std::string title = name;
+    if (known && !id.name.empty()) title = id.name + " (" + name + ")";
+    else if (known) kind += ", " + std::string(tr("no name proven"));
+    b.add(ContentType::Art, "", ContentOrigin::Original, name, title, kind + ", " + trf("%d frames", countFiles(dir, ".png")), dir.string(), true);
+    b.ix.entries.back().thumb = known && !id.thumbPng.empty() ? id.thumbPng : spriteDirThumb(dir.string());
+}
 
 // The original reference list data/content/<kind>.json: {"entries": {"dw3:item/1": {"eng": "...", ...}}}.
 void originalContent(Builder &b, const fs::path &data, const char *file, ContentType t) {
@@ -202,7 +237,7 @@ void originalTables(Builder &b, const fs::path &data) {
             if (rows != nullptr && (rows->t == 2 || rows->t == 4)) detail = trf("%d rows", rows->n);
             extJsonFree(&j);
         }
-        b.add(ContentType::Table, "", ContentOrigin::Original, name, name, detail, path.string(), false, path.string());
+        b.add(ContentType::Table, "", ContentOrigin::Original, name, tableTitle(name), join(name, detail), path.string(), false, path.string());
     }
 }
 
@@ -212,22 +247,29 @@ void originalFolders(Builder &b, const fs::path &data) {
     for (const std::string &name : subdirs(data / "partners")) // one bundle per original partner (docs/modding/README.en.md 6.2f)
         b.add(ContentType::Partner, "", ContentOrigin::Original, name, std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])))) + name.substr(1),
               tr("original partner"), (data / "partners" / name).string(), true);
-    for (const std::string &name : subdirs(data / "sprites"))
-        b.add(ContentType::Art, "", ContentOrigin::Original, name, name, std::string(tr("field sprite")) + ", " + trf("%d frames", countFiles(data / "sprites" / name, ".png")),
-              (data / "sprites" / name).string(), true);
-    for (const std::string &name : subdirs(data / "menus"))
-        b.add(ContentType::Art, "", ContentOrigin::Original, "menus/" + name, name, tr("menu screen"), (data / "menus" / name).string(), true);
-    {
+    for (const std::string &name : subdirs(data / "sprites")) originalSprite(b, data, name);
+    for (const std::string &name : subdirs(data / "menus")) {
+        const char *purpose = menuScreenPurpose(name.c_str());
+        b.add(ContentType::Art, "", ContentOrigin::Original, "menus/" + name, purpose != nullptr ? std::string(purpose) : name,
+              purpose != nullptr ? name + ", " + tr("menu screen") : name + ", " + tr("menu screen") + " (" + tr("use not proven") + ")", (data / "menus" / name).string(), true);
+        b.ix.entries.back().thumb = previewFirstPng((data / "menus" / name).string()); // W28: the screen's first exported piece
+    }
+    { // every original card's picture on its own row, named by the card (the aggregate "Card faces" row hid them)
         std::error_code ec;
-        int faces = 0;
-        for (const std::string &d : subdirs(data / "cards")) faces += fs::exists(data / "cards" / d / "face.png", ec) ? 1 : 0;
-        if (faces > 0) b.add(ContentType::Art, "", ContentOrigin::Original, "cards/faces", tr("Card faces"), trf("%d pictures", faces), (data / "cards").string(), true);
+        for (const std::string &d : subdirs(data / "cards")) {
+            const fs::path face = data / "cards" / d / "face.png";
+            if (!isOriginalKey(d, 'c') || !fs::exists(face, ec)) continue;
+            const std::string card = b.nameOf("dw3:card/" + std::to_string(std::atoi(d.c_str() + 1)));
+            b.add(ContentType::Art, "", ContentOrigin::Original, "cards/" + d, card == "dw3:card/" + std::to_string(std::atoi(d.c_str() + 1)) ? d : card, d + ", " + tr("card face"),
+                  (data / "cards" / d).string(), true);
+            b.ix.entries.back().thumb = face.string();
+        }
     }
     for (const std::string &name : filesWith(data / "text" / "eng", ".json")) {
         int n = 0;
         for (const std::string &l : subdirs(data / "text"))
             if (fs::exists(data / "text" / l / (name + ".json"))) n++;
-        b.add(ContentType::Text, "", ContentOrigin::Original, name, name, trf("%d languages", n), (data / "text" / "eng" / (name + ".json")).string(), false,
+        b.add(ContentType::Text, "", ContentOrigin::Original, name, textTitle(name), name + ", " + trf("%d languages", n), (data / "text" / "eng" / (name + ".json")).string(), false,
               (data / "text" / "eng" / (name + ".json")).string());
     }
     for (const std::string &name : subdirs(data / "digimon")) { // the exported model of each fighter: d<nnn>/model/model.json
@@ -237,10 +279,13 @@ void originalFolders(Builder &b, const fs::path &data) {
         b.add(ContentType::Model, "", ContentOrigin::Original, "dw3:model/" + std::to_string(id), b.nameOf("dw3:digimon/" + std::to_string(id)), tr("original model"),
               (data / "digimon" / name / "model").string(), true, (data / "digimon" / name / "model" / "model.json").string());
     }
-    for (const std::string &name : subdirs(data / "audio"))
-        b.add(ContentType::Audio, "", ContentOrigin::Original, name, name,
-              trf("%d samples", countFiles(data / "audio" / name, ".wav", "vag_")) + ", " + trf("%d songs", countFiles(data / "audio" / name, ".mid")),
+    for (const std::string &name : subdirs(data / "audio")) {
+        const char *purpose = audioBankPurpose(name.c_str());
+        b.add(ContentType::Audio, "", ContentOrigin::Original, name, purpose != nullptr ? std::string(purpose) + " (" + name + ")" : name,
+              trf("%d samples", countFiles(data / "audio" / name, ".wav", "vag_")) + ", " + trf("%d songs", countFiles(data / "audio" / name, ".mid")) +
+                  (purpose != nullptr ? "" : std::string(", ") + tr("use not proven")),
               (data / "audio" / name).string(), true);
+    }
 }
 
 bool isOriginalKey(const std::string &name, char letter) { // s330, c012, d383: a letter and three digits (reserved for the originals)
@@ -343,6 +388,26 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
         }
     }
     modContent(b, r, "teams.json", ContentType::Partner);
+    { // DNA pairs (content/dna.json, W33b): listed under Partners, each record an entry that opens the mod's "DNA pairs" window
+        ExtJson dj = ExtJson();
+        const fs::path dpath = dir / "content" / "dna.json";
+        if (readJson(dpath, dj)) {
+            const ExtJson *pairs = extJsonGet(&dj, "pairs");
+            for (int i = 0; pairs != nullptr && pairs->t == 2 && i < pairs->n; i++) {
+                auto word = [&](const char *k) { // the name the browser knows for the reference (an original's), else the key after the colon
+                    const ExtJson *v = extJsonGet(&pairs->v[i], k);
+                    const std::string full = v != nullptr && v->t == 1 && v->str != nullptr ? v->str : "";
+                    const auto known = b.names.find(full);
+                    if (known != b.names.end() && !known->second.empty()) return known->second;
+                    return full.substr(full.find(':') == std::string::npos ? 0 : full.find(':') + 1);
+                };
+                const std::string out = word("digimon");
+                b.add(ContentType::Partner, r->name, ContentOrigin::Own, std::string(r->name) + ":" + pairs->keys[i], std::string(tr("DNA")) + ": " + word("a") + " + " + word("b"),
+                      std::string(tr("DNA pair")) + ", " + word("tech") + (out.empty() ? "" : " -> " + out), dpath.string(), false, dpath.string(), "pairs", pairs->keys[i]);
+            }
+            extJsonFree(&dj);
+        }
+    }
     modContent(b, r, "techs.json", ContentType::Tech);
     modContent(b, r, "items.json", ContentType::Item);
     // cards: c<nnn> is an original card's picture, any other folder a new card
@@ -375,7 +440,7 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
             if (rows != nullptr && (rows->t == 2 || rows->t == 4)) detail = join(detail, trf("%d rows", rows->n));
             extJsonFree(&j);
         }
-        b.add(ContentType::Table, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, name, name, detail, file.string(), false, file.string());
+        b.add(ContentType::Table, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, name, tableTitle(name), join(name, detail), file.string(), false, file.string());
     }
     // art: sprites, menu pieces, loose images
     for (const std::string &name : subdirs(dir / "sprites")) {
@@ -384,9 +449,14 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
         b.add(ContentType::Art, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, name, name,
               std::string(original ? tr("recolours an original sprite") : tr("new sprite")) + ", " + trf("%d frames", countFiles(dir / "sprites" / name, ".png")),
               (dir / "sprites" / name).string(), true);
+        b.ix.entries.back().thumb = spriteDirThumb((dir / "sprites" / name).string());
     }
-    for (const std::string &name : subdirs(dir / "menus"))
-        b.add(ContentType::Art, r->name, ContentOrigin::Changed, "menus/" + name, name, tr("menu screen"), (dir / "menus" / name).string(), true);
+    for (const std::string &name : subdirs(dir / "menus")) {
+        const char *purpose = menuScreenPurpose(name.c_str());
+        b.add(ContentType::Art, r->name, ContentOrigin::Changed, "menus/" + name, purpose != nullptr ? std::string(purpose) : name,
+              purpose != nullptr ? name + ", " + tr("menu screen") : name + ", " + tr("menu screen") + " (" + tr("use not proven") + ")", (dir / "menus" / name).string(), true);
+        b.ix.entries.back().thumb = previewFirstPng((dir / "menus" / name).string());
+    }
     for (const std::string &name : subdirs(dir / "images"))
         b.add(ContentType::Art, r->name, ContentOrigin::Changed, "images/" + name, name, tr("loose images"), (dir / "images" / name).string(), true);
     // texts: one entry per file name, with the languages the mod writes it in
@@ -398,7 +468,7 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
         const bool original = fs::exists(data / "text" / "eng" / (kv.first + ".json"), ec);
         const std::string lang = kv.second.substr(0, kv.second.find(','));
         const fs::path file = dir / "text" / lang / (kv.first + ".json");
-        b.add(ContentType::Text, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, kv.first, kv.first, kv.second, file.string(), false, file.string());
+        b.add(ContentType::Text, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, kv.first, textTitle(kv.first), join(kv.first, kv.second), file.string(), false, file.string());
     }
     // 3D models: digimon/<key>/model/model.json (docs/modding/README.en.md 8.2)
     for (const std::string &key : subdirs(dir / "digimon")) {
@@ -428,7 +498,8 @@ void modEntries(Builder &b, const ModsReport *r, const StageBrowser &sb, int mod
     for (const std::string &name : subdirs(dir / "audio")) {
         std::error_code ec;
         const bool original = fs::exists(data / "audio" / name, ec);
-        b.add(ContentType::Audio, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, name, name,
+        const char *purpose = audioBankPurpose(name.c_str());
+        b.add(ContentType::Audio, r->name, original ? ContentOrigin::Changed : ContentOrigin::Own, name, purpose != nullptr ? std::string(purpose) + " (" + name + ")" : name,
               trf("%d samples", countFiles(dir / "audio" / name, ".wav", "vag_")) + ", " + trf("%d songs", countFiles(dir / "audio" / name, ".wav", "seq_")),
               (dir / "audio" / name).string(), true);
     }
@@ -469,7 +540,7 @@ std::string plainLabel(const std::string &key) {
     if (key == "mp") return tr("MP cost");
     if (key == "hp") return tr("HP");
     if (key == "ap") return tr("AP");
-    if (key == "base") return tr("values come from");
+    if (key == "base") return tr("based on");
     if (key == "price") return tr("price");
     if (key == "sellPrice") return tr("sell price");
     if (key == "power") return tr("power");
@@ -662,6 +733,36 @@ std::vector<std::pair<std::string, std::string>> contentSummary(const ContentEnt
         if (!strOf(&j, "effects").empty()) rows.emplace_back(tr("effects"), fighter("effects"));
         const ExtJson *mo = extJsonGet(&j, "motions");
         if (mo != nullptr && mo->t == 2) rows.emplace_back(tr("motion slots"), std::to_string(mo->n));
+        extJsonFree(&j);
+        rows.emplace_back(tr("from"), e.source.empty() ? tr("the original game") : e.source);
+        return rows;
+    }
+    if (haveJson && e.type == ContentType::Stage) { // a stage in words: what it is and how much it holds, never the file's raw members
+        auto count = [&](const char *key) -> int {
+            const ExtJson *v = extJsonGet(&j, key);
+            return v != nullptr && v->t == 4 ? v->n : 0; // a list (core/json.h)
+        };
+        auto stageName = [](long number) -> std::string {
+            char key[16];
+            std::snprintf(key, sizeof key, "s%03ld", number);
+            for (const OriginalStage &o : knownOriginalStages())
+                if (o.name == key) return o.title.empty() ? o.name : o.name + " " + o.title;
+            return key;
+        };
+        const std::string about = strOf(&j, "about");
+        if (!about.empty()) rows.emplace_back(tr("about"), about);
+        const ExtJson *fb = extJsonGet(&j, "fallback");
+        const ExtJson *fbStage = fb != nullptr ? extJsonGet(fb, "stage") : nullptr;
+        if (fbStage != nullptr && fbStage->t == 0) rows.emplace_back(tr("without the mod"), trf("the player goes to %s", stageName(static_cast<long>(fbStage->num)).c_str()));
+        const ExtJson *num = extJsonGet(&j, "stage");
+        if (num != nullptr && num->t == 0 && e.origin != ContentOrigin::Own) rows.emplace_back(tr("stage"), stageName(static_cast<long>(num->num)));
+        const struct {
+            const char *key, *label;
+        } kCounts[] = {{"spawns", TR_NOOP("spawn points")}, {"slots", TR_NOOP("exits and spots")}, {"actors", TR_NOOP("characters")},
+                       {"events", TR_NOOP("events")},      {"battles", TR_NOOP("battle zones")},   {"objects", TR_NOOP("map elements")},
+                       {"backgroundParts", TR_NOOP("background parts")}, {"floorParts", TR_NOOP("floor parts from the original game")}};
+        for (const auto &c : kCounts)
+            if (count(c.key) > 0) rows.emplace_back(tr(c.label), std::to_string(count(c.key)));
         extJsonFree(&j);
         rows.emplace_back(tr("from"), e.source.empty() ? tr("the original game") : e.source);
         return rows;

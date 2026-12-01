@@ -34,6 +34,18 @@ typedef struct Art {
 static Art *sArt[PC_PARTNER_LIMIT];
 static SprVram sVram;
 
+/* The lab pictures of the forms a mod adds (World Editor W34j): a 32x32, 4-bit picture each, in a slot of the same band */
+#define LAB_PICS_MAX 160
+typedef struct LabPic {
+    int id;
+    PaArt art;
+    SprSlot slot;
+    PaSheet sheet;
+} LabPic;
+static LabPic sLab[LAB_PICS_MAX];
+static void labPicsUpload(void);
+static int sLabCount;
+
 void pcPartnerArtsReset(void) {
     int i;
 
@@ -45,6 +57,8 @@ void pcPartnerArtsReset(void) {
             sArt[i] = NULL;
         }
     }
+    for (i = 0; i < sLabCount; i++) paFree(&sLab[i].art);
+    sLabCount = 0;
     sprVramReset(&sVram);
 }
 
@@ -135,11 +149,98 @@ int pcPartnerIconLoad(int partner, const char *file, const char *name) {
     return 0;
 }
 
+int pcLabPicLoad(int id, const char *file, const char *name) {
+    unsigned char *data = NULL;
+    size_t len = 0;
+    char why[200];
+    LabPic *l;
+    int reduced = 0, i;
+
+    for (i = 0; i < sLabCount; i++) {
+        if (sLab[i].id == id) return -1;
+    }
+    if (sLabCount >= LAB_PICS_MAX) {
+        plogLine("lab", "lab picture %s of %s rejected: at most %d lab pictures\n", file, name, LAB_PICS_MAX);
+        return -1;
+    }
+    if (tdReadFile(file, &data, &len) != 0) {
+        plogLine("lab", "lab picture %s of %s rejected: cannot read it; the lab draws a \"?\"\n", file, name);
+        return -1;
+    }
+    l = &sLab[sLabCount];
+    if (paLabFromPngFit(data, len, &l->art, &reduced, why, sizeof why) != 0) {
+        plogLine("lab", "lab picture %s of %s rejected: %s; the lab draws a \"?\"\n", file, name, why);
+        free(data);
+        return -1;
+    }
+    free(data);
+    if (reduced) plogLine("lab", "lab picture %s of %s: %d colours reduced to 16 (a 4-bit palette holds 16)\n", file, name, reduced);
+    if (sprVramAlloc(&sVram, PA_LAB_SIDE, PA_LAB_SIDE, &l->slot) != 0) {
+        plogLine("lab", "lab picture %s of %s rejected: the port's VRAM band has no room left; the lab draws a \"?\"\n", file, name);
+        paFree(&l->art);
+        return -1;
+    }
+    l->id = id;
+    paSheetBuild(&l->sheet, 0, l->slot.u, l->slot.v, l->slot.clutX - l->slot.x, l->slot.clutY - l->slot.y, 0, 0);
+    sLabCount++;
+    PLOG("lab", PLOG_MODS, "lab picture %s of %s (form %d): at VRAM (%d, %d), palette (%d, %d)\n", file, name, id, l->slot.imageX, l->slot.imageY, l->slot.clutX,
+         l->slot.clutY);
+    return 0;
+}
+
+int pcLabPicHas(int id) {
+    int i;
+
+    for (i = 0; i < sLabCount; i++) {
+        if (sLab[i].id == id) return 1;
+    }
+    return 0;
+}
+
+int pcLabPicDraw(SpriteDrawer *sprite, int id, int x, int y) {
+    s32 tx, ty;
+    int i;
+
+    for (i = 0; i < sLabCount; i++) {
+        if (sLab[i].id != id) continue;
+        tx = sprite->tpageX;
+        ty = sprite->tpageY;
+        sprite->setTexture(sLab[i].slot.x, sLab[i].slot.y);
+        sprite->draw((s32 *)&sLab[i].sheet, 0, x, y);
+        sprite->setTexture(tx, ty);
+        return 1;
+    }
+    return 0;
+}
+
+int pcLabPicRgba(int id, unsigned char *rgba) {
+    int i, px, py;
+
+    for (i = 0; i < sLabCount; i++) {
+        if (sLab[i].id != id) continue;
+        for (py = 0; py < PA_LAB_SIDE; py++) {
+            for (px = 0; px < PA_LAB_SIDE; px++) {
+                int idx = (sLab[i].art.img[py * sLab[i].art.rowHw + px / 4] >> ((px & 3) * 4)) & 15;
+                unsigned c = sLab[i].art.pal[idx];
+                unsigned char *o = rgba + 4 * (py * PA_LAB_SIDE + px);
+
+                o[0] = (unsigned char)((c & 31) * 255 / 31);
+                o[1] = (unsigned char)(((c >> 5) & 31) * 255 / 31);
+                o[2] = (unsigned char)(((c >> 10) & 31) * 255 / 31);
+                o[3] = idx == 0 && c == 0 ? 0 : 255;
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
 /* Sends every art to the band: the start of each screen that shows partners (the band holds nothing else there) */
 void pcPartnerArtsUpload(void) {
     int i;
 
     PLOG("partners", PLOG_MODS, "partner arts: upload\n");
+    labPicsUpload();
     for (i = PARTNER_COUNT; i < PC_PARTNER_LIMIT; i++) {
         Art *a = sArt[i];
         RECT r;
@@ -169,6 +270,25 @@ void pcPartnerArtsUpload(void) {
             r.h = (short)a->icon.h;
             LoadImage(&r, (u_long *)a->icon.img);
         }
+    }
+}
+
+static void labPicsUpload(void) {
+    int i;
+
+    for (i = 0; i < sLabCount; i++) {
+        RECT r;
+
+        r.x = (short)sLab[i].slot.clutX;
+        r.y = (short)sLab[i].slot.clutY;
+        r.w = 16;
+        r.h = 1;
+        LoadImage(&r, (u_long *)sLab[i].art.pal);
+        r.x = (short)sLab[i].slot.imageX;
+        r.y = (short)sLab[i].slot.imageY;
+        r.w = PA_CELL_HW;
+        r.h = PA_LAB_SIDE;
+        LoadImage(&r, (u_long *)sLab[i].art.img);
     }
 }
 

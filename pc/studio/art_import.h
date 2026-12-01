@@ -12,8 +12,8 @@
 
 #include "art_image.h"
 
-enum class ArtKind { Portrait, Icon, FieldSprite, Training, CardFace, ObjectPiece, MenuPiece, StageBackground, Material };
-constexpr int kArtKinds = 9;
+enum class ArtKind { Portrait, Icon, FieldSprite, Training, CardFace, ObjectPiece, MenuPiece, StageBackground, Material, LabPicture, PartnerField, GameImage };
+constexpr int kArtKinds = 12;
 
 struct ArtKindInfo {
     ArtKind kind;
@@ -39,6 +39,7 @@ struct ArtRequest {
     int materialSize = 32;   // material: the side of the square tile (8, 16, 32, 64 or 128: a divisor of the 128 px background tiles); key is the material's name
     int floor = 1;           // material: the floor value a painted square gets (0 closed, 1 flat, 2-7 and 16-23 ramps)
     std::string about;       // material: a note for the modder (materials/<name>.json "about")
+    bool gameClear = false;  // game image: the original's colour 0 is transparent (the PNG's tRNS), so the picture keeps a clear colour 0
     std::string category;    // material: grass, dirt, stone, wood, water or other: the group it has in the Assets dock (materials/<name>.json "category"; the game ignores it)
 };
 
@@ -80,11 +81,22 @@ bool artMenuPieces(const std::string &dataDir, const std::string &screen, std::v
 // export does not know the piece: the person then types the size.
 bool artMenuFill(const std::string &dataDir, ArtRequest &req, std::string &why);
 
+// W35c: the loose pictures of the game's export (<data>/images/<folder>/<file>/<NN>_<MM>.png and the original stage backgrounds images/field/stage/s<nnn>bg<nn>/<ii>.png), as
+// "folder/file/stem" (no .png), sorted; empty without an export. The loader (shim/image_data.c imgSubstitute) takes a replacement only at the original's size,
+// with at most the original's colours; its own palette then replaces the game's.
+std::vector<std::string> artGameImages(const std::string &dataDir);
+// Sets req.menuW, menuH, eightBit and gameClear from the original picture "req.key/req.sub" (key the folder path, sub the stem). False with the reason when the export lacks it.
+bool artGameImageFill(const std::string &dataDir, ArtRequest &req, std::string &why);
+
 // ---- what exists, for the target fields (S12: the importer never offers a name that makes something nothing uses) ----
 // The new stages of the mod (stage-v2 folders of stages/ with a stage.json; the "sNNN" folders are patches of original stages, which have no picture of their own).
 std::vector<std::string> artModStages(const std::string &mod);
 // The partners a picture can belong to: the mod's own (partners/<key>/partner.json), then the originals the export lists (<data>/partners/<name>/partner.json).
 std::vector<std::string> artPartnerTargets(const std::string &mod, const std::string &dataDir);
+// The forms a lab picture can belong to: the mod's own Digimon (digimon/<key>/digimon.json; the d<nnn> folders are changes of originals, which no lab picture replaces).
+std::vector<std::string> artFormTargets(const std::string &mod);
+// The forms a lab picture can go to: the mod's own forms, then the originals the lab's chart draws (d<nnn>: the mod patches their picture, W35b).
+std::vector<std::string> artLabFormTargets(const std::string &mod);
 // The cards a face can belong to: the mod's own (cards/<key>/card.json), then the originals c001 to c316.
 std::vector<std::string> artCardTargets(const std::string &mod);
 // The twelve gym trainings (the folders partner_train.c reads).

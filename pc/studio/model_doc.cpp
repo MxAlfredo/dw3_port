@@ -14,6 +14,7 @@
 #include "records_model.h"
 
 extern "C" {
+#include "../core/png_read.h"
 #include "../shim/model_bake.h"
 }
 
@@ -530,6 +531,50 @@ std::vector<int> motionSlotsOfScript(int script) {
     return out;
 }
 
+int motionGroupOfSlot(int slot) { return roleOf(slot).script; }
+
+std::string motionGroupName(int script) {
+    if (script == 13) script = 9; // scripts 9 and 13 share their slots
+    // the scripts nobody can name from the game's code get real examples read from the technique data (up to two original techniques that use them)
+    auto examples = [&](const std::vector<int> &scripts, const char *label) {
+        const std::vector<std::string> names = recordTechNamesOfScripts(scripts, 2);
+        if (names.empty()) return std::string();
+        const std::string who = names.size() > 1 ? trf("%s or %s", names[0].c_str(), names[1].c_str()) : names[0];
+        return trf("Techniques like %s (%s)", who.c_str(), label);
+    };
+    std::string text;
+    switch (script) {
+    case 5: return tr("Attack (script 5)");
+    case 6: return tr("Attack with an action effect (script 6)");
+    case 7: text = examples({7}, tr("script 7")); return text.empty() ? tr("Technique script 7") : text;
+    case 8: return tr("Triple-hit attack (script 8)");
+    case 9: text = examples({9, 13}, tr("scripts 9 and 13")); return text.empty() ? tr("Technique scripts 9 and 13") : text;
+    case 10: text = examples({10}, tr("script 10")); return text.empty() ? tr("Technique script 10") : text;
+    case 11: text = examples({11}, tr("script 11")); return text.empty() ? tr("Technique script 11") : text;
+    case 12: return tr("DNA (pair) technique, the Digimon that enters (script 12)");
+    default: return tr("Not used by the original game");
+    }
+}
+
+std::vector<MotionGroup> motionGroups() {
+    std::vector<MotionGroup> out;
+    for (int script : {5, 6, 7, 8, 9, 10, 11, 12}) {
+        MotionGroup g;
+        g.script = script;
+        g.slots = motionSlotsOfScript(script);
+        g.name = motionGroupName(script);
+        out.push_back(g);
+    }
+    return out;
+}
+
+int motionSequenceNext(const std::vector<int> &seq, int current) {
+    if (seq.empty()) return -1;
+    for (size_t i = 0; i + 1 < seq.size(); i++)
+        if (seq[i] == current) return seq[i + 1];
+    return seq[0]; // the last step (or a slot outside the sequence): the sequence starts again
+}
+
 std::string motionSlotName(int slot) {
     switch (slot) {
     case 0: return tr("Idle");
@@ -547,22 +592,12 @@ std::string motionSlotName(int slot) {
     default: break;
     }
     const SlotRole r = roleOf(slot);
-    const int step = slot - r.first + 1;
-    switch (r.script) {
-    case 5: return trf("Attack (script 5), step %d", step);
-    case 6: return trf("Attack with an action effect (script 6), step %d", step);
-    case 7: return trf("Technique script 7, step %d", step);
-    case 8: return trf("Triple-hit attack (script 8), step %d", step);
-    case 9: return trf("Technique scripts 9 and 13, step %d", step);
-    case 10: return trf("Technique script 10, step %d", step);
-    case 11: return trf("Technique script 11, step %d", step);
-    case 12: return trf("Technique script 12 (on a second model), step %d", step);
-    default: return tr("Not used by the original game");
-    }
+    if (r.script == 0) return tr("Not used by the original game");
+    return trf("%s, step %d", motionGroupName(r.script).c_str(), slot - r.first + 1);
 }
 
 std::string motionSlotLabel(int slot) {
-    return trf("Slot %d", slot) + ": " + motionSlotName(slot);
+    return motionSlotName(slot) + " " + trf("(slot %d)", slot); // the name first; the number stays for searching and for the scripts
 }
 
 std::string motionSlotEvidence(int slot) {
@@ -589,7 +624,7 @@ std::string motionSlotEvidence(int slot) {
     case 9: return tr("Measured in the game's battle scripts: techniques whose script is 9 or 13.");
     case 10: return tr("Measured in the game's battle scripts: techniques whose script is 10.");
     case 11: return tr("Measured in the game's battle scripts: techniques whose script is 11.");
-    case 12: return tr("Measured in the game's battle scripts: script 12 acts on a second model; what that model is has not been proven.");
+    case 12: return tr("Read from the game's battle scripts: the DNA (pair) technique's script 12 acts on a third model, the Digimon that enters (model 0 is the caster, model 1 its partner, model 2 the result).");
     default: return tr("No script or code of the original fighters asks for this slot and no motions file has it: the original game does not use it.");
     }
 }
@@ -774,5 +809,102 @@ bool modelInheritCommon(const std::string &mod, const std::string &modDir, const
         added.clear();
         return false;
     }
+    return true;
+}
+
+// ---- W35c: the person's own texture and glTF ----
+
+namespace {
+
+// A uri of a glTF that is a plain relative file next to it: no scheme, no data:, no absolute path, no "..".
+bool plainRelativeUri(const std::string &u) {
+    if (u.empty() || u[0] == '/' || u[0] == '\\' || u.find("..") != std::string::npos || u.find(':') != std::string::npos || u.find('%') != std::string::npos) return false;
+    return true;
+}
+
+// The uris of "buffers" and "images" of a glTF, in order; `ok` false when the file is not a JSON glTF.
+bool gltfUris(const std::string &text, std::vector<std::string> &buffers, std::vector<std::string> &images, bool &hasMesh) {
+    ExtJson j;
+    if (text.empty() || extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) return false;
+    const ExtJson *m = extJsonGet(&j, "meshes");
+    hasMesh = m != nullptr && m->t == 4 && m->n > 0;
+    for (const char *name : {"buffers", "images"}) {
+        const ExtJson *a = extJsonGet(&j, name);
+        for (int i = 0; a != nullptr && a->t == 4 && i < a->n; i++) {
+            const std::string u = strOf(&a->v[i], "uri");
+            if (!u.empty() && u.rfind("data:", 0) != 0) (name[0] == 'b' ? buffers : images).push_back(u);
+        }
+    }
+    extJsonFree(&j);
+    return true;
+}
+
+} // namespace
+
+std::string modelTextureName(const std::string &folder, const std::string &gltfFile) {
+    std::vector<std::string> b, im;
+    bool mesh = false;
+    if (gltfFile.size() > 5 && gltfFile.compare(gltfFile.size() - 5, 5, ".gltf") == 0 && gltfUris(readAll(folder + "/" + gltfFile), b, im, mesh) && !im.empty() && plainRelativeUri(im.front()) &&
+        im.front().size() > 4 && im.front().compare(im.front().size() - 4, 4, ".png") == 0)
+        return im.front();
+    return "model.png";
+}
+
+bool modelReplaceTexture(const std::string &folder, const std::string &gltfFile, const std::string &srcPng, const std::string &originalFolder, std::string &written, std::string &why) {
+    const std::string bytes = readAll(srcPng);
+    if (bytes.empty()) { why = tr("The file cannot be read."); return false; }
+    PngImage img;
+    char reason[200];
+    if (pngReadPicture(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), &img, reason, sizeof reason) != 0) {
+        why = trf("This is not a PNG the baker reads (8-bit, indexed or truecolor): %s", reason);
+        return false;
+    }
+    const int w = img.w, h = img.h;
+    pngImageFree(&img);
+    if (w < 8 || h < 8 || w > 4096 || h > 4096) { why = trf("The texture is %dx%d: it must be between 8 and 4096 pixels a side.", w, h); return false; }
+    if (!originalFolder.empty()) {
+        const std::string orig = readAll(originalFolder + "/model.png");
+        PngImage o;
+        if (!orig.empty() && pngReadPicture(reinterpret_cast<const uint8_t *>(orig.data()), orig.size(), &o, nullptr, 0) == 0) {
+            const int ow = o.w, oh = o.h;
+            pngImageFree(&o);
+            if (ow != w || oh != h) {
+                why = trf("The texture is %dx%d and the original's is %dx%d: keep the original's size and UV layout (paint over its model.png), or bring your own glTF.", w, h, ow, oh);
+                return false;
+            }
+        }
+    }
+    written = modelTextureName(folder, gltfFile);
+    std::error_code ec;
+    fs::create_directories(fs::path(folder) / fs::path(written).parent_path(), ec);
+    std::ofstream out(fs::path(folder) / written, std::ios::binary);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    if (!out) { why = trf("Could not write %s", written.c_str()); return false; }
+    return true;
+}
+
+bool modelBringGltf(const std::string &folder, const std::string &gltfFile, const std::string &srcGltf, std::string &why) {
+    const std::string text = readAll(srcGltf);
+    std::vector<std::string> buffers, images;
+    bool mesh = false;
+    if (!gltfUris(text, buffers, images, mesh)) { why = tr("This is not a glTF 2.0 JSON file (a .glb is not read here: export a .gltf with a separate .bin and PNG)."); return false; }
+    if (!mesh) { why = tr("The glTF has no mesh."); return false; }
+    const fs::path from = fs::path(srcGltf).parent_path();
+    std::vector<std::string> files = buffers;
+    files.insert(files.end(), images.begin(), images.end());
+    std::error_code ec;
+    for (const std::string &f : files) {
+        if (!plainRelativeUri(f)) { why = trf("The glTF names %s: a file next to it with a plain relative name is needed.", f.c_str()); return false; }
+        if (!fs::is_regular_file(from / f, ec)) { why = trf("The glTF names %s, which is not next to it.", f.c_str()); return false; }
+    }
+    fs::create_directories(folder, ec);
+    for (const std::string &f : files) {
+        fs::create_directories((fs::path(folder) / f).parent_path(), ec);
+        fs::copy_file(from / f, fs::path(folder) / f, fs::copy_options::overwrite_existing, ec);
+        if (ec) { why = trf("Could not write %s", f.c_str()); return false; }
+    }
+    std::ofstream out(fs::path(folder) / gltfFile, std::ios::binary);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    if (!out) { why = trf("Could not write %s", gltfFile.c_str()); return false; }
     return true;
 }

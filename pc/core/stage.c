@@ -96,6 +96,9 @@ void coreStageFree(CoreStage *s) {
     listFree(&s->hiddenSpots);
     pngImageFree(&s->floor);
     pngImageFree(&s->floor1);
+    pngImageFree(&s->floorBase);
+    pngImageFree(&s->floor1Base);
+    free(s->floorCover);
     pngImageFree(&s->triggers);
     pngImageFree(&s->areas);
     pngImageFree(&s->background);
@@ -359,10 +362,10 @@ static int readPlane(const char *dir, const char *name, int required, int pictur
 
 /* the mask PNGs the parts name, read as they are (a missing or unreadable one stays out: the validator and the game say so) */
 static void loadMasks(CoreStage *s, const char *dir) {
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    int n = coreStageBackgroundParts(s, parts, CORE_PARTS_MAX), i;
+    CoreBackgroundPart *parts;
+    int n = coreStageBackgroundPartList(s, &parts, NULL), i;
 
-    for (i = 0; i < n && i < CORE_PARTS_MAX; i++) {
+    for (i = 0; i < n; i++) {
         char path[1500];
         uint8_t *data = NULL;
         size_t len = 0;
@@ -373,6 +376,7 @@ static void loadMasks(CoreStage *s, const char *dir) {
         if (len > 0) coreStageFileSet(s, parts[i].mask, data, len);
         free(data);
     }
+    free(parts);
 }
 
 int coreStageLoad(CoreStage *s, const char *dir, char *err, size_t errSize) {
@@ -841,15 +845,21 @@ static int readPart(const CoreStage *cs, const ExtJson *e, CoreBackgroundPart *o
 int coreBackgroundPartWidth(const CoreBackgroundPart *q) { return q->fw * (q->rx > 1 ? q->rx : 1); }
 int coreBackgroundPartHeight(const CoreBackgroundPart *q) { return q->fh * (q->ry > 1 ? q->ry : 1); }
 
-int coreStageBackgroundParts(const CoreStage *s, CoreBackgroundPart *out, int cap) {
+int coreStageBackgroundPartList(const CoreStage *s, CoreBackgroundPart **out, int *listed) {
     const ExtJson *l = extJsonGet(&s->other, "backgroundParts");
+    CoreBackgroundPart *all;
     int i, n = 0;
 
+    *out = NULL;
+    if (listed != NULL) *listed = 0;
     if (l == NULL || l->t != 4) return 0;
-    for (i = 0; i < l->n && n < cap; i++) {
-        if (readPart(s, &l->v[i], &out[n])) n++;
+    if (listed != NULL) *listed = l->n;
+    if (l->n <= 0 || (all = (CoreBackgroundPart *)calloc((size_t)l->n, sizeof *all)) == NULL) return 0;
+    for (i = 0; i < l->n; i++) {
+        if (readPart(s, &l->v[i], &all[n])) n++;
     }
-    return l->n;
+    *out = all;
+    return n;
 }
 
 /* ---- a copy of an original stage as a new stage (ADR-019 section 3) ---- */
@@ -896,6 +906,178 @@ static int cloneImage(const PngImage *src, PngImage *dst) {
     dst->px = (uint8_t *)malloc(n > 0 ? n : 1);
     if (dst->px == NULL) return -1;
     memcpy(dst->px, src->px, n);
+    return 0;
+}
+
+/* ---- floor by reference (W32, ADR-021 am. 1) ---- */
+
+static int readFloorPart(const ExtJson *e, CoreFloorPart *o) {
+    const ExtJson *st = extJsonGet(e, "stage"), *fr = extJsonGet(e, "from"), *to = extJsonGet(e, "to"), *pl = extJsonGet(e, "planes");
+    int i;
+
+    memset(o, 0, sizeof *o);
+    if (e->t != 2 || to == NULL || to->t != 4 || to->n != 2 || !isWhole(st, 1, 65535) || fr == NULL || fr->t != 4 || fr->n != 4) return 0;
+    for (i = 0; i < 4; i++) {
+        if (!isWhole(&fr->v[i], i < 2 ? 0 : 1, 65535)) return 0;
+    }
+    for (i = 0; i < 2; i++) {
+        if (!isWhole(&to->v[i], 0, 65535)) return 0;
+    }
+    o->planes = CORE_FLOOR_PLANE_1 | CORE_FLOOR_PLANE_2;
+    if (pl != NULL) {
+        if (pl->t != 4 || pl->n < 1 || pl->n > 2) return 0;
+        o->planes = 0;
+        for (i = 0; i < pl->n; i++) {
+            const ExtJson *n = &pl->v[i];
+
+            if (n->t != 1 || n->str == NULL) return 0;
+            if (!strcmp(n->str, "floor")) o->planes |= CORE_FLOOR_PLANE_1;
+            else if (!strcmp(n->str, "floor1")) o->planes |= CORE_FLOOR_PLANE_2;
+            else return 0;
+        }
+    }
+    o->stage = (int)st->num;
+    o->fx = (int)fr->v[0].num;
+    o->fy = (int)fr->v[1].num;
+    o->fw = (int)fr->v[2].num;
+    o->fh = (int)fr->v[3].num;
+    o->tx = (int)to->v[0].num;
+    o->ty = (int)to->v[1].num;
+    return 1;
+}
+
+int coreStageFloorPartList(const CoreStage *s, CoreFloorPart **out, int *listed) {
+    const ExtJson *l = extJsonGet(&s->other, "floorParts");
+    CoreFloorPart *all;
+    int i, n = 0;
+
+    *out = NULL;
+    if (listed != NULL) *listed = 0;
+    if (l == NULL || l->t != 4) return 0;
+    if (listed != NULL) *listed = l->n;
+    if (l->n <= 0 || (all = (CoreFloorPart *)calloc((size_t)l->n, sizeof *all)) == NULL) return 0;
+    for (i = 0; i < l->n; i++) {
+        if (readFloorPart(&l->v[i], &all[n])) n++;
+    }
+    *out = all;
+    return n;
+}
+
+static void floorNote(CoreFloorNote note, void *ud, const char *fmt, ...) {
+    char line[300];
+    va_list ap;
+
+    if (note == NULL) return;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof line, fmt, ap);
+    va_end(ap);
+    note(ud, line);
+}
+
+/* the exported plane `name` of an original stage (an absent file leaves it empty: 0) */
+static int readSourceFloor(const char *dataDir, int stage, const char *name, PngImage *im) {
+    char dir[1400];
+
+    memset(im, 0, sizeof *im);
+    snprintf(dir, sizeof dir, "%s/stages/s%03d", dataDir, stage);
+    return readPlane(dir, name, 0, 0, im, NULL, 0) == 0 && im->px != NULL;
+}
+
+int coreStageComposeFloor(CoreStage *s, const char *dataDir, int (*stageExists)(int), CoreFloorNote note, void *ud, int *drawn, char *err, size_t errSize) {
+    CoreFloorPart *parts;
+    PngImage src, src1;
+    int n, p, have = 0, have1 = 0, srcStage = -1, rc = 0, copied = 0, x, y;
+    const int w = s->floor.w, h = s->floor.h;
+
+    if (drawn != NULL) *drawn = 0;
+    memset(&src, 0, sizeof src);
+    memset(&src1, 0, sizeof src1);
+    if (s->floorComposed || s->floor.px == NULL || dataDir == NULL || dataDir[0] == '\0') return 0;
+    n = coreStageFloorPartList(s, &parts, NULL);
+    if (n == 0) return 0;
+    for (p = 0; p < n && rc == 0; p++) {
+        const CoreFloorPart *q = &parts[p];
+        int copy1;
+
+        if (stageExists != NULL && !stageExists(q->stage)) {
+            say(err, errSize, "/floorParts/%d: the stage %d is not a stage of the game", p, q->stage);
+            rc = -1;
+            break;
+        }
+        if (q->stage != srcStage) {
+            pngImageFree(&src);
+            pngImageFree(&src1);
+            have = readSourceFloor(dataDir, q->stage, "floor.png", &src);
+            have1 = readSourceFloor(dataDir, q->stage, "floor1.png", &src1);
+            srcStage = q->stage;
+        }
+        if (!have) {
+            floorNote(note, ud, "/floorParts/%d: the floor of the stage %d is not in your exported data (stages/s%03d/floor.png): the part is skipped and the mod's own floor stays there", p, q->stage, q->stage);
+            continue;
+        }
+        if ((long long)q->fx + q->fw > src.w || (long long)q->fy + q->fh > src.h) {
+            say(err, errSize, "/floorParts/%d: the rectangle [%d, %d, %d, %d] reaches outside the floor of the stage %d (%d x %d)", p, q->fx, q->fy, q->fw, q->fh, q->stage, src.w, src.h);
+            rc = -1;
+            break;
+        }
+        if ((long long)q->tx + q->fw > w || (long long)q->ty + q->fh > h) {
+            say(err, errSize, "/floorParts/%d: the part ends at (%lld, %lld), outside the map (%d x %d)", p, (long long)q->tx + q->fw, (long long)q->ty + q->fh, w, h);
+            rc = -1;
+            break;
+        }
+        if (!s->floorComposed) { /* the first cell to copy: the mod's own planes are kept for the save */
+            if (cloneImage(&s->floor, &s->floorBase) || cloneImage(&s->floor1, &s->floor1Base) || (s->floorCover = (uint8_t *)calloc((size_t)w * (size_t)h, 1)) == NULL) {
+                say(err, errSize, "out of memory");
+                rc = -1;
+                break;
+            }
+            s->floorComposed = 1;
+        }
+        copy1 = (q->planes & CORE_FLOOR_PLANE_2) && have1 && src1.w == src.w && src1.h == src.h;
+        if (copy1 && s->floor1.px == NULL) { /* the stage had no second floor: it gets a closed one the size of the map, and the part's cells go in it */
+            if (cloneImage(&s->floor, &s->floor1)) {
+                say(err, errSize, "out of memory");
+                rc = -1;
+                break;
+            }
+            memset(s->floor1.px, 0, (size_t)w * (size_t)h);
+        }
+        for (y = 0; y < q->fh; y++) {
+            for (x = 0; x < q->fw; x++) {
+                size_t di = (size_t)(q->ty + y) * (size_t)w + (size_t)(q->tx + x), si = (size_t)(q->fy + y) * (size_t)src.w + (size_t)(q->fx + x);
+
+                if (q->planes & CORE_FLOOR_PLANE_1) {
+                    s->floor.px[di] = src.px[si];
+                    s->floorCover[di] |= 1;
+                }
+                if (copy1 && s->floor1.w == w && s->floor1.h == h) {
+                    s->floor1.px[di] = src1.px[si];
+                    s->floorCover[di] |= 2;
+                }
+            }
+        }
+        copied++;
+    }
+    pngImageFree(&src);
+    pngImageFree(&src1);
+    free(parts);
+    if (drawn != NULL) *drawn = copied;
+    return rc;
+}
+
+/* the planes coreStageSave writes: the mod's own floors, with the cells a part put there taken back out (the original's cells are never saved) */
+static int saveFloorPlane(const PngImage *now, const PngImage *base, uint8_t bit, const uint8_t *cover, PngImage *out) {
+    size_t n, i;
+
+    if (base->px == NULL) {
+        memset(out, 0, sizeof *out); /* the mod had no such plane: a plane the parts made is not the mod's */
+        return 0;
+    }
+    if (cloneImage(now, out)) return -1;
+    n = (size_t)now->w * (size_t)now->h;
+    for (i = 0; i < n && out->px != NULL && base->w == now->w && base->h == now->h; i++) {
+        if (cover[i] & bit) out->px[i] = base->px[i];
+    }
     return 0;
 }
 
@@ -1793,9 +1975,24 @@ int coreStageSave(const CoreStage *s, const char *dir, char *err, size_t errSize
         say(err, errSize, "%s/floor.png: a stage needs a floor", dir);
         return -1;
     }
-    if (savePlane(dir, "floor.png", &s->floor, err, errSize) || savePlane(dir, "floor1.png", &s->floor1, err, errSize) || savePlane(dir, "areas.png", &s->areas, err, errSize) ||
-        savePlane(dir, "triggers.png", &s->triggers, err, errSize) || savePlane(dir, "background.png", &s->background, err, errSize))
-        return -1;
+    {
+        PngImage f0 = s->floor, f1 = s->floor1;
+        int bad;
+
+        if (s->floorComposed && (saveFloorPlane(&s->floor, &s->floorBase, 1, s->floorCover, &f0) || saveFloorPlane(&s->floor1, &s->floor1Base, 2, s->floorCover, &f1))) {
+            pngImageFree(&f0);
+            say(err, errSize, "out of memory");
+            return -1;
+        }
+        bad = savePlane(dir, "floor.png", &f0, err, errSize) || savePlane(dir, "floor1.png", &f1, err, errSize);
+        if (s->floorComposed) {
+            pngImageFree(&f0);
+            pngImageFree(&f1);
+        }
+        if (bad || savePlane(dir, "areas.png", &s->areas, err, errSize) || savePlane(dir, "triggers.png", &s->triggers, err, errSize) ||
+            savePlane(dir, "background.png", &s->background, err, errSize))
+            return -1;
+    }
     return saveFiles(s, dir, err, errSize);
 }
 
@@ -1870,6 +2067,46 @@ static void checkMaterialPart(const CoreStage *s, const ExtJson *e, const char *
         prob(p, 0, path, "\"from\" leaves the material's %d x %d picture", mat->size, mat->size);
 }
 
+/* "floorParts" (W32): the shape of each entry and that the destination lies inside the stage's map; the source rectangle is judged by the game, which has the original's floor */
+static void checkFloorParts(const CoreStage *s, CoreProblems *p) {
+    const ExtJson *l = extJsonGet(&s->other, "floorParts");
+    int i;
+
+    if (l == NULL) return;
+    if (l->t != 4) {
+        prob(p, 0, "/floorParts", "\"floorParts\" must be a list of {\"stage\", \"from\": [x, y, w, h], \"to\": [x, y]}");
+        return;
+    }
+    for (i = 0; i < l->n; i++) {
+        const ExtJson *e = &l->v[i];
+        CoreFloorPart q;
+        char path[64];
+        int k;
+
+        snprintf(path, sizeof path, "/floorParts/%d", i);
+        if (e->t != 2) {
+            prob(p, 0, path, "a floor part is an object {\"stage\", \"from\": [x, y, w, h], \"to\": [x, y]}");
+            continue;
+        }
+        for (k = 0; k < e->n; k++) {
+            const char *key = e->keys[k];
+
+            if (strcmp(key, "stage") && strcmp(key, "from") && strcmp(key, "to") && strcmp(key, "planes")) {
+                char kp[96];
+
+                snprintf(kp, sizeof kp, "%s/%s", path, key);
+                prob(p, 0, kp, "\"%s\" is not a member of a floor part (stage, from, to, planes)", key);
+            }
+        }
+        if (!readFloorPart(e, &q)) {
+            prob(p, 0, path, "a floor part needs \"stage\" (1 to 65535), \"from\" [x, y, w, h] (whole pixels, w and h from 1), \"to\" [x, y] and, optionally, \"planes\" (a list of \"floor\" and \"floor1\")");
+            continue;
+        }
+        if (s->floor.px != NULL && ((long long)q.tx + q.fw > s->floor.w || (long long)q.ty + q.fh > s->floor.h))
+            prob(p, 0, path, "the part ends at (%lld, %lld), outside the map (%d x %d): move it or make it smaller", (long long)q.tx + q.fw, (long long)q.ty + q.fh, s->floor.w, s->floor.h);
+    }
+}
+
 /* "backgroundParts" (ADR-021): the shape of each entry and that the destination lies inside the stage's map; the source rectangle is judged by the game, which has the
    original's picture */
 static void checkParts(const CoreStage *s, CoreProblems *p) {
@@ -1881,8 +2118,7 @@ static void checkParts(const CoreStage *s, CoreProblems *p) {
         prob(p, 0, "/backgroundParts", "\"backgroundParts\" must be a list of {\"stage\", \"from\": [x, y, w, h], \"to\": [x, y]}");
         return;
     }
-    if (l->n > CORE_PARTS_MAX) prob(p, 0, "/backgroundParts", "a stage takes at most %d background parts (it has %d)", CORE_PARTS_MAX, l->n);
-    for (i = 0; i < l->n && i < CORE_PARTS_MAX; i++) {
+    for (i = 0; i < l->n; i++) {
         const ExtJson *e = &l->v[i];
         CoreBackgroundPart q;
         char path[64];
@@ -2001,17 +2237,17 @@ static void checkPieces(const CoreStage *s, CoreProblems *p) {
         k = extJsonGet(e, "bounds");
         if (k == NULL || k->t != 4 || k->n != 4) prob(p, 1, path, "the record \"%s\" needs \"bounds\": [x, y, w, h]", j->str);
         if ((k = extJsonGet(e, "part")) != NULL) {
-            CoreBackgroundPart q, all[CORE_PARTS_MAX];
+            CoreBackgroundPart q, *all;
             int found = 0, np;
 
             if (!readPart(s, k, &q)) {
                 prob(p, 1, path, "the record \"%s\" has a \"part\" that is not {\"stage\", \"from\", \"to\"}", j->str);
             } else {
-                np = coreStageBackgroundParts(s, all, CORE_PARTS_MAX);
-                if (np > CORE_PARTS_MAX) np = CORE_PARTS_MAX;
+                np = coreStageBackgroundPartList(s, &all, NULL);
                 for (m = 0; m < np && !found; m++) {
                     found = all[m].stage == q.stage && all[m].fx == q.fx && all[m].fy == q.fy && all[m].fw == q.fw && all[m].fh == q.fh && all[m].tx == q.tx && all[m].ty == q.ty;
                 }
+                free(all);
                 if (!found) prob(p, 1, path, "the record \"%s\": its background part [%d, %d, %d, %d] at (%d, %d) is not in \"backgroundParts\" any more", j->str, q.fx, q.fy, q.fw, q.fh, q.tx, q.ty);
             }
         }
@@ -2113,6 +2349,7 @@ static void checkHeader(const CoreStage *s, CoreProblems *p) {
         }
     }
     checkParts(s, p);
+    checkFloorParts(s, p);
     checkPieces(s, p);
     if ((j = extJsonGet(&s->other, "music")) != NULL) {
         if (j->t != 2) {

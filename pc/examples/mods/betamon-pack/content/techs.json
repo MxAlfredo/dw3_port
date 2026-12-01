@@ -39,6 +39,58 @@
         "eng": "Lightning from the horn.",
         "es-419": "Un rayo desde el cuerno."
       }
+    },
+    "torrent-dragon": {
+      "base": "dw3:tech/374",
+      "mp": 100,
+      "name": {
+        "eng": "Torrent Dragon",
+        "es-419": "Dragón de Torrente"
+      },
+      "description": {
+        "eng": "The DNA technique of Seadramon and ExVeemon: Paildramon.",
+        "es-419": "Técnica ADN de Seadramon y ExVeemon: Paildramon."
+      },
+      "power": 500
+    },
+    "wave-howl": {
+      "base": "dw3:tech/433",
+      "mp": 80,
+      "name": {
+        "eng": "Wave Howl",
+        "es-419": "Aullido de Ola"
+      },
+      "description": {
+        "eng": "The DNA technique of Seadramon and Grizzmon: BladeGarurumon.",
+        "es-419": "Técnica ADN de Seadramon y Grizzmon: BladeGarurumon."
+      },
+      "power": 160
+    },
+    "storm-serpent": {
+      "base": "dw3:tech/376",
+      "mp": 150,
+      "name": {
+        "eng": "Storm Serpent",
+        "es-419": "Serpiente de Tormenta"
+      },
+      "description": {
+        "eng": "The DNA technique of MegaSeadramon and WarGrowlmon: MegaGargomon.",
+        "es-419": "Técnica ADN de MegaSeadramon y WarGrowlmon: MegaGargomon."
+      },
+      "power": 340
+    },
+    "tidal-cannon": {
+      "base": "dw3:tech/376",
+      "mp": 160,
+      "name": {
+        "eng": "Tidal Cannon",
+        "es-419": "Cañón de Marea"
+      },
+      "description": {
+        "eng": "The DNA technique of MegaSeadramon and Digitamamon: MegaGargomon.",
+        "es-419": "Técnica ADN de MegaSeadramon y Digitamamon: MegaGargomon."
+      },
+      "power": 360
     }
   }
 }

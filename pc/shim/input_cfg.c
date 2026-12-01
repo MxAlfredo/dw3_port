@@ -136,7 +136,7 @@ static const size_t PAD_OFFSETS[INPUT_SLOT_COUNT] = {
 const int INPUT_EXPOSED[INPUT_EXPOSED_COUNT] = {
     INPUT_BTN_UP, INPUT_BTN_DOWN, INPUT_BTN_LEFT, INPUT_BTN_RIGHT,
     INPUT_BTN_CROSS, INPUT_BTN_CIRCLE, INPUT_BTN_TRIANGLE, INPUT_BTN_SQUARE,
-    INPUT_BTN_L1, INPUT_BTN_R1, INPUT_BTN_START,
+    INPUT_BTN_L1, INPUT_BTN_R1, INPUT_BTN_START, INPUT_BTN_R2,
     INPUT_SLOT_AXIS_LEFT_X, INPUT_SLOT_AXIS_LEFT_X + 1
 };
 
@@ -296,6 +296,7 @@ static const char *slotDesc(int slot) {
     case INPUT_BTN_CROSS: return "Cross (confirm)";
     case INPUT_BTN_L1: return "L1";
     case INPUT_BTN_R1: return "R1";
+    case INPUT_BTN_R2: return "R2 (hold to fast-forward battles)";
     case INPUT_BTN_START: return "Start (field menu)";
     case INPUT_BTN_LEFT: return "D-pad left";
     case INPUT_BTN_RIGHT: return "D-pad right";

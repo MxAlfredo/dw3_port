@@ -181,10 +181,10 @@ index 1e0c9634..2b2ae8d1 100644
      /* 0x444 */ PanelAnim panels[5];
 diff --git a/include/engine/digimon_access.h b/include/engine/digimon_access.h
 new file mode 100644
-index 00000000..9cf1bdc2
+index 00000000..7ce28ca0
 --- /dev/null
 +++ b/include/engine/digimon_access.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,78 @@
 +#ifndef DW3_DIGIMON_ACCESS_H
 +#define DW3_DIGIMON_ACCESS_H
 +
@@ -231,6 +231,25 @@ index 00000000..9cf1bdc2
 +#define PC_DIGIMON_BLAST(d, tier) pcDigimonBlast(d, tier)
 +#define PC_DIGIMON_PAIR(d) pcDigimonPair(d)
 +#define PC_DIGIMON_REF(d) pcDigimonRefOf(d)
++
++/* DNA (the pair technique; pc/shim/dna_ext.h): the technique (1-based, 0 for none) the form `a` does with the form whose reference is
++   `otherRef` (what PC_DIGIMON_REF gives): the game's own pairPartner / pairTech, or a mod's pair record (symmetric, which replaces it).
++   pcDnaBegin remembers the pair picked in the switch card; script 12's model command 6 then asks pcDnaScriptFighter for the fighter of
++   model slot 1 (the incoming form) and 2 (the Digimon that comes out) and reports the model with pcDnaModelAdded. A record swaps one form of an original pair for another form: the original pair's own
++   script 12 plays: the battle script asks pcDnaSceneEffects for the effects archive (file << 16 | entry) it reads script 12 from. */
++int pcDigimonPairTech(const DigimonData *a, int otherRef);
++void pcDnaBegin(const DigimonData *active, const DigimonData *incoming);
++int pcDnaScriptFighter(int model, int fighter);
++void pcDnaModelAdded(int model);
++unsigned pcDnaSceneEffects(unsigned archive);
++/* FIGHTSTG_updateModel, after a model's bones are posed (pc/shim/dna_fit.c): measures the model's height */
++struct Model;
++struct Mesh;
++void pcModelMeasure(struct Model *model, struct Mesh **children);
++/* script 12 (battle_script.c): the eye of a camera shot with a position in the script, and a model move to a position of the script (pc/shim/dna_ext.c): a mod pair's
++   new model is placed in its slot (only that one). pcDnaPlace: -1 the model's height is not measured yet (the command runs again), 1 pos was moved, 0 not touched */
++void pcDnaCameraEye(int vpx, int vpy, int vpz);
++int pcDnaPlace(int id, int fighter, int pos[3]);
 +
 +#else
 +
@@ -421,10 +440,10 @@ index 00000000..7b7e2091
 +#endif /* DW3_ITEM_ACCESS_H */
 diff --git a/include/engine/partner_access.h b/include/engine/partner_access.h
 new file mode 100644
-index 00000000..ccd8b476
+index 00000000..a7271019
 --- /dev/null
 +++ b/include/engine/partner_access.h
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,232 @@
 +#ifndef DW3_PARTNER_ACCESS_H
 +#define DW3_PARTNER_ACCESS_H
 +
@@ -521,6 +540,10 @@ index 00000000..ccd8b476
 +struct SpriteDrawer;
 +int pcPartnerArtSteps(int partner);
 +int pcPartnerArtDraw(struct SpriteDrawer *sprite, int partner, int step, int x, int y);
++/* The Digimon Lab's picture of a form a mod adds (partner_art.h pcLabPicLoad): draws it at x, y like the lab's own 32x32 frames; 0 when the form has none */
++int pcLabPicDraw(struct SpriteDrawer *sprite, int id, int x, int y);
++/* 1 when a mod brings a lab picture for the form (an original too: digimon/d<nnn>/lab.png) */
++int pcLabPicHas(int id);
 +void pcPartnerArtsUpload(void);
 +/* The per-screen entry points (P7): pcPartnerStepNext is the step after `step` of partner `p`'s animation (its art's cells when it has art of its
 +   own, else the table's row, see pcPartnerAnimNext), pcPartnerDraw draws that step at (x, y): its own cell, else frame pcPartnerAnim(p)->frames[step]
@@ -828,7 +851,7 @@ index 5fc98d0c..7fee07a7 100644
  /* Draw layer of the screen */
  #define CNTY_SEL_LAYER 0x100
 diff --git a/include/menus/digimon_lab.h b/include/menus/digimon_lab.h
-index c785bf2e..a0ddf5b0 100644
+index c785bf2e..2eb66113 100644
 --- a/include/menus/digimon_lab.h
 +++ b/include/menus/digimon_lab.h
 @@ -86,7 +86,11 @@ typedef struct LabPartyScreen {
@@ -879,6 +902,29 @@ index c785bf2e..a0ddf5b0 100644
      /* 0x158 */ s32 scroll;
      /* 0x15C */ s32 count;
      /* 0x160 */ s32 cursor;
+@@ -419,4 +423,22 @@ extern LabRecipe STGDGLAB_recipes6[];
+ extern LabRecipe STGDGLAB_recipes7[];
+ extern LabData STGDGLAB_data;
+ 
++/* The chart's tables and the pictures of its Digimon. PS1 build: the arrays the screen always read. PC port (W34i, pc/shim/lab_chart_game.c): the
++   recipe table of any partner, the original eight as they are and the others' derived from their evolution list (lab_chart.h); the item of the big
++   picture, 0 for none; whether an id has an icon in the lab's picture sheet (a form a mod adds has none: the screen draws a "?" for it) */
++#ifdef DW3_PC
++LabRecipe *pcLabChart(s32 table);
++s32 pcLabTableItem(s32 table);
++s32 pcLabHasIcon(s32 id);
++/* The big picture of a mod partner's chart (W34j): its first form's lab picture, else the partner's own portrait; 0 for neither (the "?" stands) */
++struct SpriteDrawer;
++s32 pcLabBigDraw(struct SpriteDrawer *sprite, s32 table, s32 x, s32 y);
++#define PC_LAB_RECIPE(table, index) (pcLabChart(table)[index])
++#define PC_LAB_TABLE_ITEM(table) pcLabTableItem(table)
++#define PC_LAB_HAS_ICON(id) pcLabHasIcon(id)
++#else
++#define PC_LAB_RECIPE(table, index) (STGDGLAB_data.recipes[table][index])
++#define PC_LAB_TABLE_ITEM(table) STGDGLAB_tableItems[table]
++#endif
++
+ #endif /* STGDGLAB_H */
 diff --git a/include/menus/field_menu.h b/include/menus/field_menu.h
 index 1cd6e7ac..db7b8532 100644
 --- a/include/menus/field_menu.h
@@ -1036,6 +1082,78 @@ index 08c78904..d6b9f605 100644
      s32 kind;
      s32 fighter;
      s32 i;
+diff --git a/src/battle/battle_mode/battle_script.c b/src/battle/battle_mode/battle_script.c
+index 763508f8..b30e247e 100644
+--- a/src/battle/battle_mode/battle_script.c
++++ b/src/battle/battle_mode/battle_script.c
+@@ -213,6 +213,21 @@ s32 FIGHTSTG_runScriptModel(BattleScript *script, BattleScriptChildren *children
+         pos.x = script->pc[0];
+         pos.y = -script->pc[1];
+         pos.z = -script->pc[2];
++#ifdef DW3_PC
++        if (script->index == 12) {
++            int at[3] = {pos.x, pos.y, pos.z};
++
++            /* a mod pair's model is placed as the scene placed its original (pc/shim/dna_ext.h); its height is measured at its third pose, so wait for it */
++            switch (pcDnaPlace(id, control->fighter, at)) {
++            case -1:
++                script->pc -= 2;
++                return 0;
++            case 1:
++                pos.x = at[0], pos.y = at[1], pos.z = at[2];
++                break;
++            }
++        }
++#endif
+         script->pc += 4;
+         if (time != 0) {
+             children->move = FIGHTSTG_startMove(control, &pos, time);
+@@ -227,11 +242,21 @@ s32 FIGHTSTG_runScriptModel(BattleScript *script, BattleScriptChildren *children
+         turnModel(script, control);
+         break;
+     case 6:
++#ifdef DW3_PC
++        if (script->index == 12) {
++            arg = pcDnaScriptFighter(id, arg); /* a mod's DNA pair brings its own models (pc/shim/dna_ext.h) */
++        }
++#endif
+         if (script->index == 12 && FILE_CACHE.isLoading(FIGHTSTG_fighterCache.funcs.getInfo(arg)->model >> 16)) {
+             script->pc -= 4;
+             return 0;
+         }
+         addModel(id, arg);
++#ifdef DW3_PC
++        if (script->index == 12) {
++            pcDnaModelAdded(id);
++        }
++#endif
+         return 1;
+     case 7:
+         moveModelHome(script, children, control);
+@@ -408,6 +433,11 @@ void FIGHTSTG_runScriptCamera(BattleScript *script, BattleScriptChildren *childr
+         view->rot.vz = -pc[12];
+         view->rz = pc[13];
+         view->proj = pc[14];
++#ifdef DW3_PC
++        if (script->index == 12) {
++            pcDnaCameraEye(view->vpx, view->vpy, view->vpz); /* a mod pair's scene is placed for its models about this eye (pc/shim/dna_ext.h) */
++        }
++#endif
+         script->pc = pc + 15;
+         break;
+     }
+@@ -552,6 +582,11 @@ void FIGHTSTG_updateBattleScript(BattleScript *script, BattleScriptChildren *chi
+             script->fighter = script->models->get(script->models, script->model)->fighter;
+             FIGHTSTG_fighterCache.funcs.getInfo(script->fighter);
+             script->archive = FIGHTSTG_fighterCache.partnerInfo->effects;
++#ifdef DW3_PC
++            if (script->index == 12) {
++                script->archive = pcDnaSceneEffects(script->archive); /* a mod's DNA pair plays the scene of the original pair it names (pc/shim/dna_ext.h) */
++            }
++#endif
+             /* getArchiveEntry gives the entry as a u8 * */
+             script->pc = FILE_CACHE.getArchiveEntry(script->index, FILE_CACHE.getEntry(script->archive));
+             if (script->index != 12) {
 diff --git a/src/battle/battle_mode/boosts.c b/src/battle/battle_mode/boosts.c
 index 16420695..98ba853e 100644
 --- a/src/battle/battle_mode/boosts.c
@@ -1438,10 +1556,20 @@ index 3e70a792..d1da5927 100644
      task->show = FIGHTSTG_showMessage;
      task->finish = FIGHTSTG_finishMessage;
 diff --git a/src/battle/battle_mode/model_mesh.c b/src/battle/battle_mode/model_mesh.c
-index f8f7f475..1f786203 100644
+index f8f7f475..c0ebdffd 100644
 --- a/src/battle/battle_mode/model_mesh.c
 +++ b/src/battle/battle_mode/model_mesh.c
-@@ -453,7 +453,7 @@ Model *FIGHTSTG_createModel(s32 file, s32 motionFile, Vec2 texPos, ModelControl
+@@ -380,6 +380,9 @@ void FIGHTSTG_updateModel(Model *model, Mesh **children) {
+                 gte_CompMatrix(bone->parentMatrix, &bone->local, &bone->world);
+             }
+         }
++#ifdef DW3_PC
++        pcModelMeasure(model, children); /* the model's height, for a DNA scene's camera (pc/shim/dna_fit.c) */
++#endif
+         for (j = 0; j < 2; j++) {
+             if (model->control->layers[j].enabled) {
+                 for (d = 0, drawn = model->bones; d < model->boneCount; d++, drawn++) {
+@@ -453,7 +456,7 @@ Model *FIGHTSTG_createModel(s32 file, s32 motionFile, Vec2 texPos, ModelControl
      s32 high = file & 0xFFFF0000;
      s32 *entry = FILE_CACHE.getEntry(file);
      s32 count = entry[1] + 1;
@@ -1450,7 +1578,7 @@ index f8f7f475..1f786203 100644
      s32 i;
  
      model->bones = HEAP.alloc(count * sizeof(ModelBone), 2);
-@@ -1082,5 +1082,9 @@ CameraView FIGHTSTG_fighterView = { 0 }; /* the view FIGHTSTG_getFighterView mak
+@@ -1082,5 +1085,9 @@ CameraView FIGHTSTG_fighterView = { 0 }; /* the view FIGHTSTG_getFighterView mak
  s32 FIGHTSTG_unused2 = 0;
  RECT FIGHTSTG_fighterCameraRect = { 0 }; /* FIGHTSTG_updatePartnerView's layer */
  DR_MOVE FIGHTSTG_cursorBarMoves[4] = { { 0 } }; /* FIGHTSTG_drawCursorBar draws its bar with them */
@@ -1624,7 +1752,7 @@ index e16ab336..da2c7804 100644
          for (i = RESIST_POISON; i < RESIST_COUNT; i++) {
              stats->resist[i] = digimon->statusResists[i - RESIST_POISON];
 diff --git a/src/battle/battle_mode/switch_in_menu.c b/src/battle/battle_mode/switch_in_menu.c
-index cf6642af..748dc888 100644
+index cf6642af..b9def29e 100644
 --- a/src/battle/battle_mode/switch_in_menu.c
 +++ b/src/battle/battle_mode/switch_in_menu.c
 @@ -45,7 +45,7 @@ void FIGHTSTG_showSwitchInNames(SwitchInMenu *task, SwitchInMenuWindows *w, s32
@@ -1666,16 +1794,24 @@ index cf6642af..748dc888 100644
      for (i = 0; i < 3; i++) {
          if (task->slots[i] >= 3) {
              task->ids[count] = task->slots[i];
-@@ -156,7 +156,7 @@ static inline void findPairTech(SwitchInMenu *task) {
+@@ -156,11 +156,15 @@ static inline void findPairTech(SwitchInMenu *task) {
      if (FIGHTSTG_battle.state.fighters[0][FIGHTSTG_battle.state.active[0]].temporary == 0) {
          data = GET_DIGIMON(FIGHTSTG_battle.state.fighters[0][FIGHTSTG_battle.state.active[0]].id);
          partner = GET_DIGIMON(task->ids[task->digimon]);
 -        if (data->pairPartner != 0 && data->pairPartner == partner->nameId) {
++#ifdef DW3_PC
++        task->tech = pcDigimonPairTech(data, PC_DIGIMON_REF(partner)); /* the form's own pair or a mod's DNA record */
++#else
 +        if (PC_DIGIMON_PAIR(data) != 0 && PC_DIGIMON_PAIR(data) == PC_DIGIMON_REF(partner)) {
              task->tech = data->pairTech;
          } else {
              task->tech = 0;
-@@ -181,11 +181,11 @@ static inline void confirmSwitchIn(SwitchInMenu *task, SwitchInMenuWindows *w) {
+         }
++#endif
+     }
+ }
+ 
+@@ -181,14 +185,17 @@ static inline void confirmSwitchIn(SwitchInMenu *task, SwitchInMenuWindows *w) {
              FIGHTSTG_showSwitchInChoices(task, w, 0);
              w->techCursor->locked = 1;
          }
@@ -1690,15 +1826,32 @@ index cf6642af..748dc888 100644
          *task->result = w->techCursor->sel;
          *task->result |= task->ids[task->digimon] << 4;
          *task->techResult = task->tech;
++#ifdef DW3_PC
++        pcDnaBegin(GET_DIGIMON(active->id), GET_DIGIMON(task->ids[task->digimon])); /* which pair script 12 shows (pc/shim/dna_ext.h) */
++#endif
+         task->setSubstate(task, 0);
+         FIGHTSTG_showSwitchInChoices(task, w, 0);
+         w->techCursor->locked = 1;
 diff --git a/src/battle/battle_mode/switch_menu.c b/src/battle/battle_mode/switch_menu.c
-index f0bc993a..1247eeb8 100644
+index f0bc993a..5fd73ef4 100644
 --- a/src/battle/battle_mode/switch_menu.c
 +++ b/src/battle/battle_mode/switch_menu.c
-@@ -15,13 +15,13 @@ s32 FIGHTSTG_getPairDigimon(SwitchMenu *task, s32 index, s32 member) {
+@@ -15,17 +15,29 @@ s32 FIGHTSTG_getPairDigimon(SwitchMenu *task, s32 index, s32 member) {
      GAME.funcs.getPartyMember(index);
      partner = GAME.funcs.getPartyMember(member);
      fighter = &FIGHTSTG_battle.state.fighters[0][index];
 -    next = GET_DIGIMON(fighter->id)->pairPartner;
++#ifdef DW3_PC
++    /* a pair is the form's own pairPartner or a mod's DNA record (pc/shim/dna_ext.h): any of the member's forms can be it */
++    count = GAME.funcs.getPartnerSlots(partner, task->slots);
++    for (i = 0; i < count; i++) {
++        next = PC_DIGIMON_REF(GET_DIGIMON(task->slots[i]));
++        if (pcDigimonPairTech(GET_DIGIMON(fighter->id), next) != 0) {
++            return next;
++        }
++    }
++    return 0;
++#else
 +    next = PC_DIGIMON_PAIR(GET_DIGIMON(fighter->id));
      count = GAME.funcs.getPartnerSlots(partner, task->slots);
      if (count <= 0 || next == 0) {
@@ -1710,6 +1863,11 @@ index f0bc993a..1247eeb8 100644
              return next;
          }
      }
+     return 0;
++#endif
+ }
+ 
+ /* Draws the pair technique icon by the fighters that have one with the active
 diff --git a/src/battle/battle_mode/tech_action.c b/src/battle/battle_mode/tech_action.c
 index d7a751ad..2f88621e 100644
 --- a/src/battle/battle_mode/tech_action.c
@@ -6518,10 +6676,111 @@ index 6fa75c55..64091172 100644
      screen->layer = SCREEN_LAYER;
      screen->depth = 2;
 diff --git a/src/menus/digimon_lab/recipe_screen.c b/src/menus/digimon_lab/recipe_screen.c
-index 13f90da8..6376bf74 100644
+index 13f90da8..edb499df 100644
 --- a/src/menus/digimon_lab/recipe_screen.c
 +++ b/src/menus/digimon_lab/recipe_screen.c
-@@ -459,7 +459,7 @@ static inline void showRecipeName(LabRecipeScreen *screen, LabRecipeScreenWindow
+@@ -18,7 +18,7 @@ s32 STGDGLAB_findRecipe(LabRecipeScreen *screen, s32 row, u32 col, s32 slot) {
+         return 0;
+     }
+     table = screen->table;
+-    ids = STGDGLAB_data.recipes[table][row * 4 + col].ids;
++    ids = PC_LAB_RECIPE(table, row * 4 + col).ids;
+     found = screen->found[row][slot];
+     screen->foundCount[row] = 0;
+     for (i = 0; i < 5; i++) {
+@@ -34,7 +34,7 @@ s32 STGDGLAB_findRecipe(LabRecipeScreen *screen, s32 row, u32 col, s32 slot) {
+             }
+         }
+     }
+-    if (screen->foundCount[row] < STGDGLAB_data.recipes[table][row * 4 + col].needed) {
++    if (screen->foundCount[row] < PC_LAB_RECIPE(table, row * 4 + col).needed) {
+         screen->complete[row] = 0;
+     }
+     return 5;
+@@ -52,7 +52,7 @@ s32 STGDGLAB_hasRecipeId(LabRecipeScreen *screen, s32 row, u32 col) {
+         return 0;
+     }
+     id = 0;
+-    ids = STGDGLAB_data.recipes[screen->table][row * 4 + col].ids;
++    ids = PC_LAB_RECIPE(screen->table, row * 4 + col).ids;
+     for (i = 0; i < 5; i++) {
+         if (*ids > 0) {
+             id = *ids;
+@@ -130,7 +130,13 @@ void STGDGLAB_drawRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows *
+         sprite.setScale(screen->panels[1].level, ONE, ONE);
+         if (screen->slot < 2) {
+             sprite.setPivot(0, 0xC2);
++#ifdef DW3_PC
++            if (id != 0 && (!PC_LAB_HAS_ICON(id) || pcLabPicHas(id))) { /* a form a mod adds, or an original a mod patches: its own lab picture (the Studio's "Lab picture"), else nothing */
++                pcLabPicDraw(&sprite, id, 0x14, 0xAF);
++            } else if (id != 0) {
++#else
+             if (id != 0) {
++#endif
+                 frame = STGDGLAB_data.funcs.getSprite(id);
+                 sprite.draw(FILE_CACHE.getEntry((FILE_LAB_SPRITES << 16) | 1), frame, 0x14, 0xAF);
+             }
+@@ -138,7 +144,13 @@ void STGDGLAB_drawRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows *
+             sprite.draw(FILE_CACHE.getEntry(FILE_LAB_SPRITES << 16), 0x42, 0, 0xA8);
+         } else {
+             sprite.setPivot(0, 0x4C);
++#ifdef DW3_PC
++            if (id != 0 && (!PC_LAB_HAS_ICON(id) || pcLabPicHas(id))) { /* a form a mod adds, or an original a mod patches: its own lab picture (the Studio's "Lab picture"), else nothing */
++                pcLabPicDraw(&sprite, id, 0x14, 0x39);
++            } else if (id != 0) {
++#else
+             if (id != 0) {
++#endif
+                 frame = STGDGLAB_data.funcs.getSprite(id);
+                 sprite.draw(FILE_CACHE.getEntry((FILE_LAB_SPRITES << 16) | 1), frame, 0x14, 0x39);
+             }
+@@ -235,7 +247,17 @@ void STGDGLAB_drawRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows *
+     } else {
+         sprite.setScale(ONE, ONE, ONE);
+     }
+-    id = STGDGLAB_tableItems[screen->table];
++    id = PC_LAB_TABLE_ITEM(screen->table);
++#ifdef DW3_PC
++    if (!PC_LAB_HAS_ICON(id) || pcLabPicHas(id)) {
++        /* a partner a mod adds whose first form has no picture in the lab's sheet: the "?" of the empty row */
++        if (!pcLabBigDraw(&sprite, screen->table, 0x14, 0x32)) {
++            sprite.setTexture(0x280, 0x100);
++            sprite.draw(FILE_CACHE.getEntry(FILE_LAB_SPRITES << 16), 0x49, 0x14, 0x32);
++            sprite.setTexture(0x140, 0x100);
++        }
++    } else
++#endif
+     sprite.draw(FILE_CACHE.getEntry((FILE_LAB_SPRITES << 16) | 1), STGDGLAB_data.funcs.getSprite(id), 0x14, 0x32);
+     if (screen->panels[4].level != ONE) {
+         sprite.setScale(screen->panels[4].level, ONE, ONE);
+@@ -248,6 +270,17 @@ void STGDGLAB_drawRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows *
+             for (n = 4; n >= 0; n--) {
+                 id = screen->found[screen->row][m][n];
+                 if (id != 0) {
++#ifdef DW3_PC
++                    if (!PC_LAB_HAS_ICON(id) || pcLabPicHas(id)) {
++                        /* an original a mod patches, or a form a mod adds, which is not in the lab's sheet: its own lab picture, else a "?" in its place */
++                        if (!pcLabPicDraw(&sprite, id, n * 0x28 + 0x4A, m * 0x2E + 0x32)) {
++                            sprite.setTexture(0x280, 0x100);
++                            sprite.draw(FILE_CACHE.getEntry(FILE_LAB_SPRITES << 16), 0x49, n * 0x28 + 0x4A, m * 0x2E + 0x32);
++                            sprite.setTexture(0x140, 0x100);
++                        }
++                        continue;
++                    }
++#endif
+                     frame = STGDGLAB_data.funcs.getSprite(id);
+                     if (frame != -1) {
+                         sprite.draw(FILE_CACHE.getEntry((FILE_LAB_SPRITES << 16) | 1), frame, n * 0x28 + 0x4A, m * 0x2E + 0x32);
+@@ -310,7 +343,7 @@ static inline void checkRecipes(LabRecipeScreen *screen) {
+             if (found) {
+                 STGDGLAB_findRecipe(screen, i, j, n);
+                 n++;
+-            } else if (STGDGLAB_data.recipes[screen->table][i * 4 + j].needed != 0) {
++            } else if (PC_LAB_RECIPE(screen->table, i * 4 + j).needed != 0) {
+                 screen->complete[i] = 0;
+             }
+         }
+@@ -459,7 +492,7 @@ static inline void showRecipeName(LabRecipeScreen *screen, LabRecipeScreenWindow
  
      if (STGDGLAB_data.funcs.updateFade(&screen->panels[1]) != 0) {
          id = FOUND(screen);
@@ -6530,7 +6789,7 @@ index 13f90da8..6376bf74 100644
          if (id != 0) {
              if (screen->slot < 2) {
                  win->name->setPos(win->name, 0x3A, 0xAD);
-@@ -666,7 +666,7 @@ void STGDGLAB_updateRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows
+@@ -666,7 +699,7 @@ void STGDGLAB_updateRecipeScreen(LabRecipeScreen *screen, LabRecipeScreenWindows
  /* Creates the main menu's third screen (task), the recipes, and fades the
     menu's page out */
  Task *STGDGLAB_createRecipeScreen(Lab *lab) {

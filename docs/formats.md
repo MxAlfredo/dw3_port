@@ -456,7 +456,7 @@ los 18 scripts de los 248 luchadores (52 compañeros reales y 193 enemigos; los 
 | 38, 39 | scripts 9 y 13 (técnicas): 38 (44 / 49), 39 (1 / 2) |
 | 44, 45 | script 10 (técnicas): 44 (52 / 12), 45 (52 / 11); el script 16 pide la 44 (44 compañeros) |
 | 50 a 55 | script 11 (técnicas): 50 (52 / 14), 51 (21 / 6), 52 (19 / 6), 53 (7 / 3), 54 (5 / 2), 55 (4 / 0) |
-| 56 a 58 | script 12, que actúa sobre el **modelo 2** (comando de modelo de tipo 3; `battle_script.c:8-27`): 56 (22), 57 (2), 58 (2). Qué es ese modelo: **desconocido** |
+| 56 a 58 | script 12, que actúa sobre el **modelo 2** (comando de modelo de tipo 3; `battle_script.c:8-27`): 56 (22), 57 (2), 58 (2). Qué es ese modelo: **el tercer Digimon de la técnica de pareja (ADN)**: el guion 12 de cada forma trae `2 6 2 <forma que entra>` y `2 6 3 <luchador que sale>` con los números escritos dentro (ExVeemon: 260 y 254; Stingmon: 259 y 254; Kyubimon: 386 y 468); `battle_script.c` (comando de modelo 6) y `dna_ext.h` |
 | 7, 8, 9, 41 a 43, 46 a 49, 59 a 61 | ningún script ni código de los 248 luchadores las pide y ningún archivo de movimientos las trae; la 40 la trae un compañero y la pide un script de un enemigo |
 
 Qué ranuras **trae todo luchador del juego** (el mínimo que un modelo propio debe imitar): compañeros reales 0-4, 10-14, 20, 26, 32, 44, 45 y 50; enemigos 0-4, 10, 11, 12.
@@ -907,6 +907,21 @@ seguidor (`kind & 0xE`) de personaje >= 0x4000. Sin `field/`, o si no cabe en la
 
 **Generar el `portrait.png` desde un modelo.** `tools/portrait_from_model.py` dibuja un modelo glTF (reposo, 4 poses del bucle) a este formato: 32x32 por celda, 4 bits, índice 0 transparente,
 contorno de 1 px, tres cuartos hacia la izquierda; se usa solo con contenido propio o con el disco del usuario (ver `docs/modding/README.md` 8.2b).
+
+### 4.12b Las imágenes del Laboratorio Digimon (W34j)
+
+La tercera pantalla del laboratorio (`recipe_screen.c`) dibuja cada Digimon de su tabla con **un cuadro de la hoja de imágenes**, y la imagen grande junto a la tabla es el mismo cuadro.
+Medido en el disco EU (`file_dump 709` y `710`, `pc/shim/lab_sheet.c`, `pc/labpictest.c`):
+
+- `FILE_LAB_SPRITES` (EU `0x2C5`) es un archivo de dos hojas: la entrada 0 son los marcos y flechas de la pantalla (4 bits, texturas en VRAM `(0x280, 0x100)`), la **entrada 1 es la hoja de
+  imágenes**: 54 partes de **32x32**, `mode 1` (**8 bits por píxel**), cada una con su paleta de 256 colores; 52 cuadros (ids 0..51), cada uno una parte en `(0, 0)`.
+- `FILE_LAB_SPRITES + 1` es el archivo de texturas; su entrada 2 es un archivo de tres páginas de 64 halfwords: un TIM de 8 bits con **54 paletas de 256 colores** (`CLUT` en
+  `(0x280, 0)`, la parte `i` usa la fila `clutY - 256`) y dos páginas crudas; el juego las carga en `(0x140, 0x100)`, así que la imagen mide 384 píxeles de ancho y la parte `(u, v)` está
+  en píxeles de 8 bits (`u / 128` es la página).
+- El cuadro de un Digimon es `STGDGLAB_entries[].sprite` de su id (52 ids; copia en `pc/shim/lab_frames.inc`, comparada con la del juego al primer uso). Una forma sin entrada (las de un mod) no tiene
+  cuadro: la hoja es fija.
+- El puerto no toca esa hoja: una forma de un mod trae `digimon/<llave>/lab.png` (32x32, 16 colores, 4 bits) y vive en un espacio de la banda propia del puerto (`partner_art_vram.c`, el mismo que los
+  retratos), dibujada con una hoja de un cuadro como las de los retratos.
 
 ## 5. Qué falta saber
 

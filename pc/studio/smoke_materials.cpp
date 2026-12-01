@@ -29,9 +29,9 @@ struct Snap {
 
 Snap snap(const StageView &v) {
     Snap s;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.partCount = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
-    for (int i = 0; i < std::min(s.partCount, static_cast<int>(CORE_PARTS_MAX)); i++)
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.partCount = static_cast<int>(parts.size());
+    for (int i = 0; i < s.partCount; i++)
         s.parts += std::string(parts[i].material) + "/" + std::to_string(parts[i].stage) + ":" + std::to_string(parts[i].fx) + "," + std::to_string(parts[i].fy) + "," + std::to_string(parts[i].fw) + "," +
                    std::to_string(parts[i].fh) + "@" + std::to_string(parts[i].tx) + "," + std::to_string(parts[i].ty) + "x" + std::to_string(parts[i].rx) + "," + std::to_string(parts[i].ry) + ";";
     const PngImage *f = planeOf(v, LAYER_FLOOR);
@@ -197,8 +197,8 @@ bool runMaterialsTest(std::unique_ptr<StageView> &pv, const std::string &mod, st
         if (es.size() != 2 || !es[0].inMod || es[1].inMod) return fail(err, "the dock does not mark the library material the mod now holds as in this mod");
     }
     const Snap painted = snap(*v);
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int n = std::min(coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v->stage);
+    const int n = static_cast<int>(parts.size());
     if (painted.partCount != start.partCount + 2) return fail(err, "the stroke did not add exactly two parts");
     const CoreBackgroundPart &one = parts[n - 2], &blk = parts[n - 1]; // the cut goes row by row: the stray square (row 1) first, then the block (row 3)
     if (ref != blk.material || blk.stage != 0 || blk.fx != 0 || blk.fy != 0 || blk.fw != C || blk.fh != C || blk.tx != 2 * C || blk.ty != 3 * C || blk.rx != 3 || blk.ry != 2 || one.tx != 6 * C || one.ty != C)
@@ -245,9 +245,10 @@ bool runMaterialsTest(std::unique_ptr<StageView> &pv, const std::string &mod, st
         std::unique_ptr<EditCommand> e = makeTextureEraseCommand(*v, {{3, 3}}, C, why);
         if (e == nullptr) return fail(err, "the eraser found no material square: " + why);
         v->history.run(*v, std::move(e));
-        const int m = std::min(coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
+        const std::vector<CoreBackgroundPart> cut = backgroundParts(v->stage);
+        const int m = static_cast<int>(cut.size());
         int withMaterial = 0;
-        for (int i = 0; i < m; i++) withMaterial += ref == parts[i].material;
+        for (int i = 0; i < m; i++) withMaterial += ref == cut[i].material;
         // the stray square and the block cut around the erased one: two columns of 1 x 2 and one square
         if (withMaterial != 4 || v->errors != errorsStart)
             return fail(err, "the erased block is not cut into parts that keep the material (" + std::to_string(withMaterial) + " of " + std::to_string(m) + ", started with " + std::to_string(start.partCount) + "): " + firstError(*v));

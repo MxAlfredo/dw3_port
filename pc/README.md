@@ -2141,7 +2141,7 @@ de cadencia ni "press until" a ciegas. Los tokens nuevos del guion
   se combina con `battlepilot`. Regresión del cuelgue de la 2a batalla:
   `stay,warp:330,optlang:4,fieldbattles:2,battlepilot` (2 cuadros `0x1400`, exit 0 al llegar al presupuesto).
 
-- **Battle speed** (opción Display, clave `battle_speed`: Normal / x1.5 / x2; por defecto Normal, que no cambia nada) —
+- **Battle speed** (pestaña Enhancements, clave `battle_speed`: Normal / x1.5 / x2 / x3; por defecto Normal, que no cambia nada) —
   `hostDrawFrame` (`pc/shim/gfx_engine.c`, `battleSpeedGate`) escala solo el paso de `GFX.frameTimeCounter` (8.8 fijo:
   x1.5 alterna 1 y 2 cuadros), que es el reloj de las animaciones de batalla. `GFX.time` (parpadeos de la UI), el contador de
   cuadros y el tiempo de juego no se escalan. Compuerta: modo batalla (0x600), tarea de menú `BATTLE_TASK_MENU` en estado 1,
@@ -2150,6 +2150,12 @@ de cadencia ni "press until" a ciegas. Los tokens nuevos del guion
   y el XA van por el reloj de PsyCross y no se aceleran; los efectos de sonido duran lo mismo, así que en x2 pueden pisarse.
   La lógica pura está en `pc/shim/battle_speed.c` (prueba en `inputtest`). `DW3_BATTLE_SPEED_LOG=1` imprime a stderr cada
   cambio de compuerta (`battle-speed: gate N frame F`).
+  **Avance rápido** (W33): mientras se mantiene el botón `Fast forward` (fila de Controls, `r2` en `[controls.keyboard]` y
+  `[controls.controller]`; por defecto Ctrl derecho y el gatillo derecho) el reloj va a x4 dentro de la misma compuerta, también
+  con la opción en Normal (`battleSpeedHeldStep`, `BATTLE_SPEED_HOLD_FACTOR`); el menú de comandos sigue a su paso. `R2` no
+  lo lee el juego salvo los modos de depuración (`battle_test`, `stage_select`). `DW3_BATTLE_HOLD=1` lo mantiene apretado
+  (corridas sin ventana). La compuerta queda abierta durante toda la técnica en pareja (DNA) y el Digivolve de batalla:
+  ambos son estados del turno (`WFIGHTMN_pairTech`, `WFIGHTMN_blast`) con el menú en estado 1 y sin subestado de elección.
 
 - **Map loading** (pestaña Enhancements, clave `map_loading` en `[enhancements]`: Fast / Classic; por defecto Fast) — el
   campo carga el mapa en bloques de 128 px y descomprime uno por cuadro, así que la rejilla azul se ve ~0,6 s al entrar a

@@ -48,8 +48,8 @@ Snap snap(const StageView &v) {
     s.objects = v.stage.objects.n;
     s.spots = v.stage.hiddenSpots.n;
     s.actors = v.stage.actors.n;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.parts = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.parts = static_cast<int>(parts.size());
     return s;
 }
 

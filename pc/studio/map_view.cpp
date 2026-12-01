@@ -1,5 +1,6 @@
 // The Map panel: the options bar, the map canvas with its floating toolbar and zoom controls, and the status bar. See map_view.h.
 #include "map_view.h"
+#include "connections.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -383,6 +384,7 @@ void drawOverlays(const Canvas &c, ImDrawList *dl, ItemRef hovered) {
     points(ItemKind::Actor, s.actors);
     points(ItemKind::Spawn, s.spawns);
     lp.flush(dl);
+    connectionsDrawArrivals(v, dl, c.toScreen(0, 0), v.zoom); // where the exits of other stages arrive here
 }
 
 // The item under a screen point: points first (they are small), then the areas of slots and battles.
@@ -602,13 +604,17 @@ void drawStatusBar(StageView &v, const Canvas &c, bool hovered) {
     ImGui::PushClipRect(here, ImVec2(right - (problemsW > 0 ? problemsW + em : 0.0f), here.y + ImGui::GetFrameHeight() + 4), true);
     statusSegment(v.mod + ":" + v.name, std::min(ImGui::CalcTextSize((v.mod + ":" + v.name).c_str()).x, em * 16.0f), themeText());
     { const std::string size = trf("%d x %d px", v.mapW, v.mapH); statusSegment(size, ImGui::CalcTextSize(size.c_str()).x, muted); }
-    const bool inside = hovered && px >= 0 && py >= 0 && px < v.mapW && py < v.mapH;
-    statusSegment(inside ? trf("x %d, y %d", px, py) : std::string("-"), ImGui::CalcTextSize("x 8888, y 8888").x, muted);
-    const std::string floor = inside ? mapStatusFloorName(v, px, py) : std::string();
-    statusSegment(floor.empty() ? std::string("-") : floor, ImGui::CalcTextSize(trf("Mirrored ramp %d", 23).c_str()).x, themeText());
     char zoom[16];
     std::snprintf(zoom, sizeof zoom, "%d%%", static_cast<int>(std::lround(v.zoom * 100)));
     statusSegment(zoom, ImGui::CalcTextSize("6400%").x, muted);
+    // The cell under the cursor and its floor show only while the cursor is on the map: an empty field takes no room, so the tool's hint gets it.
+    const bool inside = hovered && px >= 0 && py >= 0 && px < v.mapW && py < v.mapH;
+    if (inside) {
+        const std::string at = trf("x %d, y %d", px, py);
+        statusSegment(at, ImGui::CalcTextSize("x 8888, y 8888").x, muted);
+        const std::string floor = mapStatusFloorName(v, px, py);
+        if (!floor.empty()) statusSegment(floor, std::min(ImGui::CalcTextSize(floor.c_str()).x, ImGui::CalcTextSize(trf("Mirrored ramp %d", 23).c_str()).x), themeText());
+    }
     if (v.readOnly || v.patch) {
         uiBadge(v.readOnly ? tr("Original (read-only)") : trf("Patch of %s", v.name.c_str()).c_str(), v.readOnly ? themeInfo() : themeAccent());
         ImGui::SameLine();

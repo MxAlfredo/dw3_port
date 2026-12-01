@@ -173,7 +173,7 @@ const char *kindLabel(ItemKind k) {
     case ItemKind::Actor: return tr("actor");
     case ItemKind::Event: return tr("event");
     case ItemKind::Battle: return tr("battle zone");
-    case ItemKind::Object: return tr("object");
+    case ItemKind::Object: return tr("map element");
     case ItemKind::HiddenSpot: return tr("kick tree");
     default: return tr("none");
     }
@@ -186,7 +186,7 @@ const char *kindPlural(ItemKind k) {
     case ItemKind::Actor: return tr("Actors");
     case ItemKind::Event: return tr("Events");
     case ItemKind::Battle: return tr("Battle zones");
-    case ItemKind::Object: return tr("Objects");
+    case ItemKind::Object: return tr("Map elements");
     case ItemKind::HiddenSpot: return tr("Kick trees");
     default: return tr("None");
     }
@@ -251,8 +251,8 @@ bool readMaterialPicture(const StageView &v, const char *ref, PngImage &out) {
 void loadBorrowedBackground(StageView &v) {
     coreStageResolveMaterials(&v.stage, v.dir.c_str()); // a part that names a material finds its tile
     const int n = coreStageBackgroundStage(&v.stage);
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int nParts = std::min(coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX), static_cast<int>(CORE_PARTS_MAX));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int nParts = static_cast<int>(parts.size());
     if (nParts == 0) {
         if (n != 0 && v.stage.background.px == nullptr) readOriginalBackground(n, v.borrowedBackground);
         return;
@@ -377,6 +377,15 @@ std::unique_ptr<StageView> openStageView(const std::string &mod, const std::stri
     v->dir = dir;
     if (!modTextsLoad(v->texts, modDirOfStage(*v), err)) return nullptr;
     v->savedTexts = v->texts;
+    {
+        char fe[300] = "";
+        int drawn = 0;
+        std::string notes;
+        const int rc = coreStageComposeFloor(&v->stage, catalogue().dataDir.c_str(), nullptr,
+                                             [](void *ud, const char *line) { std::string &s = *static_cast<std::string *>(ud); s += s.empty() ? "" : " "; s += line; }, &notes, &drawn, fe, sizeof fe);
+        v->floorError = rc != 0 ? fe : "";
+        v->floorNote = notes;
+    }
     revalidateStage(*v);
     v->mapW = v->stage.floor.w;
     v->mapH = v->stage.floor.h;
@@ -479,7 +488,7 @@ std::unique_ptr<StageView> openPatchStageView(const std::string &mod, const std:
     }
     const ExtJson *format = extJsonGet(&v->patchRaw, "format");
     if (format == nullptr || format->t != 1 || format->str == nullptr || std::strcmp(format->str, "stage-patch-v1") != 0) {
-        err = tr("the file is not a stage-patch-v1");
+        err = tr("the file is not a stage patch");
         return nullptr;
     }
     v->mod = mod;
@@ -637,6 +646,8 @@ void revalidateStage(StageView &v) {
     }
     v.errors = coreStageValidate(&v.stage, &v.problems);
     addObjectSheetProblems(v);
+    if (!v.floorError.empty()) addProblem(v, "/floorParts", v.floorError.c_str());
+    if (!v.floorNote.empty()) addWarning(v, "/floorParts", v.floorNote.c_str());
     addExitTargetProblems(v, 0);
     std::vector<std::pair<std::string, std::string>> pieceWarnings;
     pieceRecordWarnings(v, pieceWarnings);
@@ -818,6 +829,10 @@ std::string itemName(const StageView &v, ItemRef r, bool withTalks) {
             const std::string words = talkWords(gameTalkLine(static_cast<int>(file->num), static_cast<int>(entry->num)), 30);
             if (!words.empty()) return "\"" + words + "\"";
         }
+    }
+    if (r.kind == ItemKind::Object) { // a stage object whose picture is a catalogue piece's reads as that piece
+        const ExtJson *sheet = extJsonGet(&it->rest, "sheet"), *frame = extJsonGet(&it->rest, "frame");
+        if (sheet != nullptr && sheet->t == 0 && frame != nullptr && frame->t == 0) return pieceNameForObject(static_cast<int>(sheet->num), static_cast<int>(frame->num));
     }
     return "";
 }

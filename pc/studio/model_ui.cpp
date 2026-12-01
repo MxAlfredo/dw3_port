@@ -8,12 +8,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 
 #include "card_face.h"
 #include "i18n.h"
 #include "icons.h"
 #include "imgui.h"
 #include "content_index.h"
+#include "file_dialog.h"
 #include "model_doc.h"
 #include "model_scene.h"
 #include "model_techs.h"
@@ -61,6 +63,8 @@ struct State {
     bool bothSides = false;
     bool battle = false; // W21h: the game's battle camera instead of the orbit
     int slot = -1;       // the motion played: -1 the rest pose
+    std::vector<int> seq; // W35e: the steps of a whole technique being played in order (empty: just `slot`)
+    bool groupOpen[16] = {}; // the motion map: which whole techniques show their steps (by script)
     bool playing = true;
     double acc = 0;
     std::string message;
@@ -224,6 +228,7 @@ void refreshViewers() {
         else S.orig.note = why.empty() ? tr("The original's exported model is not in the data folder (File > Export the game's data...).") : why;
     }
     S.slot = -1;
+    S.seq.clear();
     S.acc = 0;
 }
 
@@ -238,6 +243,7 @@ void openModel() {
     S.pyRan = false;
     S.cam = SceneCamera();
     S.slot = -1;
+    S.seq.clear();
     S.stamp = -1;
     BS = BattleSrc();
     if (S.originalId >= 0) {
@@ -343,25 +349,71 @@ void poseAt(Viewer &v, int slot, double acc, ScenePose &out) {
     v.scene.poseTick(ticks, std::clamp(tick, 0, n - 1), out);
 }
 
+// ---- W35e: whole technique sequences ----
+
+// The slots of a technique's sequence that `have` holds, in the order the battle script plays them.
+std::vector<int> presentSteps(const MotionGroup &g, const std::vector<int> &have) {
+    std::vector<int> out;
+    for (int s : g.slots)
+        if (std::find(have.begin(), have.end(), s) != have.end()) out.push_back(s);
+    return out;
+}
+
+// Starts playing a sequence (or one slot when `steps` has one and `whole` is false) from its first step.
+void startMotion(int slot, const std::vector<int> &steps, int &cur, std::vector<int> &seq, double &acc, bool &playing) {
+    seq = steps;
+    cur = slot;
+    acc = 0;
+    playing = true;
+}
+
+// Called every frame with the length in ticks of the motion playing: when it ends inside a sequence the next step starts.
+void advanceSequence(const std::vector<int> &seq, int &slot, double &acc, int ticks) {
+    if (seq.empty() || slot < 0 || ticks <= 0 || acc <= ticks) return;
+    slot = motionSequenceNext(seq, slot);
+    acc = 0;
+}
+
+// The motion picker: whole techniques first (one row each, with its steps folded under it as sub-entries), then the single slots (idle, hit, KO, entries...).
+// `suffix` adds muted text after a slot's name (where it comes from).
+void motionPicker(const char *id, float width, const std::vector<int> &have, int &slot, std::vector<int> &seq, double &acc, bool &playing, const std::function<std::string(int)> &suffix) {
+    const std::string cur = slot < 0 ? std::string(tr("Rest pose")) : motionSlotLabel(slot);
+    ImGui::SetNextItemWidth(width);
+    if (!ImGui::BeginCombo(id, cur.c_str())) return;
+    if (ImGui::Selectable(tr("Rest pose"), slot < 0)) {
+        slot = -1;
+        seq.clear();
+    }
+    for (const MotionGroup &g : motionGroups()) {
+        const std::vector<int> steps = presentSteps(g, have);
+        if (steps.empty()) continue;
+        ImGui::PushID(g.script);
+        const bool whole = !seq.empty() && motionGroupOfSlot(slot) == g.script;
+        if (ImGui::Selectable((ICON_PLAY "  " + trf("%s - %d steps", g.name.c_str(), static_cast<int>(steps.size())) + "###whole").c_str(), whole)) startMotion(steps[0], steps, slot, seq, acc, playing);
+        if (ImGui::IsItemHovered()) uiTooltipText((std::string(tr("Plays the whole technique, every step in order, like the battle.")) + "\n" + motionSlotEvidence(steps[0])).c_str());
+        ImGui::Indent();
+        for (size_t k = 0; k < steps.size(); k++) {
+            ImGui::PushID(steps[k]);
+            const std::string label = trf("Step %d (slot %d)", static_cast<int>(k) + 1, steps[k]) + suffix(steps[k]) + "###step";
+            if (ImGui::Selectable(label.c_str(), seq.empty() && slot == steps[k])) startMotion(steps[k], {}, slot, seq, acc, playing);
+            ImGui::PopID();
+        }
+        ImGui::Unindent();
+        ImGui::PopID();
+    }
+    for (int sl : have) {
+        if (motionGroupOfSlot(sl) != 0) continue;
+        if (ImGui::Selectable((motionSlotLabel(sl) + suffix(sl) + "##single" + std::to_string(sl)).c_str(), seq.empty() && slot == sl)) startMotion(sl, {}, slot, seq, acc, playing);
+        if (ImGui::IsItemHovered()) uiTooltipText(motionSlotEvidence(sl).c_str());
+    }
+    ImGui::EndCombo();
+}
+
 void drawViewer(ImVec2 size) {
     const bool both = S.orig.scene.isLoaded() || !S.orig.note.empty();
     // the motion to play: the slots the mine/original model has
     const std::vector<int> slots = S.mine.scene.isLoaded() ? S.mine.scene.slots() : S.orig.scene.slots();
-    std::string cur = S.slot < 0 ? std::string(tr("Rest pose")) : motionSlotLabel(S.slot);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 24);
-    if (ImGui::BeginCombo("##motion", cur.c_str())) {
-        if (ImGui::Selectable(tr("Rest pose"), S.slot < 0)) S.slot = -1;
-        for (int s : slots)
-        {
-            if (ImGui::Selectable(motionSlotLabel(s).c_str(), S.slot == s)) {
-                S.slot = s;
-                S.acc = 0;
-                S.playing = true;
-            }
-            if (ImGui::IsItemHovered()) uiTooltipText(motionSlotEvidence(s).c_str());
-        }
-        ImGui::EndCombo();
-    }
+    motionPicker("##motion", ImGui::GetFontSize() * 24, slots, S.slot, S.seq, S.acc, S.playing, [](int) { return std::string(); });
     ImGui::SameLine();
     if (ImGui::Button((S.playing ? std::string(tr("Pause")) : std::string(ICON_PLAY "  ") + tr("Play")).c_str())) S.playing = !S.playing;
     ImGui::SameLine();
@@ -380,7 +432,8 @@ void drawViewer(ImVec2 size) {
         std::vector<int> frames;
         int lf = -1;
         const int n = S.mine.scene.ticks(S.slot, frames, lf);
-        if (S.slot >= 0 && n > 0 && lf < 0 && S.acc > n + 30) S.acc = 0; // a motion that ends: show it again
+        if (!S.seq.empty()) advanceSequence(S.seq, S.slot, S.acc, n);
+        else if (S.slot >= 0 && n > 0 && lf < 0 && S.acc > n + 30) S.acc = 0; // a motion that ends: show it again
     }
     const float w = both ? (size.x - ImGui::GetStyle().ItemSpacing.x) / 2 : size.x;
     if (S.originalId < 0) {
@@ -465,6 +518,41 @@ void drawDonorRow(const char *label, std::string &ref, const std::string &origin
     ImGui::PopID();
 }
 
+// W35c: the person's own texture or glTF into this model's folder (checked, written, baked again).
+void drawTextureAndGltf(ModelDoc &d) {
+    ImGui::SeparatorText(tr("Texture and glTF"));
+    mutedWrapped(d.cur.from.empty() ? tr("Replace the texture with a PNG you painted, or bring a new glTF with its .bin and PNG. Both are written into this model's folder and baked again.")
+                                    : tr("A PNG painted over the original's model.png (the same size and UV layout) re-skins the original model; a glTF of your own replaces its mesh and animations too. Both are written into this model's folder, so the original is never touched."));
+    if (ImGui::Button((std::string(ICON_BRUSH "  ") + tr("Replace the texture (PNG)...") + "###modtex").c_str())) {
+        FileDialogRequest req;
+        req.title = tr("Pick the texture");
+        req.patterns = {"*.png"};
+        req.description = tr("PNG picture (.png)");
+        fileDialogOpen(req, [](const std::string &path) {
+            std::string written, why;
+            const std::string orig = S.doc.cur.from.empty() ? std::string() : ModelDoc::originalFolder(ModelDoc::fighterId(S.doc.cur.from));
+            S.messageOk = modelReplaceTexture(S.doc.folder(), S.doc.cur.gltf.empty() ? "model.gltf" : S.doc.cur.gltf, path, orig, written, why);
+            S.message = S.messageOk ? trf("Wrote %s; the model is baked again.", written.c_str()) : why;
+            if (S.messageOk) S.doc.bake();
+        });
+    }
+    if (ImGui::IsItemHovered()) uiTooltipText(tr("Writes the picture as the model's texture (model.png, or the name its glTF reads). The baker fits its UV islands and keeps 16 colours per island."));
+    ImGui::SameLine();
+    if (ImGui::Button((std::string(ICON_BOX "  ") + tr("Bring a glTF...") + "###modgltf").c_str())) {
+        FileDialogRequest req;
+        req.title = tr("Pick the glTF");
+        req.patterns = {"*.gltf"};
+        req.description = tr("glTF 2.0 model (.gltf)");
+        fileDialogOpen(req, [](const std::string &path) {
+            std::string why;
+            S.messageOk = modelBringGltf(S.doc.folder(), S.doc.cur.gltf.empty() ? "model.gltf" : S.doc.cur.gltf, path, why);
+            S.message = S.messageOk ? tr("The glTF, its .bin and its PNG were copied into the model's folder; the model is baked again.") : why;
+            if (S.messageOk) S.doc.bake();
+        });
+    }
+    if (ImGui::IsItemHovered()) uiTooltipText(tr("Copies the .gltf and the .bin and PNG it names (next to it) into this model's folder, replacing the ones there, then bakes it. Map its animations in the motion map below."));
+}
+
 void drawForm(const StageBrowser &b) {
     ModelDoc &d = S.doc;
     uiBadge(tr("3D model"), contentTypeColour(ContentType::Model));
@@ -476,6 +564,7 @@ void drawForm(const StageBrowser &b) {
     else ImGui::TextWrapped("%s", tr("This model brings its own glTF and PNG. The game bakes them when it loads; the donors give it the effects and cameras of an original fighter."));
     ImGui::Spacing();
     const float em = ImGui::GetFontSize();
+    drawTextureAndGltf(d);
     if (ImGui::BeginTable("##donors", 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn(tr("Donor"), ImGuiTableColumnFlags_WidthStretch, 1.5f);
         ImGui::TableSetupColumn(tr("Original"), ImGuiTableColumnFlags_WidthStretch, 1.2f);
@@ -508,12 +597,50 @@ void drawForm(const StageBrowser &b) {
         ImGui::TableSetupColumn("##acts", ImGuiTableColumnFlags_WidthFixed, em * 5.5f);
         ImGui::TableHeadersRow();
         int removeSlot = -1;
+        int lastGroup = 0;
         for (int slot : rows) {
+            const int grp = motionGroupOfSlot(slot);
+            if (grp != 0 && grp != lastGroup) { // W35e: a whole technique, one row; its steps fold under it
+                MotionGroup g;
+                for (const MotionGroup &m : motionGroups())
+                    if (m.script == grp) g = m;
+                const std::vector<int> steps = presentSteps(g, rows);
+                std::vector<int> mineSteps;
+                for (int st : steps)
+                    for (const ModelSlot &ms : d.cur.slots)
+                        if (ms.slot == st) mineSteps.push_back(st);
+                ImGui::PushID(2000 + grp);
+                ImGui::TableNextRow();
+                ImGui::TableSetColumnIndex(0);
+                if (ImGui::SmallButton((std::string(S.groupOpen[grp] ? ICON_CHEVRON_DOWN : ICON_CHEVRON_RIGHT) + "###fold").c_str())) S.groupOpen[grp] = !S.groupOpen[grp];
+                ImGui::TableSetColumnIndex(1);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextWrapped("%s", g.name.c_str());
+                if (ImGui::IsItemHovered()) uiTooltipText(motionSlotEvidence(slot).c_str());
+                ImGui::TableSetColumnIndex(2);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(themeTextMuted(), "%s", trf("%d steps", static_cast<int>(steps.size())).c_str());
+                ImGui::TableSetColumnIndex(3);
+                ImGui::BeginDisabled(!S.mine.scene.isLoaded() || mineSteps.empty() || d.changed());
+                if (ImGui::SmallButton((std::string(ICON_PLAY) + "###plseq").c_str())) {
+                    S.slot = mineSteps[0];
+                    S.seq = mineSteps;
+                    S.acc = 0;
+                    S.playing = true;
+                }
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(d.changed() ? tr("Save first: the view shows the baked file") : tr("Plays the whole technique, every step in order, like the battle."));
+                ImGui::PopID();
+            }
+            lastGroup = grp;
+            if (grp != 0 && !S.groupOpen[grp]) continue;
             ImGui::PushID(slot);
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
             ImGui::AlignTextToFramePadding();
+            if (grp != 0) ImGui::Indent(em * 0.8f);
             ImGui::Text("%d", slot);
+            if (grp != 0) ImGui::Unindent(em * 0.8f);
             if (ImGui::IsItemHovered()) uiTooltipText((motionSlotName(slot) + "\n" + motionSlotEvidence(slot)).c_str());
             ImGui::TableSetColumnIndex(1);
             ImGui::AlignTextToFramePadding();
@@ -547,6 +674,7 @@ void drawForm(const StageBrowser &b) {
             ImGui::SameLine();
             if (S.mine.scene.isLoaded() && mine != nullptr && ImGui::SmallButton((std::string(ICON_PLAY) + "###pl").c_str()) && d.changed() == false) {
                 S.slot = slot;
+                S.seq.clear();
                 S.acc = 0;
                 S.playing = true;
             }
@@ -785,11 +913,13 @@ struct InlineView {
     bool battle = false;
     BattleSrc bs;
     int slot = 0;
+    std::vector<int> seq; // W35e: the steps of a whole technique playing in order
     bool playing = true;
     double acc = 0;
     int source = -1;      // "Inherit the common ones": the slot to copy (-1: the role's own)
     std::string undoFile, undoText, message;
     bool messageOk = true;
+    bool drawn = false;   // the form drew it this frame (modelInlineBeginFrame frees the view of a form that closed)
 };
 InlineView V;
 
@@ -814,7 +944,7 @@ void loadInline(const std::string &mod, const std::string &key, bool partner, co
     if (V.eff.ok) loadViewer(V.view, V.eff.blob);
     std::vector<int> frames;
     int loopFrom = -1;
-    if (!V.view.scene.isLoaded()) V.slot = -1;
+    if (!V.view.scene.isLoaded()) V.slot = -1, V.seq.clear();
     else if (V.slot < 0 || V.view.scene.ticks(V.slot, frames, loopFrom) == 0) V.slot = 0;
     V.acc = 0;
 }
@@ -844,16 +974,43 @@ ImVec4 originColour(const SlotStatus &s) {
     }
 }
 
-// The origin of each slot of an effective model (W21e), one row each; `play` (the panel) adds a button that plays the slot in the view.
-void drawSlotTable(const EffectiveModel &e, const StageBrowser &b, int *play) {
+// The origin of each slot of an effective model (W21e), one row each; `play` (the panel) adds a button that plays the slot in the view. W35e: the steps of a whole
+// technique fold under one row with a button that plays the sequence (`playSeq` receives its present slots).
+void drawSlotTable(const EffectiveModel &e, const StageBrowser &b, int *play, std::vector<int> *playSeq) {
     const float em = ImGui::GetFontSize();
     if (!ImGui::BeginTable("##slotstab", play != nullptr ? 4 : 3, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
     if (play != nullptr) ImGui::TableSetupColumn("##play", ImGuiTableColumnFlags_WidthFixed, em * 2.2f);
     ImGui::TableSetupColumn(tr("Slot"), ImGuiTableColumnFlags_WidthStretch, 2.2f);
     ImGui::TableSetupColumn(tr("Where it comes from"), ImGuiTableColumnFlags_WidthStretch, 1.5f);
     ImGui::TableSetupColumn("##req", ImGuiTableColumnFlags_WidthFixed, em * 6.f);
+    std::vector<int> have;
+    for (const SlotStatus &s : e.slots)
+        if (s.origin != SlotOrigin::Missing) have.push_back(s.slot);
+    bool groupOpen = false; // the steps of the technique whose row was drawn last are showing
     for (const SlotStatus &s : e.slots) {
         if (s.origin == SlotOrigin::Missing && !s.required && !motionSlotKnown(s.slot)) continue; // an unknown slot nobody asked for
+        const int grp = motionGroupOfSlot(s.slot);
+        if (grp != 0 && s.slot == motionSlotsOfScript(grp).front()) {
+            MotionGroup g;
+            for (const MotionGroup &m : motionGroups())
+                if (m.script == grp) g = m;
+            const std::vector<int> steps = presentSteps(g, have);
+            ImGui::TableNextRow();
+            const std::string pid = "###seq" + std::to_string(grp);
+            if (play != nullptr) {
+                ImGui::TableNextColumn();
+                ImGui::BeginDisabled(steps.empty());
+                if (ImGui::SmallButton((std::string(ICON_PLAY) + pid + "p").c_str()) && playSeq != nullptr) *playSeq = steps;
+                ImGui::EndDisabled();
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(steps.empty() ? tr("missing: nothing plays here") : tr("Plays the whole technique, every step in order, like the battle."));
+            }
+            ImGui::TableNextColumn();
+            groupOpen = ImGui::TreeNodeEx((trf("%s - %d steps", g.name.c_str(), static_cast<int>(g.slots.size())) + pid).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth);
+            if (ImGui::IsItemHovered()) uiTooltipText(motionSlotEvidence(s.slot).c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextColored(themeTextMuted(), "%s", trf("%d of %d steps have a motion", static_cast<int>(steps.size()), static_cast<int>(g.slots.size())).c_str());
+        }
+        if (grp != 0 && !groupOpen) continue; // folded: only its row shows
         ImGui::TableNextRow();
         ImGui::PushID(s.slot);
         if (play != nullptr) {
@@ -874,17 +1031,31 @@ void drawSlotTable(const EffectiveModel &e, const StageBrowser &b, int *play) {
             if (ImGui::IsItemHovered()) uiTooltipText(tr("The game's battle code plays this slot on every fighter of this kind: with no motion it reads garbage."));
         }
         ImGui::PopID();
+        if (grp != 0 && s.slot == motionSlotsOfScript(grp).back()) {
+            ImGui::TreePop();
+            groupOpen = false;
+        }
     }
     ImGui::EndTable();
 }
 
 std::string slotCounts(const EffectiveModel &e) {
-    return trf("%d slots: %d own, %d inherited, %d filled, %d missing", MV_SLOTS - e.count(SlotOrigin::Missing), e.count(SlotOrigin::Own), e.count(SlotOrigin::Inherited), e.count(SlotOrigin::Filled), e.count(SlotOrigin::Missing));
+    return trf("%d motions: %d own, %d inherited, %d filled, %d missing", MV_SLOTS - e.count(SlotOrigin::Missing), e.count(SlotOrigin::Own), e.count(SlotOrigin::Inherited), e.count(SlotOrigin::Filled), e.count(SlotOrigin::Missing));
 }
 
 } // namespace
 
+void modelInlineBeginFrame() {
+    if (!V.drawn && V.view.scene.isLoaded()) {
+        V.view.clear();
+        V.mod.clear(); // the next time the form shows it, it loads again
+        V.key.clear();
+    }
+    V.drawn = false;
+}
+
 void modelInlineView(const std::string &mod, const std::string &key, bool partner, const StageBrowser &b) {
+    V.drawn = true;
     const std::string dir = recordModDir(mod);
     if (dir.empty() || key.empty()) return;
     const std::string stamp = digimonStamp(dir, key, partner);
@@ -905,7 +1076,7 @@ void modelInlineView(const std::string &mod, const std::string &key, bool partne
     if (e.byReference) {
         const std::string a = fighterTitle(b, "dw3:digimon/" + std::to_string(e.modelId)), m = fighterTitle(b, "dw3:digimon/" + std::to_string(e.motionsId));
         std::string text = e.modelId == e.motionsId ? trf("Model and motions of %s (by reference)", a.c_str()) : trf("Model of %s, motions of %s (by reference)", a.c_str(), m.c_str());
-        if (e.fill >= 0) text += trf(", empty slots play slot %d", e.fill);
+        if (e.fill >= 0) text += trf(", the empty motions play: %s", motionSlotName(e.fill).c_str());
         ImGui::TextWrapped("%s", text.c_str());
     } else {
         ImGui::TextWrapped("%s", tr("Its own model/ folder, baked the way the game bakes it when it loads."));
@@ -922,6 +1093,7 @@ void modelInlineView(const std::string &mod, const std::string &key, bool partne
         ImGui::BeginDisabled(!have);
         if (ImGui::SmallButton((std::string(r.label) + "###role" + std::to_string(r.slot)).c_str())) {
             V.slot = r.slot;
+            V.seq.clear();
             V.acc = 0;
             V.playing = true;
         }
@@ -930,21 +1102,10 @@ void modelInlineView(const std::string &mod, const std::string &key, bool partne
         ImGui::SameLine();
     }
     ImGui::NewLine();
-    const std::string cur = V.slot < 0 ? std::string(tr("Rest pose")) : motionSlotLabel(V.slot);
-    ImGui::SetNextItemWidth(em * 22);
-    if (ImGui::BeginCombo("##inlslot", cur.c_str())) {
-        if (ImGui::Selectable(tr("Rest pose"), V.slot < 0)) V.slot = -1;
-        for (const SlotStatus &s : e.slots) {
-            if (s.origin == SlotOrigin::Missing) continue;
-            if (ImGui::Selectable((motionSlotLabel(s.slot) + "  [" + originText(s, b) + "]##is" + std::to_string(s.slot)).c_str(), V.slot == s.slot)) {
-                V.slot = s.slot;
-                V.acc = 0;
-                V.playing = true;
-            }
-            if (ImGui::IsItemHovered()) uiTooltipText(motionSlotEvidence(s.slot).c_str());
-        }
-        ImGui::EndCombo();
-    }
+    std::vector<int> haveSlots;
+    for (const SlotStatus &st : e.slots)
+        if (st.origin != SlotOrigin::Missing) haveSlots.push_back(st.slot);
+    motionPicker("##inlslot", em * 22, haveSlots, V.slot, V.seq, V.acc, V.playing, [&](int sl) { return "  [" + originText(e.slots[static_cast<size_t>(sl)], b) + "]"; });
     ImGui::SameLine();
     if (ImGui::SmallButton((V.playing ? std::string(tr("Pause")) : std::string(ICON_PLAY "  ") + tr("Play")).c_str())) V.playing = !V.playing;
     ImGui::SameLine();
@@ -960,7 +1121,8 @@ void modelInlineView(const std::string &mod, const std::string &key, bool partne
         std::vector<int> frames;
         int lf = -1;
         const int n = V.view.scene.ticks(V.slot, frames, lf);
-        if (n > 0 && lf < 0 && V.acc > n + 30) V.acc = 0; // a motion that ends: show it again
+        if (!V.seq.empty()) advanceSequence(V.seq, V.slot, V.acc, n);
+        else if (n > 0 && lf < 0 && V.acc > n + 30) V.acc = 0; // a motion that ends: show it again
     }
     const float w = ImGui::GetContentRegionAvail().x;
     ScenePose pose;
@@ -974,7 +1136,7 @@ void modelInlineView(const std::string &mod, const std::string &key, bool partne
     if (missing > 0) ImGui::PopStyleColor();
     if (open) {
         themePushCaption();
-        drawSlotTable(e, b, nullptr);
+        drawSlotTable(e, b, nullptr, nullptr);
         themePopText();
         ImGui::TreePop();
     }
@@ -1039,6 +1201,7 @@ void loadPanelData(const StageBrowser &b) {
     const int keep = S.slot;
     loadViewer(S.orig, S.eff.blob);
     S.slot = keep;
+    S.seq.clear();
 }
 
 std::string viaText(const std::string &via) {
@@ -1058,11 +1221,18 @@ void drawSlotsTab(const StageBrowser &b) {
     ImGui::TextColored(themeTextMuted(), "%s", slotCounts(e).c_str());
     themePopText();
     int play = -1;
+    std::vector<int> playSeq;
     themePushCaption();
-    drawSlotTable(e, b, &play);
+    drawSlotTable(e, b, &play, &playSeq);
     themePopText();
-    if (play >= 0) {
+    if (!playSeq.empty()) {
+        S.slot = playSeq[0];
+        S.seq = playSeq;
+        S.acc = 0;
+        S.playing = true;
+    } else if (play >= 0) {
         S.slot = play;
+        S.seq.clear();
         S.acc = 0;
         S.playing = true;
     }
@@ -1103,6 +1273,7 @@ void drawTechniquesTab(const StageBrowser &b) {
     ImGui::TextWrapped("%s", trf("Animations come from the effects archive of %s (%s). A technique's script picks motion slots of the model; click a slot to play it.", fighterTitle(b, "dw3:digimon/" + std::to_string(t.effectsFighter)).c_str(), viaText(t.effectsVia).c_str()).c_str());
     if (t.rows.empty()) ImGui::TextColored(themeTextMuted(), "%s", tr("This Digimon has no techniques."));
     int played = -1;
+    std::vector<int> playedSeq;
     int totalMissing = 0;
     int id = 0;
     for (const TechRow &r : t.rows) { // one block each: the panel is narrow, a table would cut the slots
@@ -1129,7 +1300,7 @@ void drawTechniquesTab(const StageBrowser &b) {
             ImGui::TextColored(themeWarn(), "%s", tr("technique not found"));
             if (ImGui::IsItemHovered()) uiTooltipText(tr("This skill names a technique the Studio cannot open (an empty slot, or a mod technique that is missing or has an error), so it has no script to show."));
         } else {
-            ImGui::Text("%s", trf("Script %d", r.script).c_str());
+            ImGui::Text("%s", (r.slots.empty() ? trf("Script %d", r.script) : motionGroupName(r.script)).c_str());
             const std::string whose = r.overridden ? trf("slot %d of %s (\"scripts\")", r.overSlot, fighterTitle(b, "dw3:digimon/" + std::to_string(r.overFrom)).c_str()) : fighterTitle(b, "dw3:digimon/" + std::to_string(r.effectsFighter));
             ImGui::SameLine();
             ImGui::TextColored(r.effectsHas == 0 ? themeError() : themeTextMuted(), "%s", whose.c_str());
@@ -1140,12 +1311,22 @@ void drawTechniquesTab(const StageBrowser &b) {
             ImGui::TextColored(themeTextMuted(), "%s", tr("not measured"));
             if (ImGui::IsItemHovered()) uiTooltipText(tr("No motion slot of the original fighters was seen asked for by this script."));
         }
+        std::vector<int> haveSteps;
+        for (int slot : r.slots)
+            if (e.slots[static_cast<size_t>(slot)].origin != SlotOrigin::Missing) haveSteps.push_back(slot);
+        if (!r.slots.empty()) {
+            ImGui::BeginDisabled(haveSteps.empty());
+            if (ImGui::SmallButton((std::string(ICON_PLAY "  ") + tr("Play the whole technique") + "###seq").c_str())) playedSeq = haveSteps;
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) uiTooltipText(tr("Plays every step of the technique in order, like the battle. The steps are real motion slots of the model: click one to play it alone."));
+            ImGui::SameLine();
+        }
         for (size_t k = 0; k < r.slots.size(); k++) {
             const int slot = r.slots[k];
             const SlotStatus &ss = e.slots[static_cast<size_t>(slot)];
             const bool have = ss.origin != SlotOrigin::Missing;
             if (!have) ImGui::PushStyleColor(ImGuiCol_Text, themeError());
-            if (ImGui::SmallButton((std::to_string(slot) + "###s" + std::to_string(slot)).c_str()) && have) played = slot;
+            if (ImGui::SmallButton((trf("Step %d", static_cast<int>(k) + 1) + "###s" + std::to_string(slot)).c_str()) && have) played = slot;
             if (!have) ImGui::PopStyleColor();
             if (ImGui::IsItemHovered()) uiTooltipText((motionSlotLabel(slot) + "\n" + (have ? originText(ss, b) : std::string(tr("missing: nothing plays here")))).c_str());
             if (k + 1 < r.slots.size()) ImGui::SameLine();
@@ -1161,8 +1342,14 @@ void drawTechniquesTab(const StageBrowser &b) {
     if (!S.message.empty()) ImGui::TextColored(S.messageOk ? themeTextMuted() : themeError(), "%s", S.message.c_str());
     if (totalMissing > 0) ImGui::TextColored(themeError(), "%s", tr("A technique whose slots are missing plays nothing (or garbage) on this model. Hover the red status for what to do."));
     themePopText();
-    if (played >= 0) {
+    if (!playedSeq.empty()) {
+        S.slot = playedSeq[0];
+        S.seq = playedSeq;
+        S.acc = 0;
+        S.playing = true;
+    } else if (played >= 0) {
         S.slot = played;
+        S.seq.clear();
         S.acc = 0;
         S.playing = true;
     }
@@ -1199,6 +1386,7 @@ void drawModelEditor(const StageBrowser &b) {
     }
     if (S.presetSlot > -2) {
         S.slot = S.presetSlot;
+        S.seq.clear();
         S.playing = false;
         std::vector<int> frames;
         int lf = -1;

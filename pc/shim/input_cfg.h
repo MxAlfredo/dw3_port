@@ -47,16 +47,17 @@ enum {
 /*
  * The slots the player can see and rebind: only what the game's code reads
  * (d-pad, cross/circle/triangle/square, L1, R1, start; the left stick through
- * port.c's analog[2..3] -> d-pad). The screen of C3 lists exactly this array.
- * Select, L2/R2, L3/R3 and the right stick stay at PsyCross's defaults: they
+ * port.c's analog[2..3] -> d-pad) plus R2, which the port itself reads as the battle
+ * fast-forward button (battle_speed.h). The screen of C3 lists exactly this array.
+ * Select, L2, L3/R3 and the right stick stay at PsyCross's defaults: they
  * are neither written to settings.ini nor capturable, though a hand-added line
  * for them is still read. The stick axes are INI-only (not press-to-bind).
  */
-#define INPUT_EXPOSED_COUNT 13 /* 11 buttons + left stick x, y */
+#define INPUT_EXPOSED_COUNT 14 /* 12 buttons + left stick x, y */
 extern const int INPUT_EXPOSED[INPUT_EXPOSED_COUNT];
-#define INPUT_EXPOSED_BUTTONS 11 /* the first 11 entries are buttons */
+#define INPUT_EXPOSED_BUTTONS 12 /* the first 12 entries are buttons */
 
-/* 1 when slot is in INPUT_EXPOSED (for the keyboard only the 11 buttons count) */
+/* 1 when slot is in INPUT_EXPOSED (for the keyboard only the 12 buttons count) */
 int inputCfgIsExposed(int device, int slot);
 
 /* Returned by the name -> code functions for a name they do not know */

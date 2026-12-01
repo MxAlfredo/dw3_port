@@ -225,7 +225,7 @@ Desde W10a el Studio (herramienta Piezas, `docs/stages.md` sección 13) **copia*
 
 ### Objetos de todos los originales (W10b)
 
-El dock Assets > Objetos también explora los cuadros de objeto de **todos** los escenarios exportados (agrupados por lugar, con búsqueda). Al poner uno en un escenario de un mod (un parche solo toma la hoja de su propio escenario, W20) el Studio escribe el objeto con su hoja (`"sheet"`), su línea de orden (`sortY` = `y` + el desplazamiento del original) y, en la misma edición deshacible, la **huella**: un registro tipo pieza (`"piece": "object-s<escenario>-f<cuadro>"`) que estampa celdas cerradas (0) en `floor.png` y que Quitar devuelve celda por celda. Las celdas nunca se guardan en el repositorio: se miden de la exportación del jugador al usarlas.
+El dock Assets > Elementos también explora los cuadros de objeto de **todos** los escenarios exportados (agrupados por lugar, con búsqueda). Al poner uno en un escenario de un mod (un parche solo toma la hoja de su propio escenario, W20) el Studio escribe el objeto con su hoja (`"sheet"`), su línea de orden (`sortY` = `y` + el desplazamiento del original) y, en la misma edición deshacible, la **huella**: un registro tipo pieza (`"piece": "object-s<escenario>-f<cuadro>"`) que estampa celdas cerradas (0) en `floor.png` y que Quitar devuelve celda por celda. Las celdas nunca se guardan en el repositorio: se miden de la exportación del jugador al usarlas.
 
 Heurística de la huella (límites):
 

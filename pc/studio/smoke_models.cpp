@@ -20,6 +20,7 @@
 
 extern "C" {
 #include "../core/json.h"
+#include "../core/png_write.h"
 }
 
 namespace fs = std::filesystem;
@@ -84,6 +85,29 @@ bool runModelsTest(StageBrowser &b, const std::function<void()> &rescan, std::st
     const std::string dir = recordModDir(mod);
     if (dir.empty()) return fail(err, "the scratch user folder has no model-fixture mod (copy pc/test_fixtures/studio_models/model-fixture into its mods/)");
 
+    // 0. W35e: the steps are grouped into whole techniques and named with real examples from the technique data
+    {
+        const std::vector<std::string> ex = recordTechNamesOfScripts({9, 13}, 2);
+        if (!ex.empty() && motionSlotName(38).find(ex[0]) == std::string::npos) return fail(err, "slot 38 (scripts 9 and 13) should name a real technique (\"" + ex[0] + "\"), got \"" + motionSlotName(38) + "\"");
+        const std::vector<std::string> dna = recordTechNamesOfScripts({12}, 1);
+        if (motionSlotName(56).find("DNA") == std::string::npos) return fail(err, "slot 56 (script 12) is the DNA technique, got \"" + motionSlotName(56) + "\"");
+        if (dna.empty() && motionSlotsOfScript(12).empty()) return fail(err, "script 12 has slots 56 to 58");
+        const std::vector<MotionGroup> groups = motionGroups();
+        if (groups.size() != 8 || groups[0].script != 5 || groups[0].slots != std::vector<int>{14, 15, 16, 17, 18, 19} || groups[4].script != 9 || groups[4].slots != std::vector<int>{38, 39}) return fail(err, "the groups are scripts 5..12 with their slots");
+        for (const MotionGroup &g : groups) {
+            // the play button of a group plays its slots in order: each step is followed by the next, the last one starts the sequence again
+            int cur = g.slots[0];
+            for (size_t k = 1; k < g.slots.size(); k++) {
+                cur = motionSequenceNext(g.slots, cur);
+                if (cur != g.slots[k]) return fail(err, "group " + std::to_string(g.script) + ": step " + std::to_string(k + 1) + " is not played after step " + std::to_string(k));
+            }
+            if (motionSequenceNext(g.slots, g.slots.back()) != g.slots[0]) return fail(err, "the last step must start the sequence again");
+            for (int sl : g.slots)
+                if (motionGroupOfSlot(sl) != g.script) return fail(err, "slot " + std::to_string(sl) + " is not a step of its group");
+        }
+        if (motionGroupOfSlot(0) != 0 || motionGroupOfSlot(10) != 0 || motionSequenceNext({}, 3) != -1) return fail(err, "the idle, the KO and the entries are single slots");
+        std::printf("models: %zu whole techniques; slot 38 reads \"%s\"\n", groups.size(), motionSlotName(38).c_str());
+    }
     // 1. the browser: a "3D models" group for the originals' exported models and for the mod's
     const size_t nOrig = contentGroup(ix, "", ContentType::Model).size();
     const size_t nMine = contentGroup(ix, mod, ContentType::Model).size();
@@ -112,6 +136,50 @@ bool runModelsTest(StageBrowser &b, const std::function<void()> &rescan, std::st
     if (!d.bakeOk()) return fail(err, "the baker rejected the fixture partner");
     std::printf("models: boxpal form: 17 slots, copy 5->4, object 10 = ko, fill attack, %zu animations, baker took it (%zu lines)\n", d.animations().size(), d.lines().size());
 
+    // 2b. W35c: the person's own texture and glTF go into the folder, checked first
+    {
+        namespace fs = std::filesystem;
+        const std::string folder = dir + "/digimon/boxpal/model", work = dir + "/_w35c";
+        std::error_code ec;
+        fs::create_directories(work, ec);
+        if (!modelCreate(dir, "tex-kot", 383, why)) return fail(err, "the proof's model by reference was not made: " + why);
+        std::string written, why2;
+        if (modelTextureName(folder, "partner.gltf") != "partner.png") return fail(err, "the texture's name is not the one the glTF reads: " + modelTextureName(folder, "partner.gltf"));
+        if (modelTextureName(dir + "/digimon/tex-kot/model", "model.gltf") != "model.png") return fail(err, "a folder with no glTF of its own should write model.png");
+        fs::copy_file(folder + "/partner.png", work + "/skin.png", fs::copy_options::overwrite_existing, ec);
+        if (!modelReplaceTexture(folder, "partner.gltf", work + "/skin.png", "", written, why2) || written != "partner.png") return fail(err, "replacing the texture failed: " + why2);
+        { std::ofstream(work + "/notpng.png") << "this is not a picture"; }
+        if (modelReplaceTexture(folder, "partner.gltf", work + "/notpng.png", "", written, why2) || why2.empty()) return fail(err, "a file that is not a PNG was accepted as a texture");
+        // a model that starts from an original keeps its size: a 16x16 picture is refused beside Kotemon's model.png
+        std::vector<uint8_t> px(16 * 16 * 3, 90);
+        uint8_t *png = nullptr;
+        size_t pn = 0;
+        if (pngWriteRgb(px.data(), 16, 16, &png, &pn) != 0) return fail(err, "the proof cannot make a 16x16 picture");
+        { std::ofstream o(work + "/small.png", std::ios::binary); o.write(reinterpret_cast<const char *>(png), static_cast<std::streamsize>(pn)); }
+        free(png);
+        const std::string kotFolder = ModelDoc::originalFolder(383);
+        if (kotFolder.empty() || fs::exists(kotFolder + "/model.png", ec) == false) return fail(err, "the exported Kotemon has no model.png to compare with");
+        if (modelReplaceTexture(dir + "/digimon/tex-kot/model", "model.gltf", work + "/small.png", kotFolder, written, why2) || !contains(why2, "16x16")) return fail(err, "a texture of another size than the original's was accepted: " + why2);
+        if (fs::exists(dir + "/digimon/tex-kot/model/model.png", ec)) return fail(err, "a refused texture was written");
+        fs::copy_file(kotFolder + "/model.png", work + "/kot.png", fs::copy_options::overwrite_existing, ec);
+        if (!modelReplaceTexture(dir + "/digimon/tex-kot/model", "model.gltf", work + "/kot.png", kotFolder, written, why2) || written != "model.png" || !fs::exists(dir + "/digimon/tex-kot/model/model.png", ec))
+            return fail(err, "a texture of the original's size was refused: " + why2);
+        fs::remove(dir + "/digimon/tex-kot/model/model.png", ec);
+        // bringing a glTF: its .bin and PNG come with it; a missing or absolute file is refused and nothing is written
+        const std::string bringTo = work + "/bring";
+        { std::ofstream o(work + "/lost.gltf"); o << "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{}],\"buffers\":[{\"uri\":\"nothere.bin\"}]}"; }
+        if (modelBringGltf(bringTo, "model.gltf", work + "/lost.gltf", why2) || !contains(why2, "nothere.bin") || fs::exists(bringTo + "/model.gltf", ec)) return fail(err, "a glTF whose .bin is missing was copied: " + why2);
+        { std::ofstream o(work + "/abs.gltf"); o << "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{}],\"images\":[{\"uri\":\"/etc/passwd\"}]}"; }
+        if (modelBringGltf(bringTo, "model.gltf", work + "/abs.gltf", why2)) return fail(err, "a glTF that names an absolute path was copied");
+        { std::ofstream o(work + "/nomesh.gltf"); o << "{\"asset\":{\"version\":\"2.0\"}}"; }
+        if (modelBringGltf(bringTo, "model.gltf", work + "/nomesh.gltf", why2) || !contains(why2, "no mesh")) return fail(err, "a glTF with no mesh was copied");
+        if (!modelBringGltf(bringTo, "model.gltf", folder + "/partner.gltf", why2) && why2.empty()) return fail(err, "bringing a glTF failed with no reason");
+        if (!fs::exists(bringTo + "/model.gltf", ec) || !fs::exists(bringTo + "/partner.png", ec)) return fail(err, "the glTF and the PNG it names did not arrive: " + why2);
+        fs::remove_all(work, ec);
+        fs::remove_all(dir + "/digimon/tex-kot", ec);
+        std::printf("models: own texture written under the name the glTF reads, refused when not a PNG or of another size than the original's; a glTF comes with its PNG, refused when a file is missing, absolute, or it has no mesh\n");
+    }
+
     // 3. the 3D view of the baked result: posed, drawn into triangles, the game's own culling keeps polygons that look at the viewer, the height is the model.json's
     ModelScene sc;
     if (!sc.load(d.blob(), why)) return fail(err, "the viewer cannot read the baked model: " + why);
@@ -132,7 +200,7 @@ bool runModelsTest(StageBrowser &b, const std::function<void()> &rescan, std::st
     const int ko = sc.ticks(10, frames, loopFrom);
     if (ko < 2 || loopFrom >= 0) return fail(err, "slot 10 (ko, hold) should play and stop");
     SceneCamera turned = front;
-    turned.yaw += 3.14159265f; // from behind: another picture
+    turned.yaw += 3.14159265f; // a half turn: the back, another picture
     std::vector<SceneTri> a, c;
     sc.triangles(sc.restFrame(), front, 1.f, false, a);
     sc.triangles(sc.restFrame(), turned, 1.f, false, c);
@@ -320,9 +388,9 @@ bool runModelsTest(StageBrowser &b, const std::function<void()> &rescan, std::st
         if (!modelDonorsOf(bdir, "seadramon", dn) || dn.model != 10 || dn.motions != 10) return fail(err, "seadramon should take model and motions of fighter 10");
         if (motionSlotName(0) != "Idle" || motionSlotName(10) != "Knocked out" || motionSlotName(12) != "Entry in battle / partner victory") return fail(err, "slot names 0, 10, 12 are not the game's roles");
         if (motionSlotName(7) != "Not used by the original game" || motionSlotName(61) != "Not used by the original game" || motionSlotKnown(7) || motionSlotKnown(49)) return fail(err, "an unused slot must say the original game does not use it");
-        if (motionSlotName(11) != "Hit taken, last step (the hit that does not defeat)" || !motionSlotKnown(11) || !motionSlotKnown(40) || motionSlotLabel(7) != "Slot 7: Not used by the original game") return fail(err, "slots 11 and 40 are used by the original game and have names");
+        if (motionSlotName(11) != "Hit taken, last step (the hit that does not defeat)" || !motionSlotKnown(11) || !motionSlotKnown(40) || motionSlotLabel(7) != "Not used by the original game (slot 7)") return fail(err, "slots 11 and 40 are used by the original game and have names");
         if (motionSlotName(14) != "Attack (script 5), step 1" || motionSlotName(19) != "Attack (script 5), step 6") return fail(err, "slot 14..19 are the script 5 steps");
-        if (motionSlotLabel(0) != "Slot 0: Idle") return fail(err, "the label of slot 0 is " + motionSlotLabel(0));
+        if (motionSlotLabel(0) != "Idle (slot 0)") return fail(err, "the label of slot 0 is " + motionSlotLabel(0));
         // the browser lists the three models by reference beside the mod's own
         size_t refs = 0;
         for (const ContentEntry &c : ix.entries)

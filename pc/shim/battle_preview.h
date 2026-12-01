@@ -16,6 +16,11 @@ typedef struct BattleTestChildren BattleTestChildren;
 void battlePreviewArm(const PreviewArgs *args);
 int battlePreviewArmed(void);
 
+/* 1 while the preview's script plays (the preview has no battle menu task, so this is its "turn running": the battle speed gate, gfx_engine.c) */
+int battlePreviewPlaying(void);
+/* The preview's own BATTLE_SPEED_* (DW3_PREVIEW_SPEED), or -1 for the player's setting */
+int battlePreviewSpeed(void);
+
 /* One frame of the preview, after the battle test's own update */
 void battlePreviewTick(BattleTest *task, BattleTestChildren *children);
 

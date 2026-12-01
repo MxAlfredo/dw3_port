@@ -101,6 +101,24 @@ int main(void) {
     env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "5", "DW3_PREVIEW_TARGET", "nobody", 0, 0);
     expect(previewParse(get, &host, &a, err, sizeof err) == -1 && strstr(err, "TARGET") != NULL, "an unknown target is named");
 
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_DNA", "betamon-pack:betamon", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.dna == 471 && a.script == 12, "a DNA preview names the other form of the pair");
+    env(2, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", 0, 0, 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.dna == -1, "no DNA variable: no pair (a plain script preview is unchanged)");
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_DNA", "nobody", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == -1 && strstr(err, "DW3_PREVIEW_DNA nobody") != NULL, "an unknown DNA form is named");
+
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_SPEED", "x3", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.speed == 3, "DW3_PREVIEW_SPEED x3 is the third mode");
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_SPEED", "1.5", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.speed == 1, "DW3_PREVIEW_SPEED 1.5 is the first mode");
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_SPEED", "normal", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.speed == 0, "DW3_PREVIEW_SPEED normal is mode 0");
+    env(2, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", 0, 0, 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == 1 && a.speed == -1, "no speed: the player's setting");
+    env(3, "DW3_PREVIEW_FIGHTER", "4", "DW3_PREVIEW_SCRIPT", "12", "DW3_PREVIEW_SPEED", "fast", 0, 0);
+    expect(previewParse(get, &host, &a, err, sizeof err) == -1 && strstr(err, "DW3_PREVIEW_SPEED fast") != NULL, "a bad speed is named");
+
     n = previewEnv("betamon-pack:betamon", -1, "betamon-pack:spark-bubble", 0, NULL, names, values, 6);
     expect(n == 3 && strcmp(names[0], "DW3_PREVIEW_FIGHTER") == 0 && strcmp(values[1], "betamon-pack:spark-bubble") == 0 && strcmp(values[2], "partner") == 0,
            "the Studio's environment: fighter, technique and side, no script when the technique gives it");

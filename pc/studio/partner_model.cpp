@@ -12,6 +12,9 @@
 #include <sstream>
 
 #include "i18n.h"
+#include "mechanics.h"
+#include "new_digimon.h"
+#include "original_copy.h"
 #include "pickers.h"
 
 #define PC_EXT_PLAIN 1
@@ -19,6 +22,7 @@ extern "C" {
 #include "../core/json.h"
 #include "../shim/digimon_ext.h"
 #include "../shim/item_ext.h"
+#include "../shim/lab_chart.h"
 #include "../shim/mods.h"
 #include "../shim/partner_ext.h"
 #include "../shim/tech_ext.h"
@@ -243,14 +247,67 @@ std::vector<PartnerChoice> partnerMemberChoices(const ContentIndex &ix) {
 }
 
 std::string partnerStatWord(const std::string &stat) {
-    if (stat == "strength") return tr("Strength");
-    if (stat == "defense") return tr("Defense");
-    if (stat == "spirit") return tr("Spirit");
-    if (stat == "wisdom") return tr("Wisdom");
-    if (stat == "speed") return tr("Speed");
-    if (stat == "charisma") return tr("Charisma");
-    if (stat == "level") return tr("Level");
+    const int n = partnerStatNumber(stat);
+    if (n == kEvoStatLevel) return tr("Level");
+    if (evoStatIsAttribute(n)) return evoAttributeName(n);
     return stat.empty() ? std::string(tr("none")) : trf("stat %s", stat.c_str());
+}
+
+int partnerStatNumber(const std::string &stat) {
+    for (int i = 0; i < 7; i++)
+        if (stat == kStats[i]) return i + 1;
+    return !stat.empty() && stat.size() <= 2 && std::all_of(stat.begin(), stat.end(), [](unsigned char c) { return std::isdigit(c) != 0; }) ? std::atoi(stat.c_str()) : 0;
+}
+
+std::string partnerStatName(int stat) {
+    if (stat >= 1 && stat <= 7) return kStats[stat - 1];
+    return stat > 7 ? std::to_string(stat) : std::string();
+}
+
+bool evoStatIsAttribute(int stat) { return (stat >= 1 && stat <= 6) || (stat >= 8 && stat <= 14); }
+
+std::string evoAttributeName(int stat) { return evoStatIsAttribute(stat) ? mechStatByNumber(stat) : std::string(); }
+
+std::string evoRequirementShort(int stat, int value) {
+    if (stat == kEvoStatLevel) return trf("Lv. %d", value);
+    return evoStatIsAttribute(stat) ? evoAttributeName(stat) + " " + std::to_string(value) : std::string();
+}
+
+std::string evoNeedShort(const std::string &name, int level) { return trf("%s DV Lv. %d", name.c_str(), level); }
+
+std::string evoSentence(const std::string &partner, int stat, int value, const std::vector<EvoNeedWord> &needs) {
+    std::vector<std::string> parts;
+    if (stat == kEvoStatLevel) parts.push_back(trf("Raise %s to Lv. %d", partner.c_str(), value));
+    else if (evoStatIsAttribute(stat)) parts.push_back(trf("Raise the %s attribute of %s to %d", evoAttributeName(stat).c_str(), partner.c_str(), value));
+    std::vector<EvoNeedWord> forms;
+    for (const EvoNeedWord &n : needs)
+        if (!n.name.empty()) forms.push_back(n);
+    if (forms.size() == 2 && forms[0].level == forms[1].level) {
+        parts.push_back(trf("Raise both %s and %s to DV Lv. %d", forms[0].name.c_str(), forms[1].name.c_str(), forms[0].level));
+    } else {
+        for (const EvoNeedWord &n : forms) parts.push_back(trf("Raise %s to DV Lv. %d", n.name.c_str(), n.level));
+    }
+    if (parts.empty()) return tr("No requirement: it is learned after the first report");
+    std::string out;
+    for (const std::string &p : parts) out += (out.empty() ? "" : "; ") + p;
+    return out;
+}
+
+std::string evoTierWord(int stat, int value, bool hasNeeds) {
+    if (stat != kEvoStatLevel || hasNeeds) return "";
+    return value == 5 ? tr("Champion") : value == 20 ? tr("Ultimate") : value == 40 ? tr("Mega") : "";
+}
+
+int evoKindOfStat(int stat) { return stat == kEvoStatLevel ? kEvoBaseLevel : evoStatIsAttribute(stat) ? kEvoAttribute : kEvoNothing; }
+
+int evoStatForKind(int kind, int currentStat) {
+    if (kind == kEvoBaseLevel) return kEvoStatLevel;
+    if (kind == kEvoAttribute) return evoStatIsAttribute(currentStat) ? currentStat : 1;
+    return 0;
+}
+
+const char *evoHelpText() {
+    return tr("Lv. is the level of the base Digimon, the partner itself; DV Lv. is the level of one of its forms (its digivolution level). A row's form is learned when everything its sentence asks holds; an attribute is a stat or a resistance.");
 }
 
 std::string partnerFolderOfId(int id) {
@@ -615,6 +672,55 @@ bool PartnerDoc::setMember(int i, const std::string &ref, std::string &why) {
 
 // ---- the tree ----
 
+std::vector<PartnerDoc::LabRecipe> PartnerDoc::labChart(int &dropped) const {
+    // The game's chart works on Digimon ids: an original form is its id ("dw3:digimon/386"), a form a mod adds takes a stand-in id here (the game gives it its own when it loads)
+    std::vector<std::string> refs;
+    std::vector<LabChartForm> forms;
+    LabChartRecipe out[LAB_CHART_RECIPES];
+    std::vector<LabRecipe> rows(LAB_CHART_RECIPES);
+    dropped = 0;
+    if (team_) return {};
+    const auto idOf = [&](const std::string &ref) {
+        if (ref.rfind("dw3:digimon/", 0) == 0) return std::atoi(ref.c_str() + 12);
+        for (size_t i = 0; i < refs.size(); i++)
+            if (refs[i] == ref) return 20000 + static_cast<int>(i);
+        refs.push_back(ref);
+        return 20000 + static_cast<int>(refs.size()) - 1;
+    };
+    const auto refOf = [&](int id) { return id >= 20000 ? refs[static_cast<size_t>(id - 20000)] : "dw3:digimon/" + std::to_string(id); };
+    int base = 3;
+    if (base_.rfind("dw3:partner/", 0) == 0) base = std::atoi(base_.c_str() + 12);
+    if (base < 0 || base > 7) base = 3;
+    if (original_) {
+        std::memcpy(out, labChartOriginal(originalId_ >= 0 && originalId_ < 8 ? originalId_ : base), sizeof(out));
+    } else {
+        for (const Evo &e : evo_) {
+            if (e.digimon.empty()) continue;
+            LabChartForm f;
+            f.id = idOf(e.digimon);
+            f.source = 0;
+            forms.push_back(f);
+        }
+        size_t k = 0;
+        for (const Evo &e : evo_) {
+            if (e.digimon.empty()) continue;
+            for (const Need &n : e.needs) {
+                bool inList = false;
+                for (const Evo &o : evo_) inList = inList || o.digimon == n.digimon;
+                if (inList && forms[k].source == 0) forms[k].source = idOf(n.digimon); // the first requirement that is a form of the list, as the game does
+            }
+            k++;
+        }
+        dropped = labChartBuild(base, 0, forms.data(), static_cast<int>(forms.size()), out);
+    }
+    for (int r = 0; r < LAB_CHART_RECIPES; r++) {
+        rows[static_cast<size_t>(r)].needed = out[r].needed;
+        for (int c = 0; c < LAB_CHART_IDS; c++)
+            if (out[r].ids[c] != 0) rows[static_cast<size_t>(r)].forms[c] = refOf(out[r].ids[c]);
+    }
+    return rows;
+}
+
 std::vector<PartnerDoc::TreeNode> PartnerDoc::treeNodes() const {
     std::vector<TreeNode> nodes;
     if (team_ || original_ || firstForm_.empty()) return nodes;
@@ -656,13 +762,13 @@ std::vector<PartnerDoc::TreeEdge> PartnerDoc::treeEdges() const {
     for (const Evo &e : evo_) {
         const int to = index(e.digimon);
         if (to < 0) continue;
-        const std::string req = e.stat.empty() ? "" : partnerStatWord(e.stat) + " >= " + std::to_string(e.value);
+        const std::string req = evoRequirementShort(partnerStatNumber(e.stat), e.value);
         std::string needs;
         std::vector<int> from;
         if (e.needs.empty()) from.push_back(0);
         for (const Need &n : e.needs) {
             from.push_back(index(n.digimon));
-            needs += (needs.empty() ? "" : ", ") + trf("%s level %d", names_ != nullptr ? partnerFormTitle(*names_, n.digimon).c_str() : n.digimon.c_str(), n.level);
+            needs += (needs.empty() ? "" : ", ") + evoNeedShort(names_ != nullptr ? partnerFormTitle(*names_, n.digimon) : n.digimon, n.level);
         }
         for (int f : from)
             if (f >= 0) edges.push_back({f, to, req, needs});
@@ -1021,6 +1127,9 @@ bool partnerCreateTeam(const std::string &mod, const std::string &key, const std
 
 // ---- the checklists ----
 
+void partnerRunLoaders() { loadAll(); }
+void partnerResetLoaders() { resetAll(); }
+
 std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string &partner, const std::string &team) {
     std::vector<PackStep> steps;
     const std::string dir = recordModDir(mod);
@@ -1119,14 +1228,16 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         PackStep s;
         s.state = PackStep::Manual;
         s.label = tr("Balance: compare every form with the eight originals");
-        s.detail = "python3 -I tools/balance_compare.py \"<disc>.bin\" " + (dir.empty() ? mod : dir) + " --level 30";
+        s.detail = tr("Optional: put each form's stats at level 30 next to the eight originals so the partner is neither far weaker nor far stronger; the README (Balance) shows how.");
         steps.push_back(s);
     }
     {
         PackStep s;
         s.state = PackStep::Manual;
         s.label = tr("Test: the validator over the whole mod, then play a form");
-        s.detail = "boot \"<disc>.bin\" --validate-mod " + mod + (team.empty() ? "" : "   (DW3_STARTER_SET=" + mod + ":" + team + ")");
+        s.detail = tr("The validator runs every loader of the game over the mod and lists what it rejects. Then start the game with the starter team and play a form.");
+        if (disc) s.fix = FixValidate;
+        else s.noDisc = true;
         steps.push_back(s);
     }
     resetAll();
@@ -1134,7 +1245,8 @@ std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string
         for (PackStep &st : steps)
             if (st.state != PackStep::Done && st.needsLoader) {
                 st.state = PackStep::Manual;
-                st.detail = probe.discNote();
+                st.detail = tr("needs the game's disc");
+                st.noDisc = true;
             }
     return steps;
 }
@@ -1256,10 +1368,17 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
         RecordDoc f;
         if (!f.open(mod, ContentType::Digimon, mod + ":" + formKeys[i], &ix, why)) return false;
         f.setText(0, 0, i == 0 ? name : name + " " + std::to_string(i + 1));
-        if (r.model)
-            for (int d = 0; d < RecordDoc::kDonors; d++)
-                if (!f.setDonor(d, std::to_string(baseId), why)) return false;
+        if ((r.model || r.ownModel) && !newDigimonModelSetup(f, mod, formKeys[i], baseId, r.modelFrom, r.ownModel, true, why)) return false;
         if (!f.save(why)) return false;
+        if (r.model && !r.ownModel && r.fill) {
+            int slot = -1;
+            if (!newDigimonFill(mod, formKeys[i], ix, slot, why)) return false;
+        }
+    }
+    if (r.copyArt) { // the base's 2D art as a starting point; without the exported data the loader keeps using the base's, file by file (the checklist says so)
+        int copied = 0;
+        std::string ignored;
+        copyOriginalPartnerArtTo(recordDataDir(), partnerFolderOfId(std::atoi(r.base.c_str() + r.base.rfind('/') + 1)), dir, key, true, copied, ignored);
     }
     PartnerDoc p;
     if (!p.open(mod, mod + ":" + key, false, nullptr, why)) return false; // no names: the new forms are not in the index yet
@@ -1267,8 +1386,8 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
         if (!p.addEvolution(mod + ":" + formKeys[i], why)) return false;
         const int link = static_cast<int>(p.evolutions().size()) - 1;
         if (i == 1) {
-            if (!p.setEvoValue(link, "10", why)) return false;
-        } else if (!p.addNeed(link, mod + ":" + formKeys[i - 1], 20, why) || !p.setEvoValue(link, "30", why)) {
+            if (!p.setEvoValue(link, std::to_string(r.evoLevel[0]), why)) return false;
+        } else if (!p.addNeed(link, mod + ":" + formKeys[i - 1], 20, why) || !p.setEvoValue(link, std::to_string(r.evoLevel[1]), why)) {
             return false;
         }
     }
@@ -1290,7 +1409,7 @@ bool partnerMakePack(const PackRequest &r, const ContentIndex &ix, PackResult &o
         if (!addModSpecial(mod, key + "-free", 1, 6, mod + ":" + key, made, why)) return false;
         if (!addModSpecial(mod, "give-" + key, 1, 3, mod + ":" + key, made, why)) return false;
     }
-    out.steps = partnerPackSteps(mod, key, out.team);
+    out.steps = newDigimonSteps(true, mod, key, out.team, ix);
     return true;
 }
 
@@ -1305,10 +1424,19 @@ bool enemyMake(const EnemyRequest &r, const ContentIndex &ix, std::vector<PackSt
     RecordDoc d;
     if (!d.open(r.mod, ContentType::Digimon, r.mod + ":" + r.key, &ix, why)) return false;
     d.setText(0, 0, name);
-    if (r.model)
-        for (int i = 0; i < RecordDoc::kDonors; i++)
-            if (!d.setDonor(i, std::to_string(r.base), why)) return false;
+    if ((r.model || r.ownModel) && !newDigimonModelSetup(d, r.mod, r.key, r.base, r.modelFrom, r.ownModel, false, why)) return false;
     if (!d.save(why)) return false;
-    steps = enemySteps(r.mod, r.key, &ix);
+    if (r.model && !r.ownModel && r.fill) {
+        int slot = -1;
+        if (!newDigimonFill(r.mod, r.key, ix, slot, why)) return false;
+    }
+    if (r.encounter > 0) {
+        NewPlace p;
+        p.encounter = r.encounter;
+        p.slot = r.slot;
+        p.level = r.level;
+        if (!newDigimonPlace(r.mod, r.key, p, why)) return false;
+    }
+    steps = newDigimonSteps(false, r.mod, r.key, "", ix);
     return true;
 }

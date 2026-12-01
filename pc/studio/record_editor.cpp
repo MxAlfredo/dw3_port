@@ -13,11 +13,13 @@
 #include "file_dialog.h"
 #include "card_face.h"
 #include "i18n.h"
+#include "lab_view.h"
 #include "icons.h"
 #include "item_groups.h"
 #include "mechanics.h"
 #include "imgui.h"
 #include "model_ui.h"
+#include "previews.h"
 #include "records_model.h"
 #include "stage_browser.h"
 #include "table_editor.h"
@@ -68,6 +70,13 @@ struct State {
 State S;
 
 // The searchable list of the originals with their names; true when one was clicked (its number in `picked`).
+// W31a: a list row says the name first; the number shows only when two rows of the list would otherwise read the same (the search still finds numbers).
+std::string baseLine(const RecordBase &b, const std::vector<RecordBase> &list) {
+    int same = 0;
+    for (const RecordBase &o : list) same += o.title == b.title ? 1 : 0;
+    return b.title + (b.detail.empty() ? "" : "  (" + b.detail + ")") + (same > 1 ? "  [" + std::to_string(b.id) + "]" : "");
+}
+
 bool drawBaseList(const ContentIndex &ix, ContentType type, char *search, size_t searchCap, int selected, int &picked, float height) {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##basesearch", (std::string(ICON_SEARCH "  ") + tr("Search by name or number")).c_str(), search, searchCap);
@@ -76,11 +85,12 @@ bool drawBaseList(const ContentIndex &ix, ContentType type, char *search, size_t
     ImGui::BeginChild("##baselist", ImVec2(0, height), ImGuiChildFlags_Borders);
     if (list.empty()) uiEmptyHint(ICON_SEARCH, tr("Nothing matches. Try another word."));
     auto row = [&](const RecordBase &b) {
-        const std::string line = std::to_string(b.id) + "  " + b.title + (b.detail.empty() ? "" : "  (" + b.detail + ")");
+        const std::string line = baseLine(b, list);
         if (ImGui::Selectable((line + "##b" + std::to_string(b.id)).c_str(), b.id == selected)) {
             picked = b.id;
             clicked = true;
         }
+        if (ImGui::IsItemHovered()) uiTooltipText(trf("Number %d", b.id).c_str());
     };
     if (type == ContentType::Item) { // W14a: the game's own groups, collapsible, with the type under each (a search opens the groups that match)
         const bool searching = search[0] != '\0';
@@ -314,10 +324,11 @@ void drawTexts(RecordDoc &d) {
 // L162: every field below is editable; where the unchanged ones come from is a note, and changing it is a small button with a warning.
 void drawBasePicker(RecordDoc &d, const StageBrowser &b) {
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(themeTextMuted(), "%s", trf("Unchanged values come from %s (%d)", d.baseName().c_str(), d.baseId()).c_str());
+    ImGui::TextColored(themeTextMuted(), "%s", trf("Based on: %s", d.baseName().c_str()).c_str());
+    if (ImGui::IsItemHovered()) uiTooltipText(trf("The values you have not changed come from this original (number %d).", d.baseId()).c_str());
     if (!d.editable() || d.changesOriginal()) return;
     ImGui::SameLine();
-    if (ImGui::SmallButton((std::string(tr("Change where they come from...")) + "###basebtn").c_str())) ImGui::OpenPopup("##basepop");
+    if (ImGui::SmallButton((std::string(tr("Change base...")) + "###basebtn").c_str())) ImGui::OpenPopup("##basepop");
     if (ImGui::IsItemHovered()) uiTooltipText(tr("The original this one started as: it supplies its type, its menus and every value you have not changed."));
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 28, 0), ImVec2(FLT_MAX, FLT_MAX)); // the list inside fills the popup's width: without a minimum the first frame opens it narrow
     if (ImGui::BeginPopup("##basepop")) {
@@ -552,7 +563,7 @@ std::string refTitle(const ContentIndex &ix, bool tech, const std::string &text)
     if (numeric) key = std::string("dw3:") + (tech ? "tech/" : "item/") + text;
     else if (text.rfind("dw3:", 0) != 0) source = text.substr(0, text.find(':'));
     const ContentEntry *e = contentAt(ix, t, source, key);
-    if (e != nullptr) return e->title + "  (" + text + ")";
+    if (e != nullptr) return e->title; // the name only: the reference is for the tooltip (refTooltip)
     return text;
 }
 
@@ -605,15 +616,16 @@ bool drawRefList(const ContentIndex &ix, bool tech, bool optional, char *search,
         }
         if (open)
             for (const ContentEntry *e : parts[part])
-                if (ImGui::Selectable((e->title + "  " + e->key + "##r" + e->source + e->key).c_str())) {
+                if (ImGui::Selectable((e->title + (e->source.empty() ? std::string() : "  \xC2\xB7  " + e->source) + "##r" + e->source + e->key).c_str())) {
                     picked = e->key;
                     clicked = true;
                 }
+                else if (ImGui::IsItemHovered()) uiTooltipText(e->key.c_str());
         ImGui::PopID();
     }
     ImGui::EndChild();
     if (filter && hidden > 0)
-        ImGui::TextColored(themeTextMuted(), "%s", trf("%d techniques hidden: %s (%d) cannot animate them%s.", hidden, recordDigimonName(doc->animModel()).c_str(), doc->animModel(), doc->partnerFacet() && !showNormal ? tr(", or they are normal attacks of enemies") : "").c_str());
+        ImGui::TextColored(themeTextMuted(), "%s", trf("%d techniques hidden: %s cannot animate them%s.", hidden, recordDigimonName(doc->animModel()).c_str(), doc->partnerFacet() && !showNormal ? tr(", or they are normal attacks of enemies") : "").c_str());
     return clicked;
 }
 
@@ -636,10 +648,12 @@ void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
         ImGui::TableSetColumnIndex(1);
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(refTitle(b.content, ref.tech, ref.original).c_str());
+        if (!ref.original.empty() && ref.original != "0" && ImGui::IsItemHovered()) uiTooltipText(ref.original.c_str());
         ImGui::TableSetColumnIndex(2);
         if (d.editable()) {
             const std::string shown = ref.value.empty() ? std::string(tr("original")) : refTitle(b.content, ref.tech, ref.value);
             if (ImGui::Button((shown + "  " ICON_CHEVRON_DOWN "###pick").c_str(), ImVec2(-FLT_MIN, 0))) ImGui::OpenPopup("##refpop");
+            if (!ref.value.empty() && ImGui::IsItemHovered()) uiTooltipText(ref.value.c_str());
             ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 28, 0), ImVec2(FLT_MAX, FLT_MAX)); // the list inside fills the popup's width: without a minimum the first frame opens it narrow
             if (ImGui::BeginPopup("##refpop")) {
                 static char search[96] = "";
@@ -666,6 +680,14 @@ void drawDigimonRefs(RecordDoc &d, const StageBrowser &b) {
 
 } // namespace
 
+void recordEditorRefsTable(RecordDoc &d, const StageBrowser &b, std::string &error) {
+    const std::string before = S.error;
+    S.error.clear();
+    drawDigimonRefs(d, b);
+    if (!S.error.empty()) error = S.error;
+    S.error = before;
+}
+
 // The searchable list of original fighters (by name or number) behind a button that shows the current one; shared by the Digimon form's donors and the model
 // editor's template and effects. kind: -1 any fighter, 0 enemies, 1 partner forms (only fighters of one kind share a layout). True when one was picked
 // (`picked` is its number as text, "" for none).
@@ -677,9 +699,10 @@ bool recordFighterPicker(const char *id, const ContentIndex &ix, int kind, const
         bool digits = true;
         for (char ch : currentId) digits = digits && std::isdigit(static_cast<unsigned char>(ch));
         const ContentEntry *e = contentAt(ix, ContentType::Digimon, "", digits ? "dw3:digimon/" + currentId : currentId);
-        shown = e != nullptr ? e->title + "  (" + currentId + ")" : currentId;
+        shown = e != nullptr ? e->title : currentId;
     }
     if (ImGui::Button((shown + "  " ICON_CHEVRON_DOWN "###donor").c_str(), ImVec2(width, 0))) ImGui::OpenPopup("##donorpop");
+    if (!currentId.empty() && ImGui::IsItemHovered()) uiTooltipText(trf("Number %s", currentId.c_str()).c_str());
     ImGui::SetNextWindowSizeConstraints(ImVec2(ImGui::GetFontSize() * 28, 0), ImVec2(FLT_MAX, FLT_MAX)); // the list inside fills the popup's width: without a minimum the first frame opens it narrow
     if (ImGui::BeginPopup("##donorpop")) {
         static char search[96] = "";
@@ -693,9 +716,11 @@ bool recordFighterPicker(const char *id, const ContentIndex &ix, int kind, const
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputTextWithHint("##donorsearch", (std::string(ICON_SEARCH "  ") + tr("Search by name or number")).c_str(), search, sizeof search);
         ImGui::BeginChild("##donorlist", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 14), ImGuiChildFlags_Borders);
-        for (const RecordBase &c : recordBaseChoices(ix, ContentType::Digimon, search)) {
+        const std::vector<RecordBase> fighters = recordBaseChoices(ix, ContentType::Digimon, search);
+        for (const RecordBase &c : fighters) {
             if (kind >= 0 && (recordDigimonKind(c.id) == 1) != (kind == 1)) continue;
-            if (ImGui::Selectable((std::to_string(c.id) + "  " + c.title + "  (" + c.detail + ")##dn" + std::to_string(c.id)).c_str())) pick = c.id;
+            if (ImGui::Selectable((baseLine(c, fighters) + "##dn" + std::to_string(c.id)).c_str())) pick = c.id;
+            if (ImGui::IsItemHovered()) uiTooltipText(trf("Number %d", c.id).c_str());
         }
         ImGui::EndChild();
         if (pick > 0) {
@@ -819,7 +844,8 @@ void drawNewDialog(const StageBrowser &b) {
     ImGui::TextUnformatted(tr("Key"));
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    if (ImGui::InputText("##newkey", S.newKey, sizeof S.newKey)) {
+    const char *keyHint = S.newType == ContentType::Item ? tr("e.g. my-item") : S.newType == ContentType::Tech ? tr("e.g. my-technique") : S.newType == ContentType::Digimon ? tr("e.g. my-digimon") : tr("e.g. my-card");
+    if (ImGui::InputTextWithHint("##newkey", keyHint, S.newKey, sizeof S.newKey)) {
         S.newKeyEdited = true;
         S.newErr.clear();
     }
@@ -935,10 +961,17 @@ void drawRecordEditor(const StageBrowser &b) {
             if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
                 const size_t colon = d.key().find(':');
                 modelInlineView(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1), d.partnerFacet(), b);
+            } else if (uiHeaderRow((std::string(tr("3D view")) + "###rec3d").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) {
+                // W28: an original (read-only) or a Digimon that changes an original: the model the game builds it from, turning, with the motions it has
+                previewLive(d.key(), d.mod(), d.partnerFacet(), ImGui::GetFontSize() * 15);
             }
             { // W14d: the stats and resistances at a glance, the result against the original, and the family
                 const MechSummary summary = mechSummary(d);
                 if (summary.ok() && uiHeaderRow((std::string(tr("Stats and resistances")) + "###recmech").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawMechanicsSummary(summary, d.editable());
+            }
+            if (d.partnerFacet() && d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Digimon Lab picture")) + "###reclabpic").c_str(), 0)) { // W34j
+                const size_t colon = d.key().find(':');
+                labPictureSlot(d.mod(), colon == std::string::npos ? d.key() : d.key().substr(colon + 1));
             }
             if (d.refs() > 0 && uiHeaderRow((std::string(d.partnerFacet() ? tr("Techniques") : tr("Techniques and item")) + "###recrefs").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDigimonRefs(d, b);
             if (d.editable() && !d.changesOriginal() && uiHeaderRow((std::string(tr("Model by reference")) + "###recmodel").c_str(), ImGuiTreeNodeFlags_DefaultOpen)) drawDonors(d, b);

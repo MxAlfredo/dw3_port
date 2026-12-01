@@ -1,6 +1,7 @@
 // The Mechanics guide; see mechanics.h. Evidence is cited next to each fact as "file:line" of the decomp (src/battle/battle_mode/damage.c, include/battle/battle_mode/battle.h,
 // src/engine/game/stats.c) or as the data table whose own notes say it (data/tables/evolutions.json, gym_*.json). A rule nobody proved is not written.
 #include "mechanics.h"
+#include "partner_model.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -368,9 +369,9 @@ std::string mechFormName(int rowPlusOne) {
 std::string mechEvoNeeds(const MechEvoRow &r) {
     std::string s;
     auto add = [&](const std::string &t) { s += (s.empty() ? "" : ", ") + t; };
-    if (r.need1 > 0) add(trf("%s at level %d", mechFormName(r.need1).c_str(), r.need1Level));
-    if (r.need2 > 0) add(trf("%s at level %d", mechFormName(r.need2).c_str(), r.need2Level));
-    if (r.stat > 0) add(trf("%s %d or more", mechStatByNumber(r.stat).c_str(), r.value));
+    if (r.need1 > 0) add(evoNeedShort(mechFormName(r.need1), r.need1Level));
+    if (r.need2 > 0) add(evoNeedShort(mechFormName(r.need2), r.need2Level));
+    if (r.stat > 0) add(evoRequirementShort(r.stat, r.value));
     return s;
 }
 

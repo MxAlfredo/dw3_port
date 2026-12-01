@@ -8,6 +8,7 @@
 #include "content_index.h"
 
 struct StageBrowser;
+class RecordDoc;
 
 // The name of a technique (tech) or item reference as the forms show it ("Fire Blast  (dw3:tech/12)"), and the searchable list that picks one; shared with the
 // partner form, which names the items of its equipment the same way.
@@ -26,6 +27,10 @@ void recordEditorLoadFace(const std::string &path);
 void drawRecordEditor(const StageBrowser &b);
 // True while the editor is open (the screenshot waits for it).
 bool recordEditorIsOpen();
+
+// W35d: the technique rows of a Digimon form's record (the same table the form's own editor draws: the original's value, the mod's, a searchable list by name),
+// to show inside another window. It only edits `d` in memory; the caller saves it (RecordDoc::save). `error` receives the reason of a pick the loader refused.
+void recordEditorRefsTable(RecordDoc &d, const StageBrowser &b, std::string &error);
 
 // Opens the "New ..." dialog for `mod`: pick a base (searchable list with the game's names), give the key, Create.
 void recordNewRequest(const std::string &mod, ContentType type);

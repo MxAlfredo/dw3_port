@@ -87,7 +87,6 @@
     },
     "backgroundParts": {
       "type": "array",
-      "maxItems": 256,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -104,6 +103,11 @@
       },
       "description": "Art by reference (ADR-021): rectangles of original backgrounds copied over the stage's picture when the game loads the stage, from the player's own data, in list order. The mod keeps only numbers (ADR-001)."
     },
+    "floorParts": {"type": "array", "description": "Floor by reference (W32, ADR-021 amendment 1): each entry copies the cells of an original stage's floor over this stage's own floor when the game loads the stage, from the player's own exported data (stages/s<nnn>/floor.png and floor1.png). The mod keeps only these numbers. The mod's own floor.png / floor1.png is the base; the parts are drawn over it in list order, so a later part wins over an earlier one and every part wins over the base. A part whose floor is not exported is skipped with a line in the log and the mod's own floor stays there. No limit on the count.", "items": {"type": "object", "additionalProperties": false, "required": ["stage", "from", "to"], "properties": {
+      "stage": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "An original stage number: its floor is the source."},
+      "from": {"type": "array", "minItems": 4, "maxItems": 4, "items": {"type": "integer", "minimum": 0, "maximum": 65535}, "description": "[x, y, w, h]: the rectangle of the source floor, in pixels (w and h from 1). It must lie inside the source floor."},
+      "to": {"type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer", "minimum": 0, "maximum": 65535}, "description": "[x, y]: where the rectangle's top-left corner goes in this stage's map. It must end inside the map."},
+      "planes": {"type": "array", "minItems": 1, "maxItems": 2, "items": {"enum": ["floor", "floor1"]}, "description": "Optional: which floors the part copies (default both). A source without floor1.png copies nothing to the second floor; a stage without a floor1.png of its own gets a closed one the size of the map where a part copies one."}}}},
     "spawns": {
       "type": "array",
       "minItems": 1,

@@ -3,15 +3,464 @@
   "name": "betamon",
   "base": "dw3:partner/3",
   "firstForm": "betamon-pack:betamon",
-  "title": { "eng": "Betamon", "es-419": "Betamon" },
+  "title": {
+    "eng": "Betamon",
+    "es-419": "Betamon"
+  },
   "description": {
     "eng": "A swift river digimon.\nGrows into Seadramon.",
     "es-419": "Un digimon de río, veloz.\nCrece hasta Seadramon."
   },
   "evolution": [
-    { "digimon": "betamon-pack:seadramon",
-      "stat": "level", "value": 10 },
-    { "digimon": "betamon-pack:megaseadramon",
-      "needs": [ { "digimon": "betamon-pack:seadramon", "level": 20 } ], "stat": "level", "value": 30 }
+    {
+      "digimon": "betamon-pack:seadramon",
+      "stat": "level",
+      "value": 5
+    },
+    {
+      "digimon": "betamon-pack:megaseadramon",
+      "stat": "level",
+      "value": 20
+    },
+    {
+      "digimon": "dw3:digimon/386",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/12",
+          "level": 30
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/387",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/386",
+          "level": 20
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/388",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/369",
+          "level": 10
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/5",
+      "needs": [
+        {
+          "digimon": "betamon-pack:megaseadramon",
+          "level": 30
+        }
+      ],
+      "stat": 8,
+      "value": 140
+    },
+    {
+      "digimon": "dw3:digimon/259",
+      "needs": [
+        {
+          "digimon": "betamon-pack:seadramon",
+          "level": 10
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/367",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/260",
+          "level": 20
+        }
+      ],
+      "stat": "defense",
+      "value": 80
+    },
+    {
+      "digimon": "dw3:digimon/374",
+      "needs": [
+        {
+          "digimon": "betamon-pack:megaseadramon",
+          "level": 20
+        }
+      ],
+      "stat": "spirit",
+      "value": 300
+    },
+    {
+      "digimon": "dw3:digimon/20",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/19",
+          "level": 20
+        }
+      ],
+      "stat": "wisdom",
+      "value": 300
+    },
+    {
+      "digimon": "dw3:digimon/6",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/390",
+          "level": 30
+        }
+      ],
+      "stat": 14,
+      "value": 300
+    },
+    {
+      "digimon": "dw3:digimon/260",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/12",
+          "level": 30
+        }
+      ],
+      "stat": 12,
+      "value": 200
+    },
+    {
+      "digimon": "dw3:digimon/234",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/20",
+          "level": 20
+        }
+      ],
+      "stat": 9,
+      "value": 280
+    },
+    {
+      "digimon": "dw3:digimon/389",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/386",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/390",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/387",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/391",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/388",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/12",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/5",
+          "level": 40
+        }
+      ],
+      "stat": "level",
+      "value": 15
+    },
+    {
+      "digimon": "dw3:digimon/26",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/5",
+          "level": 50
+        }
+      ],
+      "stat": 14,
+      "value": 300
+    },
+    {
+      "digimon": "dw3:digimon/254",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/259",
+          "level": 5
+        },
+        {
+          "digimon": "dw3:digimon/260",
+          "level": 5
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/368",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/367",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/375",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/374",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/211",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/20",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/66",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/6",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/27",
+      "needs": [
+        {
+          "digimon": "betamon-pack:megaseadramon",
+          "level": 20
+        }
+      ],
+      "stat": 13,
+      "value": 180
+    },
+    {
+      "digimon": "dw3:digimon/19",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/260",
+          "level": 50
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/56",
+      "needs": [
+        {
+          "digimon": "betamon-pack:seadramon",
+          "level": 30
+        }
+      ],
+      "stat": "wisdom",
+      "value": 80
+    },
+    {
+      "digimon": "dw3:digimon/392",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/389",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/393",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/390",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/394",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/391",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/213",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/12",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/148",
+      "stat": "level",
+      "value": 40
+    },
+    {
+      "digimon": "dw3:digimon/369",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/368",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/376",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/375",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/214",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/211",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/196",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/27",
+          "level": 40
+        }
+      ],
+      "stat": 13,
+      "value": 200
+    },
+    {
+      "digimon": "dw3:digimon/144",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/234",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/267",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/26",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/359",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/148",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/378",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/66",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/372",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/196",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/230",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/148",
+          "level": 40
+        },
+        {
+          "digimon": "dw3:digimon/19",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/59",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/144",
+          "level": 99
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/150",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/213",
+          "level": 40
+        },
+        {
+          "digimon": "dw3:digimon/196",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/381",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/359",
+          "level": 40
+        },
+        {
+          "digimon": "dw3:digimon/150",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/377",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/378",
+          "level": 40
+        },
+        {
+          "digimon": "dw3:digimon/369",
+          "level": 40
+        }
+      ]
+    },
+    {
+      "digimon": "dw3:digimon/151",
+      "needs": [
+        {
+          "digimon": "dw3:digimon/230",
+          "level": 99
+        },
+        {
+          "digimon": "dw3:digimon/267",
+          "level": 99
+        }
+      ]
+    }
   ]
 }

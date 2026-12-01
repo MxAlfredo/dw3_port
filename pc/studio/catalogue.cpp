@@ -207,7 +207,7 @@ CharacterLooks characterLooks(const fs::path &data) {
 }
 
 void finishCharacter(CharacterEntry &c) {
-    if (c.id >= 0) c.label = !c.name.empty() ? std::to_string(c.id) + " " + c.name : playerLookName(c.id) != nullptr ? std::to_string(c.id) + " " + playerLookName(c.id) : trf("character %d", c.id);
+    if (c.id >= 0) c.label = !c.name.empty() ? c.name : playerLookName(c.id) != nullptr ? std::string(playerLookName(c.id)) : trf("character %d", c.id); // the name; the number stays in `search`
     else c.label = c.sprite;
     c.search = lower(c.label + " " + std::to_string(c.id) + " " + c.folder);
 }
@@ -380,8 +380,13 @@ void loadEncounters(Catalogue &cat, const fs::path &data, const std::vector<fs::
         for (const char *slot : {"enemy1", "enemy2", "enemy3"}) {
             int row = numberOf(extJsonGet(&rows->v[i], slot));
             auto it = byRow.find(row);
-            if (row > 0 && it != byRow.end()) e.members.push_back(levelText(it->second.name, it->second.level));
-            else if (row > 0) e.members.push_back(trf("enemy row %d", row));
+            if (row > 0 && it != byRow.end()) {
+                e.members.push_back(levelText(it->second.name, it->second.level));
+                e.enemyRefs.push_back("dw3:digimon/" + std::to_string(it->second.fighter));
+            } else if (row > 0) {
+                e.members.push_back(trf("enemy row %d", row));
+                e.enemyRefs.push_back("");
+            }
         }
         e.title = labels != nullptr ? stringOf(extJsonGet(labels, rows->keys[i])) : "";
         if (e.title.empty()) e.title = trf("encounter %s", e.key.c_str());
@@ -398,6 +403,7 @@ void loadEncounters(Catalogue &cat, const fs::path &data, const std::vector<fs::
             EncounterEntry e;
             e.key = key;
             e.source = modNames[m];
+            e.mod = modNames[m];
             const ExtJson *list = extJsonGet(&mr->v[i], "enemies");
             std::string title;
             for (int k = 0; list != nullptr && list->t == 4 && k < list->n; k++) {
@@ -408,6 +414,7 @@ void loadEncounters(Catalogue &cat, const fs::path &data, const std::vector<fs::
                     if (f != nameOfFighter.end()) name = f->second;
                 }
                 e.members.push_back(levelText(name, numberOf(extJsonGet(&list->v[k], "level"), 1)));
+                e.enemyRefs.push_back(who != nullptr && who->t == 1 ? stringOf(who) : who != nullptr && who->t == 0 ? "dw3:digimon/" + std::to_string(static_cast<int>(who->num)) : std::string());
                 title += (title.empty() ? "" : ", ") + name;
             }
             e.title = title.empty() ? key : title;
@@ -462,6 +469,19 @@ const CharacterEntry &characterForLook(const Catalogue &c, const CharacterLook &
         if (id == currentId) return *findCharacter(c, id, "");
     return c.characters[look.first];
 }
+
+bool spriteIdentity(const Catalogue &c, const std::string &folder, SpriteIdentity &out) {
+    for (const CharacterLook &l : c.looks) {
+        if (l.partner || l.folder != folder || l.first < 0) continue;
+        out.name = l.name;
+        out.from = c.characters[static_cast<size_t>(l.first)].nameFrom;
+        out.thumbPng = l.thumbPng;
+        return true;
+    }
+    return false;
+}
+
+std::string spriteDirThumb(const std::string &dir) { return thumbOfSpriteDir(fs::path(dir)); }
 
 const EncounterEntry *findEncounter(const Catalogue &c, const std::string &key) {
     for (const EncounterEntry &e : c.encounters)

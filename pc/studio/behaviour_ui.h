@@ -24,6 +24,9 @@ const char *scriptKindHelp(const char *english);
 // When the actor appears as one line for a tooltip: "always" or its condition rows joined by "; " (the text the Behaviour section shows).
 std::string appearsWhenText(const CoreItem &actor);
 
+// A talk's conditions or actions as the words of the table: "always" / "none" when empty, else the rows joined by "; " (never a bare count).
+std::string talkRulesText(const std::vector<Row> &rows, bool conditions);
+
 // The dialog where the behaviour is edited (RPG Maker's event pages): the page list on the left ("Appears when", then the talks) and the
 // page on the right (a talk has the tabs Text, Conditions and Actions). Call it every frame from a window (it opens a modal popup);
 // it draws nothing while it is closed. Every change is one command through v.history.run; "Discard changes" undoes back to where it opened.

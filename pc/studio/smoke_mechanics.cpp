@@ -159,13 +159,13 @@ bool runMechanicsTest(StageBrowser &b, const std::function<void()> &rescan, std:
     if (used != e.used || used == 0) return fail(err, "the count of used entries is not the table's");
     if (mechFormName(1) != "Kotemon" || mechFormName(9) != "Dinohumon" || mechFormName(0) != "" || mechFormName(53) != "") return fail(err, "the form names are not the game's (row + 1: 1 Kotemon, 9 Dinohumon, 53 a placeholder)");
     const MechEvoRow &first = e.rows[0]; // partner 0 entry 0: Dinohumon at level 5 (stat 7 = the level, value 5)
-    if (first.form != 9 || first.stat != 7 || first.value != 5 || mechEvoNeeds(first) != trf("%s %d or more", mechStatByNumber(7).c_str(), 5) || mechStatByNumber(7) != std::string(tr("Level"))) return fail(err, "the first entry of partner 0 is not 'Dinohumon: Level 5 or more'");
+    if (first.form != 9 || first.stat != 7 || first.value != 5 || mechEvoNeeds(first) != trf("Lv. %d", 5) || mechStatByNumber(7) != std::string(tr("Level"))) return fail(err, "the first entry of partner 0 is not 'Dinohumon: Lv. 5'");
     MechEvoRow made = first;
     made.need1 = 9;
     made.need1Level = 20;
     made.stat = 8;
     made.value = 200;
-    if (mechEvoNeeds(made) != trf("%s at level %d", "Dinohumon", 20) + ", " + trf("%s %d or more", trf("%s resistance", mechElementName(0)).c_str(), 200)) return fail(err, "the requirement words of a form plus a resistance are wrong: " + mechEvoNeeds(made));
+    if (mechEvoNeeds(made) != trf("%s DV Lv. %d", "Dinohumon", 20) + ", " + trf("%s resistance", mechElementName(0)) + " 200") return fail(err, "the requirement words of a form plus a resistance are wrong: " + mechEvoNeeds(made));
     std::printf("mechanics: %zu evolution entries (%d used) equal the table; first entry: %s -> %s\n", e.rows.size(), used, mechEvoNeeds(first).c_str(), mechFormName(first.form).c_str());
 
     // 7. gyms: costs, gains and the trainings equal the tables; a resistance training says what it also does

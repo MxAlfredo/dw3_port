@@ -2279,7 +2279,7 @@ static int parsePatch(const SmHost *host, const StageCodeEnv *env, const char *t
     static const char *const kinds[] = {"patch", "add", "remove"};
     /* a stage a mod adds (new-stages T5, ADR-018) has the header members of its own and its sections as plain lists with an "id" for each item;
        "pieces" is the Studio's record of the pieces placed on it (W13): the game draws the parts and items they made and ignores the record */
-    static const char *const topNew[] = {"$schema", "format", "about", "notes", "fallback", "spawns", "textFile", "soundBank", "music", "spriteColor", "banner", "actors", "slots", "events", "battles", "fishing", "hiddenSpots", "background", "backgroundParts", "objectSheet", "objects", "pieces"};
+    static const char *const topNew[] = {"$schema", "format", "about", "notes", "fallback", "spawns", "textFile", "soundBank", "music", "spriteColor", "banner", "actors", "slots", "events", "battles", "fishing", "hiddenSpots", "background", "backgroundParts", "floorParts", "objectSheet", "objects", "pieces"};
 
     if (extJsonParse((const uint8_t *)text, len, &root)) {
         fail(err, cap, "not a JSON object");

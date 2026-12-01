@@ -32,9 +32,9 @@ struct Snap {
 
 Snap snap(const StageView &v) {
     Snap s;
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    s.partCount = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
-    s.parts.assign(parts, parts + std::min(s.partCount, static_cast<int>(CORE_PARTS_MAX)));
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    s.partCount = static_cast<int>(parts.size());
+    s.parts = parts;
     const PngImage *f = planeOf(v, LAYER_FLOOR);
     if (f != nullptr) s.floor.assign(f->px, f->px + static_cast<size_t>(f->w) * f->h);
     s.slots = v.stage.slots.n;
@@ -73,8 +73,8 @@ int numberMember(const CoreItem &it, const char *key, int def) {
 }
 
 bool placedState(const StageView &v, const PieceDef &p, int ox, int oy, std::string &err) {
-    CoreBackgroundPart parts[CORE_PARTS_MAX];
-    const int n = coreStageBackgroundParts(&v.stage, parts, CORE_PARTS_MAX);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(v.stage);
+    const int n = static_cast<int>(parts.size());
     if (n < 1) return fail(err, "no background part after placing");
     const CoreBackgroundPart &q = parts[n - 1];
     if (q.stage != p.artStage || q.fx != p.art.x || q.fy != p.art.y || q.fw != p.art.w || q.fh != p.art.h || q.tx != ox || q.ty != oy)
@@ -248,9 +248,11 @@ bool runPiecesTest(std::unique_ptr<StageView> &pv, std::string &err) {
     const std::vector<PieceDef> &cat = pieceCatalogue();
     int builtin = 0;
     for (const PieceDef &p : cat) builtin += p.builtin ? 1 : 0;
-    for (const PieceDef &p : cat) // W15c (L70): the built-in catalogue is standalone sprites only; a cut-out of the scenery is the modder's own work
-        if (p.builtin && p.hasArt) return fail(err, "the starter catalogue still holds the background cut-out " + p.id + ": only pieces that have their own picture stay");
-    if (builtin != 96) return fail(err, "the starter catalogue has " + std::to_string(builtin) + " pieces, expected the 96 sprite pieces (27 of W15c + 69 of W15e)");
+    // W15c (L70): the built-in catalogue is standalone sprites only; a cut-out of the scenery is the modder's own work. The one exception (W26, L181) is the
+    // game's own marks of a dig hole and a Submarimon port, which the Place tool adds under the slot it makes.
+    for (const PieceDef &p : cat)
+        if (p.builtin && p.hasArt && p.id != "dig-hole-mark" && p.id != "submarimon-port-mark") return fail(err, "the starter catalogue still holds the background cut-out " + p.id + ": only pieces that have their own picture stay");
+    if (builtin != 98) return fail(err, "the starter catalogue has " + std::to_string(builtin) + " pieces, expected the 96 sprite pieces (27 of W15c + 69 of W15e) and the 2 marks (W26)");
     {
         const PieceDef *tower = pieceFind("launch-tower"); // W15e: the tower now has its real foot (63x31 closed cells from the original's floor)
         if (tower == nullptr || tower->floor.empty() || tower->objects.empty() || !tower->objects[0].hasSortY) return fail(err, "studio: the launch tower has no foot: its closed cells and y-sort line from the original's floor are missing");
@@ -454,8 +456,8 @@ bool runPiecesTest(std::unique_ptr<StageView> &pv, std::string &err) {
         const PieceRecord *mr = pieceRecordFind(moved, rid);
         const int si2 = slotNamed(*v, r.slots[0]);
         if (mr == nullptr || mr->x != OX + DX || mr->y != OY + DY || mr->bounds.x != r.bounds.x + DX || si2 < 0 || v->stage.slots.v[si2].area.x != ax + DX || v->stage.slots.v[si2].area.y != ay + DY) return fail(err, "moving the piece did not move the record and its strip: " + std::to_string(mr != nullptr ? mr->x : -1) + "," + std::to_string(mr != nullptr ? mr->bounds.x : -1) + " slot " + std::to_string(si2) + " area " + std::to_string(si2 >= 0 ? v->stage.slots.v[si2].area.x : -1) + " want " + std::to_string(ax + DX) + " slots " + std::to_string(mr != nullptr ? mr->slots.size() : 99) + " first " + (mr != nullptr && !mr->slots.empty() ? mr->slots[0] : std::string("-")) + " id " + (si2 >= 0 ? v->stage.slots.v[si2].id : "-"));
-        CoreBackgroundPart pq[CORE_PARTS_MAX];
-        const int pn = coreStageBackgroundParts(&v->stage, pq, CORE_PARTS_MAX);
+        const std::vector<CoreBackgroundPart> pq = backgroundParts(v->stage);
+        const int pn = static_cast<int>(pq.size());
         if (pq[pn - 1].tx != OX + DX || pq[pn - 1].ty != OY + DY || pn != placedS.partCount) return fail(err, "moving the piece did not move its part (in the same place of the list)");
         fl2 = planeOf(*v, LAYER_FLOOR);
         const int wx2 = OX + DX + wx, wy2 = OY + DY + wy;
@@ -696,8 +698,8 @@ bool runPiecesTest(std::unique_ptr<StageView> &pv, std::string &err) {
             const bool sameMask = std::equal(want.begin(), want.end(), im.px);
             pngImageFree(&im);
             if (!sameMask) return fail(err, "the mask PNG of " + p.id + " is not the rasterized polygons");
-            CoreBackgroundPart parts[CORE_PARTS_MAX];
-            const int np = coreStageBackgroundParts(&v->stage, parts, CORE_PARTS_MAX);
+            const std::vector<CoreBackgroundPart> parts = backgroundParts(v->stage);
+            const int np = static_cast<int>(parts.size());
             if (np < 1 || std::strcmp(parts[np - 1].mask, rec.part.mask.c_str()) != 0) return fail(err, "the background part of " + p.id + " does not reference the mask");
             for (int i = 0; i < v->problems.n; i++) // the door of a building has no target yet: that is not about the art
                 if (!v->problems.v[i].warning && std::strstr(v->problems.v[i].path, "/backgroundParts") != nullptr) return fail(err, "placing " + p.id + " with its mask made the parts invalid: " + firstError(*v));

@@ -26,7 +26,32 @@ std::vector<PartnerChoice> partnerMemberChoices(const ContentIndex &ix);        
 std::string partnerFormTitle(const ContentIndex &ix, const std::string &ref);                  // "Betamon", the reference itself when nothing names it
 std::string partnerChoiceTitle(const ContentIndex &ix, const std::string &ref);                // a partner reference as a name ("Veemon")
 std::string partnerFolderOfId(int id); // an original partner's folder name ("agumon"), "" when there is none
-std::string partnerStatWord(const std::string &stat); // "level" -> "Level" in the UI language; "stat 9" for a resistance number, "none" for ""
+std::string partnerStatWord(const std::string &stat); // "level" -> "Level" in the UI language; a resistance number ("9") by name, "none" for ""
+
+// W34b: a digivolution requirement in the terms of the community guide (stratswiki, game mechanics). The data keeps the numbers; the Studio says them in words:
+//   stat 7 + value N = the BASE Digimon's level, "Lv. N" (the partner itself: STAT_LEVEL, growth.c:171-174);
+//   stat 1-6 / 8-14 + value N = an attribute reaching N (the six battle stats, then the seven resistances Fire..Dark: stats[stat + 5] / stats[stat + 4], growth.c:162-176);
+//   need1/need2 + level = a form that must be at "DV Lv. N" (the form's own level, growth.c:151-158).
+constexpr int kEvoStatLevel = 7; // the stat number of the base Digimon's level
+bool evoStatIsAttribute(int stat); // 1-6 and 8-14
+std::string evoAttributeName(int stat); // "Strength", "Fire resistance"... in the UI language, "" for anything but an attribute
+int partnerStatNumber(const std::string &stat); // "strength" 1 .. "charisma" 6, "level" 7, "9" 9; 0 for "" or anything else
+std::string partnerStatName(int stat);          // the opposite: 1-7 the names the file uses, 8-14 the number as text, "" for 0
+struct EvoNeedWord {
+    std::string name; // the form's name ("" = no form)
+    int level = 1;    // its DV level
+};
+// The whole row as one sentence ("Raise Betamon to Lv. 5; raise both ExVeemon and Stingmon to DV Lv. 5"), `partner` the base Digimon's name.
+std::string evoSentence(const std::string &partner, int stat, int value, const std::vector<EvoNeedWord> &needs);
+std::string evoRequirementShort(int stat, int value);              // "Lv. 5" / "Wisdom 300", "" for no requirement
+std::string evoNeedShort(const std::string &name, int level);      // "Seadramon DV Lv. 20"
+// The tier the guide gives a form the base Digimon learns at Lv. 5, 20 or 40 on its own line: "Champion", "Ultimate" or "Mega"; "" for any other row.
+std::string evoTierWord(int stat, int value, bool hasNeeds);
+// The kind of requirement on the partner a control picks: nothing, the base level ("Lv.") or an attribute. The controls write the stat number through these.
+enum EvoKind { kEvoNothing = 0, kEvoBaseLevel = 1, kEvoAttribute = 2 };
+int evoKindOfStat(int stat);
+int evoStatForKind(int kind, int currentStat); // nothing 0, base level 7, attribute: the current one when it is one, else Strength (1)
+const char *evoHelpText(); // what Lv. and DV Lv. mean, one paragraph
 
 class TableDoc;
 
@@ -98,6 +123,13 @@ public:
     // disc's tables, which the export does not hold).
     std::vector<TreeNode> treeNodes() const;
     std::vector<TreeEdge> treeEdges() const;
+    // The chart the Digimon Lab's third screen ("Digivolve Chart") shows for this partner, derived like the game does (shim/lab_chart.h): 16 recipes in 4 rows of 4,
+    // each the forms of one line in its five columns ("" for an empty column). `dropped` counts the forms that do not fit. An original partner shows the game's own.
+    struct LabRecipe {
+        int needed = 0;
+        std::string forms[5];
+    };
+    std::vector<LabRecipe> labChart(int &dropped) const;
     // The eight ORIGINAL partners' evolution list: the 44 rows of tables/evolutions.json that belong to the partner, edited through the table editor's own model
     // (TableDoc) so the patch a mod gets from here is the one the table editor writes. `editable()` stays false for them: only this list can change.
     struct Slot {
@@ -176,11 +208,21 @@ bool partnerCreateTeam(const std::string &mod, const std::string &key, const std
 std::string partnerSuggestKey(const std::string &mod, const std::string &name);
 
 // The lines of the partner pack checklist: what is done and what is not yet, from the files and the loaders' results.
+// W29: a step the checklist can fix with one button (new_digimon.h newDigimonFix); `fixKey` is the Digimon form (or the partner) it is about, `fixArg` a reference index.
+enum PackFix { FixNone = 0, FixFill, FixKeepBaseTech, FixCopyArt, FixPlace, FixValidate };
 struct PackStep {
     enum State { Done, Pending, Manual } state = Pending;
     std::string label, detail;
+    bool noDisc = false; // W31a: this step is manual only because the Studio has no disc; the wizard says so once, in a banner, not in every step
     bool needsLoader = false; // the game's loaders answer this one: without the disc it cannot be checked (Manual), whatever language the label is in
+    std::string id; // W29: what the step is, in no language ("model", "techs", "tech-bad", "art", "evo", "loaders", "placed"), for the proofs
+    PackFix fix = FixNone;
+    std::string fixKey;
+    int fixArg = 0;
 };
+// The game's loaders over the mods, in process, and their reset: what the checklists run to read the lines the loaders log about a record.
+void partnerRunLoaders();
+void partnerResetLoaders();
 // `partner` is the partner's key inside `mod`; `team` the team's ("" when none). Runs the loaders once.
 std::vector<PackStep> partnerPackSteps(const std::string &mod, const std::string &partner, const std::string &team);
 // The wizards, without the window: what "New partner pack..." and "New enemy..." do. partnerMakePack writes, in this order (each step needs the one before): the forms
@@ -191,6 +233,12 @@ struct PackRequest {
     std::string mod, key, name, base; // base: "dw3:partner/3"
     int forms = 3;                    // 1..3
     bool team = true, quest = true, model = true;
+    // W29 (New Digimon wizard): the model by reference (model) or the form's own model started from an original (ownModel; modelFrom: the original partner form whose model it
+    // starts from, 0 = the base's); the empty motion slots of a borrowed model play a filled slot; the base's 2D art copied into the partner's folder; the levels of the
+    // two evolution links (the example pack's 10 and 30).
+    bool ownModel = false, fill = true, copyArt = true;
+    int modelFrom = 0;
+    int evoLevel[2] = {10, 30};
 };
 struct PackResult {
     std::string partner, team; // the keys made ("" when none)
@@ -201,6 +249,10 @@ struct EnemyRequest {
     std::string mod, key, name;
     int base = 0; // an original enemy (a battle table row)
     bool model = true;
+    // W29: as the PackRequest's; modelFrom is an original enemy. encounter > 0 places the enemy in that encounter (1..334) at `slot` (1..3).
+    bool ownModel = false, fill = true;
+    int modelFrom = 0;
+    int encounter = 0, slot = 1, level = 5;
 };
 bool enemyMake(const EnemyRequest &r, const ContentIndex &ix, std::vector<PackStep> &steps, std::string &why);
 // The checklist of a new enemy (a Digimon of the mod): created, named, model by reference, loaded by the game's loader, placed in an encounter.

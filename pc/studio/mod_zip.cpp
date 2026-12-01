@@ -319,7 +319,7 @@ bool installModZip(const std::string &zipPath, const std::string &modsDir, bool 
         return fail(out, trf("could not move the mod into place: %s", ec.message().c_str()));
     }
     std::string e3;
-    if (!setModEnabled(name, true, e3)) out.notes.push_back(trf("settings.ini: %s", e3.c_str()));
+    if (!setModEnabled(name, true, e3)) out.notes.push_back(trf("Mod settings: %s", e3.c_str()));
     out.ok = true;
     out.summary = trf("Installed the mod %s (%d files, %s).", name.c_str(), info.files, humanSize(info.bytes).c_str());
     return true;

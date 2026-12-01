@@ -1,4 +1,4 @@
-DW3 Port 2.1.0
+DW3 Port 2.2.0
 ==============
 
 Descargas, versiones nuevas y código fuente: https://github.com/MxAlfredo/dw3_port/releases
@@ -16,11 +16,11 @@ par .cue + .bin o como un solo .bin.
 Para empezar
 ------------
 
-Las descargas de la versión 2.1.0 se llaman:
-  DW3Port-2.1.0-Setup.exe               instalador de Windows
-  DW3Port-2.1.0-windows-portable.zip    Windows, portátil
-  DW3Port-2.1.0-x86_64.AppImage         Linux
-  DW3Port-2.1.0-android.apk             Android
+Las descargas de la versión 2.2.0 se llaman:
+  DW3Port-2.2.0-Setup.exe               instalador de Windows
+  DW3Port-2.2.0-windows-portable.zip    Windows, portátil
+  DW3Port-2.2.0-x86_64.AppImage         Linux
+  DW3Port-2.2.0-android.apk             Android
 
 Windows, instalador (DW3Port-...-Setup.exe)
   Ejecútalo. En la página "Tu juego", elige la imagen de tu disco y, si quieres
@@ -58,6 +58,51 @@ También funcionan los mandos (Xbox, PlayStation y la mayoría de los demás).
 F1 (o Select en el mando) abre las opciones: controles, video (con la
 velocidad de batalla), pantalla, audio e idioma. En la lista de idiomas está
 "Espanol Latam".
+
+
+Novedades de 2.2.0
+------------------
+
+Tus partidas, ajustes y mods de 2.1.0 cargan tal cual. El juego actualiza solo su carpeta
+data la primera vez que lo abres.
+
+En el juego:
+  - Velocidad de batalla: velocidad x3 y un avance rápido que se mantiene al pulsar.
+  - Laboratorio Digimon: la tabla de digievolución funciona para los compañeros que agregan
+    los mods, con su propia lista, y una forma de mod puede tener su propia imagen de
+    laboratorio.
+  - Digievolución DNA: los mods agregan pares DNA (o cambian una forma de un par original),
+    con la escena del par encuadrada al modelo nuevo. Un par conserva la regla de etapas
+    del juego.
+  - Arreglos: la carta DNA dibuja una caja por modelo y avisa cuando el resultado solo
+    existe en la animación del par; las vistas 3D de los modelos empiezan de frente.
+  - Paquete de ejemplo betamon-pack: una lista de compañeros como la de los originales
+    (líneas alternas desde varios compañeros) y cuatro pares DNA. El ejemplo
+    training-field trae escenarios de fondo marino y túnel para el safari, con puertos de
+    Submarimon y agujeros de Digmon.
+
+Mod Studio (solo escritorio: abre el juego con --studio):
+  - Escenarios nuevos: zonas de fondo marino y túnel al estilo del safari y pasos entre
+    pisos, un escenario puede reutilizar el piso de uno original (floorParts), sin límite
+    de partes de fondo, y las conexiones entre escenarios se eligen en el mapa.
+  - Un solo asistente "Nuevo Digimon" (modelo, revisión de técnicas, copia de arte,
+    colocación de encuentros) y nombres legibles en todo, con vistas 2D y 3D en las fichas.
+  - Los requisitos de digievolución se leen como en la guía (Nv. / Nv. DV, atributos,
+    niveles).
+  - La ventana del compañero tiene pestañas: resumen con lista de pendientes, enlaces de
+    evolución, DNA, laboratorio, técnicas, equipo, arte y textos. Las técnicas se editan
+    ahí mismo y se guardan con el Guardar de la ventana.
+  - Botones para subir cada imagen reemplazable: imágenes del juego y cuadros de campo de
+    los compañeros en la ventana Arte, texturas de modelo e importación de glTF. Un clic
+    en la imagen del laboratorio abre la importación.
+  - Las ranuras de animación se agrupan en técnicas completas con una fila de secuencia y
+    los nombres reales de las técnicas.
+
+Para modders:
+  - content/dna.json define los pares DNA (esquema dna-v1, con un ajuste "framing").
+  - digimon/d<nnn>/lab.png parcha la imagen de laboratorio de una forma original; las
+    formas de mod tienen su propia imagen de 32x32 y 16 colores.
+  - La guía en docs/modding lo describe todo.
 
 
 Novedades de 2.1.0

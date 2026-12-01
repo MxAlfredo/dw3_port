@@ -938,7 +938,7 @@ void drawOthers(StageView &v, State &st) {
         ImGui::InputInt("##money", &p.money, 0, 0);
         p.money = std::max(0, std::min(kMoneyMax, p.money));
         ImGui::EndDisabled();
-        uiGridRow(tr("progress"), tr("The story progress the game starts at (GAME.progress). The game's characters show up in story windows of it (the progress_ranges table): the line below says who is on this map at the chosen value. Unchecked: the test's own."));
+        uiGridRow(tr("progress"), tr("The story progress the game starts at. The game's characters show up in story windows of it: the line below says who is on this map at the chosen value. Unchecked: the test's own."));
         ImGui::Checkbox("##hasprogress", &p.hasProgress);
         ImGui::SameLine();
         ImGui::BeginDisabled(!p.hasProgress);

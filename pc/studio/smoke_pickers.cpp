@@ -52,7 +52,7 @@ bool runPickersTest(std::unique_ptr<StageView> &pv, std::string &err) {
         if (c.name.find('{') != std::string::npos) return fail(err, "a name keeps a control code: " + c.label);
         if (c.nameTotal > 0 && c.nameVotes * 3 < c.nameTotal * 2) return fail(err, "a name without a majority of its talks: " + c.label + " (" + std::to_string(c.nameVotes) + " of " + std::to_string(c.nameTotal) + ")");
         fromTalks += c.nameFrom == CharacterEntry::NameFrom::Talks;
-        if (c.label != std::to_string(c.id) + " " + c.name) return fail(err, "the label does not carry the name: " + c.label);
+        if (c.label != c.name) return fail(err, "the label is not just the name (the number is for searching): " + c.label);
         for (int other : c.sameLook) {
             const CharacterEntry *o = findCharacter(cat, other, "");
             if (o == nullptr || o->folder != c.folder) return fail(err, "same look as a character with another folder: " + c.label);

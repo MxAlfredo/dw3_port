@@ -1581,6 +1581,57 @@ static void testFolders(void) {
     buildFighters();
 }
 
+
+/* The VRAM side of the lab pictures (shim/partner_art_vram.c) is not linked here: these record what digimonExtLoadLabPictures asks of it (World Editor W35b) */
+static int gLabLoads;
+static int gLabIds[16];
+static char gLabFiles[16][400];
+
+int pcLabHasIcon(int id) {
+    return id == 4 || id == 5;
+}
+
+int pcLabPicLoad(int id, const char *file, const char *name) {
+    (void)name;
+    if (gLabLoads >= 16) return -1;
+    gLabIds[gLabLoads] = id;
+    snprintf(gLabFiles[gLabLoads], sizeof gLabFiles[0], "%s", file);
+    gLabLoads++;
+    return 0;
+}
+
+static void testLabOverride(void) {
+    const char *log;
+    int i, has4 = 0, has5 = 0, has300 = 0;
+
+    pfsInit(NULL, 3000);
+    pfsClearVirtualFiles();
+    putFile("mods/la/digimon/d004/lab.png", "x");
+    putFile("mods/lb/digimon/d004/lab.png", "x");
+    putFile("mods/la/digimon/d300/lab.png", "x"); /* an original the lab does not draw */
+    modJson("la", "content");
+    modJson("lb", "content");
+    logBegin();
+    {
+        char root[700];
+        snprintf(root, sizeof root, "%s/mods", gRoot);
+        modsInit(root, NULL);
+    }
+    gLabLoads = 0;
+    digimonExtLoadLabPictures();
+    log = logEnd();
+    for (i = 0; i < gLabLoads; i++) {
+        has4 += gLabIds[i] == 4;
+        has5 += gLabIds[i] == 5;
+        has300 += gLabIds[i] == 300;
+    }
+    /* an original of the lab's chart is patched by digimon/d<nnn>/lab.png; the last mod wins; another original is ignored with a line */
+    CHECK(gLabLoads == 1 && has4 == 1 && has5 == 0 && has300 == 0);
+    CHECK(strstr(gLabFiles[0], "/lb/digimon/d004/lab.png") != NULL);
+    CHECK(strstr(log, "lab.png ignored: Digimon 300 has no picture in the lab's chart") != NULL);
+    pfsClearVirtualFiles();
+}
+
 int main(void) {
     const char *tmp = getenv("TMPDIR");
     char cmd[700];
@@ -1629,6 +1680,9 @@ int main(void) {
     snprintf(cmd, sizeof cmd, "rm -rf '%s/mods'", gRoot);
     if (system(cmd)) {}
     testFolders();
+    snprintf(cmd, sizeof cmd, "rm -rf '%s/mods'", gRoot);
+    if (system(cmd)) {}
+    testLabOverride();
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", gRoot);
     if (system(cmd)) {}
     if (failures == 0) printf("digimontest: ok\n");

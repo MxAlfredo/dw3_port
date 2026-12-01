@@ -210,7 +210,7 @@ void drawStageContextMenu(StageBrowser &b, const std::string &mod, const std::st
     }
     if (!ImGui::BeginPopup("stagectx")) return;
     struct Item { const char *label; BrowserAct act; };
-    static const Item items[] = {{"Rename...", BrowserAct::RenameStage}, {"Duplicate...", BrowserAct::DuplicateStage}, {"Delete...", BrowserAct::DeleteStage}};
+    static const Item items[] = {{TR_NOOP("Rename..."), BrowserAct::RenameStage}, {TR_NOOP("Duplicate..."), BrowserAct::DuplicateStage}, {TR_NOOP("Delete..."), BrowserAct::DeleteStage}};
     for (const Item &it : items) {
         if (it.act == BrowserAct::DeleteStage) ImGui::Separator();
         bool canDo = !isPatch || it.act == BrowserAct::DeleteStage; // a patch's folder name is the stage number: it cannot be renamed or copied

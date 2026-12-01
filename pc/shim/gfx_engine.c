@@ -40,6 +40,7 @@
 #include "battle/battle_mode.h"
 #undef OVL_NAME
 #include "battle_speed.h"
+#include "battle_preview.h"
 #include "battle_trace.h"
 #include "fast_transitions.h"
 #include "stage_banner.h"
@@ -1876,20 +1877,29 @@ static void hostLayerApplyClearEnv(void) {
  */
 /* battle-speed: 1 while a battle turn is running its attack and technique animations. The
    battle menu task (WFIGHTMN_runTurn is its state 1) is up, the player is not choosing a command
-   (the player-turn task is gone or at substate 0) and the engine's own slow camera turn is off.
+   (the player-turn task is gone or at substate 0) and the engine's own slow camera turn is off. With the Normal
+   setting only the fast-forward button (`held`) opens it.
    FIGHTSTG_isPlayerChoosing does not look for a missing task, so this does. */
-static int battleSpeedGate(void) {
+static int battleSpeedEffective(void) {
+    return battleSpeedChoose(battleSpeedMode(), battlePreviewSpeed());
+}
+
+static int battleSpeedGate(int held) {
     Task *menu;
     PlayerTurn *turn;
     int gate;
 
-    if (battleSpeedMode() == BATTLE_SPEED_NORMAL || GAME.funcs.getMode() != MODE_BATTLE) {
+    if ((battleSpeedEffective() == BATTLE_SPEED_NORMAL && !held) || GAME.funcs.getMode() != MODE_BATTLE) {
         return 0;
     }
     menu = TASK_REGISTRY.funcs.find(BATTLE_TASK_MENU, -1, -1);
     turn = TASK_REGISTRY.funcs.find(BATTLE_TASK_PLAYER_TURN, -1, -1);
-    gate = menu != NULL && menu->state == 1 && (turn == NULL || turn->substate == 0) &&
-           FIGHTSTG_battle.speed.mode == 0;
+    if (battlePreviewArmed()) {
+        gate = battlePreviewPlaying(); /* the technique preview has no battle menu task: its script playing is the turn running */
+    } else {
+        gate = menu != NULL && menu->state == 1 && (turn == NULL || turn->substate == 0) &&
+               FIGHTSTG_battle.speed.mode == 0;
+    }
     {
         static int last = -1;
         static const char *log = (const char *)1;
@@ -2058,7 +2068,17 @@ static void hostDrawFrame(s32 draw) {
     }
     /* only the frame-time clock (what the battle's animations run on) is scaled; 8.8 fixed point,
        so x1.5 alternates one and two frames. The UI blink clock and play time stay as they were. */
-    GFX.frameTimeCounter += battleSpeedStep(battleSpeedMode(), battleSpeedGate(), hostVsyncStep());
+    {
+        /* the fast-forward button (R2 by default); DW3_BATTLE_HOLD=1 holds it for a headless run */
+        static int forced = -1;
+        int held;
+
+        if (forced < 0) {
+            forced = getenv("DW3_BATTLE_HOLD") != NULL;
+        }
+        held = forced || PAD_HELD(PAD_R2);
+        GFX.frameTimeCounter += battleSpeedHeldStep(battleSpeedEffective(), battleSpeedGate(held), held, hostVsyncStep());
+    }
     GFX.frameCount = GFX.frameCounter >> 8;
     GFX.time = GFX.timeCounter >> 8;
     GFX.frameTime = GFX.frameTimeCounter >> 8;

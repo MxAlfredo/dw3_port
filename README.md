@@ -10,21 +10,21 @@ stages, models) with a visual editor, the DW3 Mod Studio. *[Leer en español](LE
 > En/Fr/De/Es/It one, as `.cue` + `.bin` or a single `.bin`; the port reads everything from it on
 > your machine. It is a fan project, not affiliated with or endorsed by Bandai Namco or Sony.
 
-**Players:** [download version 2.1.0](https://github.com/MxAlfredo/dw3_port/releases/latest), install it, and point it at your own disc.
+**Players:** [download version 2.2.0](https://github.com/MxAlfredo/dw3_port/releases/latest), install it, and point it at your own disc.
 **Modders:** open the [DW3 Mod Studio](#dw3-mod-studio) (included in the Windows and Linux downloads) or start with the [modding guide](docs/modding/README.en.md): a first mod in 5 minutes, where mods go on
 each system (including Android), the tools and the file formats. Bugs and ideas: [issues](https://github.com/MxAlfredo/dw3_port/issues).
 
 ## Download
 
-Get version **2.1.0** from **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (each file is listed in
+Get version **2.2.0** from **[Releases](https://github.com/MxAlfredo/dw3_port/releases/latest)** (each file is listed in
 `SHA256SUMS`; older versions are on the same page):
 
 | System | File |
 |---|---|
-| Windows (recommended) | `DW3Port-2.1.0-Setup.exe`: installer; it asks for your disc and, optionally, an emulator memory card |
-| Windows, portable | `DW3Port-2.1.0-windows-portable.zip`: unzip anywhere, put your disc in `game/`, run `DW3.exe` |
-| Linux (x86_64, glibc 2.34+, i.e. 2022 or newer) | `DW3Port-2.1.0-x86_64.AppImage`: make it executable and open it |
-| Android 10+ (arm64) | `DW3Port-2.1.0-android.apk`: copy it to the device, open it and allow installing from this source; the app asks for your disc through the system file picker |
+| Windows (recommended) | `DW3Port-2.2.0-Setup.exe`: installer; it asks for your disc and, optionally, an emulator memory card |
+| Windows, portable | `DW3Port-2.2.0-windows-portable.zip`: unzip anywhere, put your disc in `game/`, run `DW3.exe` |
+| Linux (x86_64, glibc 2.34+, i.e. 2022 or newer) | `DW3Port-2.2.0-x86_64.AppImage`: make it executable and open it |
+| Android 10+ (arm64) | `DW3Port-2.2.0-android.apk`: copy it to the device, open it and allow installing from this source; the app asks for your disc through the system file picker |
 
 Each download has a `README.txt` / `LEEME.txt` with the controls, where your saves are and what to
 do if something goes wrong.
@@ -39,13 +39,13 @@ do if something goes wrong.
 
 ## Status
 
-Version 2.1.0 brings the Mod Studio's world editor (stages by modes, art and collision by reference from the original stages, patches that add objects and events), own emotes, a 3D panel with the battle camera and technique previews, and a legibility pass so modders read words, not codes. Saves, settings and 2.0.0 mods load as they are (see the release notes). Bugs are welcome as issues: see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include.
+Version 2.2.0 adds moddable DNA digivolution pairs, battle speed x3, safari seabed and tunnel stages, the Digimon Lab chart for mod partners, and a Studio with a tabbed partner window, inline techniques, upload buttons for every replaceable picture and motion slots grouped into whole techniques. Saves, settings and 2.1.0 mods load as they are (see the release notes). Bugs are welcome as issues: see [CONTRIBUTING.md](CONTRIBUTING.md) for what to include.
 
 ## DW3 Mod Studio
 
 The downloads for Windows and Linux include the **DW3 Mod Studio**, a visual editor for mods (not on Android). Open it
 by starting the game with `--studio`: `DW3.exe --studio` on Windows (from a terminal in the install folder, or a shortcut
-with that argument), `./DW3Port-2.1.0-x86_64.AppImage --studio` on Linux. The game has to know your disc first (start it
+with that argument), `./DW3Port-2.2.0-x86_64.AppImage --studio` on Linux. The game has to know your disc first (start it
 once normally). With it you can:
 
 - **Build stages** like in a game engine, by modes (Terrain, Objects, Characters & events, Story, Test): paint with the
@@ -57,6 +57,8 @@ once normally). With it you can:
   against the original.
 - **Preview** a Digimon's model in a 3D panel (battle camera, motions named by their use) and play a technique's whole
   animation in the game's own battle test.
+- **Digivolve your way**: partners in tabs (evolution links, DNA pairs, lab chart and pictures, techniques edited in place),
+  with upload buttons for every picture and model texture.
 - **Add your own** emotes (from pictures or GIFs), materials and pieces, and check everything with the Problems panel
   before you share the mod.
 
@@ -134,7 +136,7 @@ Releases are built on a Linux machine with MinGW-w64, NSIS (`makensis`), Docker 
 above, from a clean checkout after `scripts/fetch_deps.sh`:
 
 ```sh
-pc/make_release.sh <version>      # e.g. 2.1.0
+pc/make_release.sh <version>      # e.g. 2.2.0
 ```
 
 It writes `pc/build-release/<version>/`: the Windows installer and portable zip, the Linux AppImage

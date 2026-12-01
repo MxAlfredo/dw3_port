@@ -108,7 +108,7 @@ const PieceDef &cellPiece(const AssetCell &c) { return c.found ? piecesFound()[s
 const char *assetCatName(AssetCat c) {
     switch (c) {
     case AssetCat::Pieces: return TR_NOOP("Pieces");
-    case AssetCat::Objects: return TR_NOOP("Objects");
+    case AssetCat::Objects: return TR_NOOP("Elements");
     case AssetCat::Characters: return TR_NOOP("Characters");
     case AssetCat::Materials: return TR_NOOP("Materials");
     case AssetCat::GameTextures: return TR_NOOP("Game textures");
@@ -583,9 +583,32 @@ bool drawCell(const StageView &v, const AssetCell &c, bool picked, ImVec2 size, 
     drawCellArt(dl, c, ImVec2(a.x + 2, a.y + 2), ImVec2(b.x - 2, b.y - 2), hovered);
     ImGui::PopClipRect();
     if (!why.empty()) dl->AddRectFilled(a, b, IM_COL32(24, 26, 32, 140), r); // dimmed: this stage cannot take it
-    dl->PushClipRect(ImVec2(p.x + pad, b.y), ImVec2(p.x + size.x - pad, p.y + size.y), true);
-    dl->AddText(ImVec2(a.x, b.y + 1), ImGui::GetColorU32(why.empty() ? ImGuiCol_Text : ImGuiCol_TextDisabled), c.title.c_str());
-    dl->PopClipRect();
+    { // the name over two lines, cut with "..." when it needs more; the whole name is in the tooltip
+        const ImU32 text = ImGui::GetColorU32(why.empty() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const float wrap = size.x - pad * 2, line = ImGui::GetTextLineHeight();
+        ImFont *font = ImGui::GetFont();
+        const float fs = ImGui::GetFontSize();
+        const char *at = c.title.c_str(), *end = at + c.title.size();
+        for (int row = 0; row < 2 && at < end; row++) {
+            const char *stop = font->CalcWordWrapPosition(fs, at, end, wrap);
+            if (stop == at) stop = at + 1; // a word wider than the cell: cut it
+            std::string part(at, stop);
+            const char *next = stop;
+            while (next < end && *next == ' ') next++;
+            if (row == 1 && next < end) { // more text than two lines: the second ends with "..."
+                part = std::string(at, end);
+                while (!part.empty() && ImGui::CalcTextSize((part + "...").c_str()).x > wrap) {
+                    size_t cut = part.size() - 1;
+                    while (cut > 0 && (static_cast<unsigned char>(part[cut]) & 0xC0) == 0x80) cut--; // never inside a UTF-8 character
+                    part.erase(cut);
+                }
+                part += "...";
+            }
+            while (!part.empty() && part.back() == ' ') part.pop_back();
+            dl->AddText(ImVec2(a.x, b.y + 1 + line * static_cast<float>(row)), text, part.c_str());
+            at = next;
+        }
+    }
     if (picked) dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y), ImGui::GetColorU32(themeAccent()), r, 0, 2.0f);
     if (hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) ImGui::SetTooltip("%s", cellTooltip(c, why).c_str());
     ImGui::PopID();
@@ -738,16 +761,19 @@ void drawAssetsPanel(StageView *v) {
     // the chips and the search
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(themeSpace(1), ImGui::GetStyle().ItemSpacing.y));
     for (size_t i = 0; i < cats.size(); i++) {
-        if (i > 0) ImGui::SameLine();
         const std::string label = std::string(tr(assetCatName(cats[i]))) + "###assetcat" + std::to_string(static_cast<int>(cats[i]));
+        if (i > 0) { // a narrow dock wraps the chips to the next line instead of cutting the last one
+            const float w = ImGui::CalcTextSize(tr(assetCatName(cats[i]))).x + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x + themeSpace(2);
+            if (ImGui::GetItemRectMax().x + w <= ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x) ImGui::SameLine();
+        }
         if (chip(label, cats[i] == cat)) gS.cat = static_cast<int>(cats[i]);
     }
     if (cat == AssetCat::Pieces) {
         const char *const groups[] = {TR_NOOP("All"), TR_NOOP("Movement"), TR_NOOP("Buildings"), TR_NOOP("Props"), TR_NOOP("Mine"), TR_NOOP("Found in the game")};
-        ImGui::SameLine(0, themeSpace(3));
+        uiSameLineIfFitsWidth(ImGui::CalcTextSize("|").x + themeSpace(3));
         ImGui::TextDisabled("|");
         for (int i = 0; i < 6; i++) {
-            ImGui::SameLine();
+            uiSameLineIfFitsWidth(ImGui::CalcTextSize(tr(groups[i])).x + ImGui::GetStyle().FramePadding.x * 2 + themeSpace(2));
             if (chip(std::string(tr(groups[i])) + "###assetgroup" + std::to_string(i), gS.group == i)) gS.group = i;
         }
     } else if (cat == AssetCat::Materials) {
@@ -827,7 +853,7 @@ void drawAssetsPanel(StageView *v) {
     const std::string why = assetWhyNot(*v, cat);
     ImGui::BeginChild("##assetgrid", ImVec2(0, 0), ImGuiChildFlags_Borders);
     const float em = ImGui::GetFontSize();
-    const ImVec2 size(em * 5.6f, em * 5.6f + ImGui::GetTextLineHeight() + themeSpace(2));
+    const ImVec2 size(em * 5.6f, em * 5.6f + ImGui::GetTextLineHeight() * 2 + themeSpace(2)); // the picture and a name of two lines
     if (cat == AssetCat::GameTextures) { // the originals' squares: the stage list and its picture, a click on a square arms the Texture brush
         textureToolChoosePicker(em);
         ImGui::EndChild();

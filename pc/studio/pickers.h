@@ -51,5 +51,6 @@ void drawActorThumb(const CoreItem &actor, float size, const std::string &mod);
 // For the screenshot (--studio-shot-picker character|encounter): opens that picker at once; ready when its pictures are up.
 void pickersRequestShot(const char *which);
 bool pickersShotReady();
+bool pickersShotStuck(); /* the requested picker never opened: the screenshot run must fail instead of waiting */
 
 #endif

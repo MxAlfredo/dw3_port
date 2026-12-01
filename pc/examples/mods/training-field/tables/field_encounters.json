@@ -220,6 +220,308 @@
         "digimonExp": 42
       }
     },
+    "training-field:seabed-shellmon": {
+      "enemies": [
+        {
+          "enemy": 35,
+          "level": 11,
+          "hp": 384,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 110,
+        "exp": 55,
+        "digimonExp": 11
+      }
+    },
+    "training-field:seabed-coelamon": {
+      "enemies": [
+        {
+          "enemy": 49,
+          "level": 11,
+          "hp": 384,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 110,
+        "exp": 55,
+        "digimonExp": 11
+      }
+    },
+    "training-field:seabed-gizamon": {
+      "enemies": [
+        {
+          "enemy": 132,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 120,
+        "exp": 60,
+        "digimonExp": 12
+      }
+    },
+    "training-field:seabed-dolphmon": {
+      "enemies": [
+        {
+          "enemy": 210,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 120,
+        "exp": 60,
+        "digimonExp": 12
+      }
+    },
+    "training-field:seabed-octomon": {
+      "enemies": [
+        {
+          "enemy": 221,
+          "level": 13,
+          "hp": 432,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 130,
+        "exp": 65,
+        "digimonExp": 13
+      }
+    },
+    "training-field:seabed-gesomon": {
+      "enemies": [
+        {
+          "enemy": 220,
+          "level": 13,
+          "hp": 432,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 130,
+        "exp": 65,
+        "digimonExp": 13
+      }
+    },
+    "training-field:seabed-divermon": {
+      "enemies": [
+        {
+          "enemy": 241,
+          "level": 14,
+          "hp": 456,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 140,
+        "exp": 70,
+        "digimonExp": 14
+      }
+    },
+    "training-field:seabed-pair": {
+      "enemies": [
+        {
+          "enemy": 197,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        },
+        {
+          "enemy": 132,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 4,
+      "kind": 1,
+      "rewards": {
+        "money": 240,
+        "exp": 120,
+        "digimonExp": 24
+      }
+    },
+    "training-field:tunnel-giromon": {
+      "enemies": [
+        {
+          "enemy": 41,
+          "level": 11,
+          "hp": 384,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 110,
+        "exp": 55,
+        "digimonExp": 11
+      }
+    },
+    "training-field:tunnel-hagurumon": {
+      "enemies": [
+        {
+          "enemy": 122,
+          "level": 11,
+          "hp": 384,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 110,
+        "exp": 55,
+        "digimonExp": 11
+      }
+    },
+    "training-field:tunnel-drimogemon": {
+      "enemies": [
+        {
+          "enemy": 38,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 120,
+        "exp": 60,
+        "digimonExp": 12
+      }
+    },
+    "training-field:tunnel-mamemon": {
+      "enemies": [
+        {
+          "enemy": 13,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 120,
+        "exp": 60,
+        "digimonExp": 12
+      }
+    },
+    "training-field:tunnel-guardromon": {
+      "enemies": [
+        {
+          "enemy": 412,
+          "level": 13,
+          "hp": 432,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 130,
+        "exp": 65,
+        "digimonExp": 13
+      }
+    },
+    "training-field:tunnel-tankmon": {
+      "enemies": [
+        {
+          "enemy": 76,
+          "level": 13,
+          "hp": 432,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 130,
+        "exp": 65,
+        "digimonExp": 13
+      }
+    },
+    "training-field:tunnel-andromon": {
+      "enemies": [
+        {
+          "enemy": 40,
+          "level": 14,
+          "hp": 456,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 8,
+      "kind": 1,
+      "rewards": {
+        "money": 140,
+        "exp": 70,
+        "digimonExp": 14
+      }
+    },
+    "training-field:tunnel-pair": {
+      "enemies": [
+        {
+          "enemy": 122,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        },
+        {
+          "enemy": 41,
+          "level": 12,
+          "hp": 408,
+          "mp": 9999,
+          "strength": 16
+        }
+      ],
+      "ambushChance": 4,
+      "kind": 1,
+      "rewards": {
+        "money": 240,
+        "exp": 120,
+        "digimonExp": 24
+      }
+    },
     "training-field:tree-cardmon": {
       "enemies": [
         {

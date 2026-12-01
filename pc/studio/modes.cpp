@@ -25,11 +25,11 @@ struct ModeInfo {
 const ModeInfo kModes[static_cast<int>(Mode::Count)] = {
     {TR_NOOP("Terrain"), ICON_LAYERS, TR_NOOP("Shape the ground: the floor, the battle zones and the textures."),
      bit(Tool::Select) | bit(Tool::FloorBrush) | bit(Tool::AreaBrush) | bit(Tool::Texture)},
-    {TR_NOOP("Objects"), ICON_BOX, TR_NOOP("Place what stands on the stage: pieces and kick trees."), bit(Tool::Select) | bit(Tool::HiddenSpot) | bit(Tool::Piece)},
+    {TR_NOOP("Elements"), ICON_BOX, TR_NOOP("Place what stands on the stage: pieces and kick trees."), bit(Tool::Select) | bit(Tool::HiddenSpot) | bit(Tool::Piece)},
     {TR_NOOP("Characters & events"), ICON_USER, TR_NOOP("Who and what happens: spawns, actors, exits and the places that lead somewhere."),
      bit(Tool::Select) | bit(Tool::Spawn) | bit(Tool::Actor) | bit(Tool::Exit)},
     {TR_NOOP("Story"), ICON_FLAG, TR_NOOP("Where the story is and what moves it on: the Story guide takes the Inspector's place."), bit(Tool::Select)},
-    {TR_NOOP("Test"), ICON_PLAY, TR_NOOP("Try the stage: the test profile and the launch."), bit(Tool::Select)},
+    {TR_NOOP("Test profile"), ICON_PLAY, TR_NOOP("Try the stage: the test profile and the launch."), bit(Tool::Select)},
 };
 
 int gMode = -1;      // -1: not read from the ini yet

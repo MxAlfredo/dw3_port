@@ -278,7 +278,7 @@ void drawFlagsPanel(StageView *v, FlagsRequest &request) {
         }
     }
     ImGui::SameLine();
-    uiHelpMarker((trf("Flags and counters of %s. A flag is on or off (mod-flag); a counter holds a number (mod-var, set-var, ask). Click a place to open it.", v->mod.c_str()) + "\n\n" + tr("A new name is offered in the pickers; it is saved once a condition or action uses it.")).c_str());
+    uiHelpMarker((trf("Flags and counters of %s. A flag is on or off; a counter holds a number. Click a place to open it.", v->mod.c_str()) + "\n\n" + tr("A new name is offered in the pickers; it is saved once a condition or action uses it.")).c_str());
     if (!newError.empty()) ImGui::TextColored(themeError(), "%s", newError.c_str());
     ImGui::Separator();
 

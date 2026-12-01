@@ -11,9 +11,18 @@ int battleSpeedStep(int mode, int gate, int baseStep) {
         return baseStep + baseStep / 2;
     case BATTLE_SPEED_X2:
         return baseStep * 2;
+    case BATTLE_SPEED_X3:
+        return baseStep * 3;
     default:
         return baseStep;
     }
+}
+
+int battleSpeedHeldStep(int mode, int gate, int held, int baseStep) {
+    if (gate && held) {
+        return baseStep * BATTLE_SPEED_HOLD_FACTOR;
+    }
+    return battleSpeedStep(mode, gate, baseStep);
 }
 
 void battleSpeedSetMode(int mode) {
@@ -22,4 +31,8 @@ void battleSpeedSetMode(int mode) {
 
 int battleSpeedMode(void) {
     return speedMode;
+}
+
+int battleSpeedChoose(int setting, int preview) {
+    return preview >= 0 && preview < BATTLE_SPEED_MODES ? preview : setting;
 }

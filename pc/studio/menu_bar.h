@@ -7,7 +7,10 @@
 
 #include <string>
 
-enum class MenuAction { None, Save, Revert, Close, Quit, Undo, Redo, ResetLayout, CopyAsNew, CreatePatch, Test, ExportData, RestoreSession };
+enum class MenuAction {
+    None, Save, Revert, Close, Quit, Undo, Redo, ResetLayout, CopyAsNew, CreatePatch, Test, ExportData, RestoreSession,
+    NewMod, InstallMod, ExportMod, OpenModFolder, Duplicate, Delete, ShowShortcuts, OpenGuide, ShowAbout
+};
 
 // What the menus need to know to enable or disable their items.
 struct MenuState {
@@ -16,6 +19,9 @@ struct MenuState {
     bool canCopy = false; // an original stage is open: it can be copied as a new stage
     bool canRestore = false; // the open stage was saved in this session: its version before the session can be put back
     bool canPlace = false; // the open stage can take new places (an editable stage)
+    bool hasMod = false;      // a mod is picked in the Mods panel: Export mod and Open the mod folder work on it
+    bool canDuplicate = false; // the selected item can be copied (the same test as the Duplicate button of the Map)
+    bool canDelete = false;    // the selected item can be removed (the same test as the Delete button of the Map)
     bool canUndo = false, canRedo = false;
     bool testRunning = false; // the game started by the last Test still runs: Test waits for it (one game at a time)
     std::string undoLabel, redoLabel; // "move spawn s1": shown after Undo / Redo

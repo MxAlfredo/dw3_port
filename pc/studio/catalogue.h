@@ -44,6 +44,8 @@ struct EncounterEntry {
     std::string title;                // the Digimon in it: "Numemon, Numemon"
     std::string source;               // "game" or the mod's name
     std::vector<std::string> members; // one line per enemy: "Numemon  Lv 9"
+    std::vector<std::string> enemyRefs; // the Digimon of each member as a reference the previews take (previews.h): "dw3:digimon/<fighter>" or "<mod>:<key>"; empty when it is not known
+    std::string mod;                  // a mod's encounter: the mod a bare enemy key belongs to
     std::string search;
 };
 
@@ -80,5 +82,17 @@ const CharacterEntry *findCharacter(const Catalogue &c, int id, const std::strin
 // else the look's lowest id.
 const CharacterEntry &characterForLook(const Catalogue &c, const CharacterLook &look, int currentId);
 const EncounterEntry *findEncounter(const Catalogue &c, const std::string &key);
+
+// What the character table and the stages' talks prove about one folder of the game's data/sprites ("p047leom"): the name the characters that use it agree on
+// ("Leomon") and where that name comes from. False when no character of the catalogue uses the folder (nothing is then claimed about it).
+struct SpriteIdentity {
+    std::string name;   // empty when the folder is used by a character the game gives no proven name
+    CharacterEntry::NameFrom from = CharacterEntry::NameFrom::None;
+    std::string thumbPng;
+};
+bool spriteIdentity(const Catalogue &c, const std::string &folder, SpriteIdentity &out);
+// The picture that stands for a sprite folder (absolute path of a folder holding sprite.json and frame PNGs): the first frame of the first animation facing down,
+// else its lowest numbered PNG; empty when the folder has none.
+std::string spriteDirThumb(const std::string &dir);
 
 #endif

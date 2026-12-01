@@ -5,6 +5,7 @@
 // problems_panel); this file owns the window, the menu actions (save, revert, close, quit with the "unsaved changes"
 // question), the layout that is remembered between runs, the open stage and the loop.
 #include "studio.h"
+#include "dna_ui.h"
 
 #include <SDL.h>
 #include <SDL_opengl.h> // glViewport, glClear: OpenGL 1.1, present everywhere
@@ -52,7 +53,9 @@
 #include "smoke_browser.h"
 #include "records_model.h"
 #include "smoke_digimon.h"
+#include "smoke_new_digimon.h"
 #include "smoke_partners.h"
+#include "smoke_dna.h"
 #include "partner_editor.h"
 #include "smoke_item_groups.h"
 #include "smoke_records.h"
@@ -73,8 +76,11 @@
 #include "smoke_edit.h"
 #include "smoke_play_pieces.h"
 #include "smoke_pieces.h"
+#include "smoke_floor_parts.h"
 #include "smoke_piece_capture.h"
 #include "smoke_piece_stretch.h"
+#include "connections.h"
+#include "smoke_connections.h"
 #include "smoke_scene_tree.h"
 #include "smoke_assets.h"
 #include "smoke_asset_library.h"
@@ -101,9 +107,15 @@
 #include "smoke_mechanics.h"
 #include "theme.h"
 #include "thumbs.h"
+#include "previews.h"
+#include "smoke_previews.h"
 #include "tools.h"
 #include "ui_scale.h"
 #include "i18n.h"
+#include <fstream>
+#include <sstream>
+#include "help_menu.h"
+#include "smoke_menus.h"
 
 extern "C" {
 int dpToolDisc(const char *arg, char *bin, int cap); // shim/disc_picker.c: the disc the command line names, else the one the game remembers
@@ -132,6 +144,7 @@ struct Studio {
     CopyDialog copyDialog;    // "Copy as new stage"
     FirstOpen firstOpen;      // the export of the game's data (first open, File > Export the game's data...)
     ManageUi manage;          // the Mods panel's dialogs (new mod, rename, delete...)
+    HelpUi help;              // the Help menu's windows (keyboard shortcuts, About)
     std::function<void()> afterClose; // what to do once the open stage is closed (a delete or rename of the mod it belongs to)
     int menuFrames = 0;       // frames drawn with the screenshot's context menu open
     int deleteFrames = 0;     // --studio-test-delete-ui: frames drawn; the delete is confirmed at frame 3, the run ends at frame 8
@@ -156,12 +169,15 @@ void buildLayout(ImGuiID dock) {
     ImGui::DockBuilderRemoveNode(dock);
     ImGui::DockBuilderAddNode(dock, ImGuiDockNodeFlags_DockSpace);
     ImGui::DockBuilderSetNodeSize(dock, ImGui::GetMainViewport()->WorkSize);
+    // The shares are for a big window; a smaller one (1280x720 laptops) gives the Map more room: narrower side columns and a shorter bottom dock.
+    const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
+    const bool narrow = work.x < 1500.0f, short_ = work.y < 800.0f;
     ImGuiID centre = dock;
-    ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.28f, nullptr, &centre);
-    ImGuiID leftBottom = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.42f, nullptr, &left); // the Scene tree under Mods (the content browser wants the room)
-    ImGuiID right = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.34f, nullptr, &centre);
-    ImGuiID bottom = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.30f, nullptr, &centre);
-    ImGuiID bottomRight = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, 0.42f, nullptr, &bottom); // the Assets browser takes the bottom's left (only in modes that place something), Flags and Problems its right: wide enough to read a problem
+    ImGuiID left = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, narrow ? 0.235f : 0.28f, nullptr, &centre);
+    ImGuiID leftBottom = ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, short_ ? 0.34f : 0.42f, nullptr, &left); // the Scene tree under Mods (the content browser wants the room)
+    ImGuiID right = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, narrow ? 0.27f : 0.34f, nullptr, &centre);
+    ImGuiID bottom = ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, short_ ? 0.235f : 0.30f, nullptr, &centre);
+    ImGuiID bottomRight = ImGui::DockBuilderSplitNode(bottom, ImGuiDir_Right, narrow ? 0.38f : 0.42f, nullptr, &bottom); // the Assets browser takes the bottom's left (only in modes that place something), Flags and Problems its right
     ImGui::DockBuilderDockWindow(winId(kTreeWindow), left);
     ImGui::DockBuilderDockWindow(winId(kSceneWindow), leftBottom);
     ImGui::DockBuilderDockWindow(winId(kInspectorWindow), right);
@@ -250,6 +266,7 @@ bool openWindow(Studio &s, bool maximized) {
 }
 
 void closeWindow(Studio &s) {
+    connectionsFree(); // the picker's second stage view owns textures of this GL context
     if (s.gl) SDL_GL_DeleteContext(s.gl);
     if (s.window) SDL_DestroyWindow(s.window);
     SDL_Quit();
@@ -270,13 +287,15 @@ bool saveStage(Studio &s) {
     s.openError.clear();
     s.stage->history.markClean();
     revalidateStage(*s.stage);
+    waysInInvalidate(); // its exits are on disk now
     return true;
 }
 
 void doThen(Studio &s) {
     switch (s.then) {
     case Studio::Then::Open:
-        if (openStage(s, s.thenMod, s.thenStage) && !s.thenEvent.empty() && s.stage != nullptr)
+        if (openStage(s, s.thenMod, s.thenStage) && s.stage != nullptr) connectionsAfterOpen(*s.stage); // the Connections buttons: centre the arrival, add the way back
+        if (s.openError.empty() && s.stage != nullptr && !s.thenEvent.empty())
             for (int i = 0; i < s.stage->stage.events.n; i++)
                 if (s.thenEvent == s.stage->stage.events.v[i].id) s.stage->selected = ItemRef{ItemKind::Event, i};
         s.thenEvent.clear();
@@ -541,7 +560,10 @@ int runTestLaunchSmoke(Studio &s) {
     return code;
 }
 
+void handleBrowserAction(Studio &s, const StudioOptions &opt, const BrowserAction &a);
+
 void doMenuAction(Studio &s, MenuAction a) {
+    const MenuAction act = a;
     switch (a) {
     case MenuAction::Save: saveStage(s); break;
     case MenuAction::Revert: requestThen(s, Studio::Then::Revert); break;
@@ -566,13 +588,46 @@ void doMenuAction(Studio &s, MenuAction a) {
         s.layoutReady = false;
         s.resetLayout = true;
         break;
+    case MenuAction::NewMod:
+    case MenuAction::InstallMod:
+    case MenuAction::ExportMod:
+    case MenuAction::OpenModFolder: {
+        BrowserAction a;
+        a.act = act == MenuAction::NewMod ? BrowserAct::NewMod : act == MenuAction::InstallMod ? BrowserAct::InstallZip : act == MenuAction::ExportMod ? BrowserAct::ExportZip : BrowserAct::OpenFolder;
+        if (s.browser.selectedMod >= 0 && s.browser.selectedMod < modsReportCount()) a.mod = modsReportAt(s.browser.selectedMod)->name;
+        if ((a.act == BrowserAct::ExportZip || a.act == BrowserAct::OpenFolder) && a.mod.empty()) break; // they act on the mod picked in the Mods panel
+        handleBrowserAction(s, *s.opt, a);
+        break;
+    }
+    case MenuAction::Duplicate:
+        if (s.stage != nullptr) toolsDuplicateSelected(*s.stage);
+        break;
+    case MenuAction::Delete:
+        if (s.stage != nullptr) toolsDeleteSelected(*s.stage);
+        break;
+    case MenuAction::ShowShortcuts: s.help.shortcutsRequested = true; break;
+    case MenuAction::ShowAbout: s.help.aboutRequested = true; break;
+    case MenuAction::OpenGuide: {
+        const char *exe = portPathsExeDir();
+        const std::string file = helpGuideFile(i18nLanguage(), exe != nullptr ? exe : "");
+        std::string err;
+        if (file.empty() || !openInFileManager(file, err)) {
+            ManageResult r;
+            r.error = file.empty() ? trf("The guide is not in this install. It is the file docs/modding/%s of the project.", i18nLanguage() == StudioLang::Spanish ? "README.md" : "README.en.md") : err;
+            manageShowResult(s.manage, TR_NOOP("Modding guide"), r);
+        }
+        break;
+    }
     case MenuAction::None: break;
     }
 }
 
 MenuState menuStateOf(const Studio &s) {
     MenuState m;
+    m.hasMod = s.browser.selectedMod >= 0 && s.browser.selectedMod < modsReportCount();
     if (s.stage == nullptr) return m;
+    m.canDuplicate = toolsCanDuplicate(*s.stage);
+    m.canDelete = toolsCanDelete(*s.stage);
     const EditHistory &h = s.stage->history;
     m.hasStage = true;
     m.canCopy = s.stage->readOnly;
@@ -612,6 +667,7 @@ void rescanAfterCopy(Studio &s, const StudioOptions &opt) {
     else if (opt.modsDir != nullptr) modsInit(opt.modsDir, nullptr);
     emotesReload(); // the mods' own balloons (emote-v1) are read again with the mods
     scanStages(s.browser);
+    waysInInvalidate(); // the Ways in index names what the stage files say now
 }
 
 // The game's data was exported: everything that read it reads it again.
@@ -661,6 +717,89 @@ void runManage(Studio &s, const StudioOptions &opt, const ManageRequest &req) {
         return;
     }
     applyManage(s, opt, req, "", "", req.kind != ManageKind::SetEnabled);
+}
+
+// What a click in the Inspector asked for (inspector.h).
+void handleInspectorRequest(Studio &s, const InspectorRequest &asked) {
+    if (asked.createPatch) doMenuAction(s, MenuAction::CreatePatch);
+    if (asked.test) doMenuAction(s, MenuAction::Test);
+    if (!asked.setEnabledMod.empty()) {
+        ManageRequest req;
+        req.kind = ManageKind::SetEnabled;
+        req.mod = asked.setEnabledMod;
+        req.enable = asked.enable;
+        runManage(s, *s.opt, req);
+    }
+    if (!asked.openStage.empty()) {
+        s.thenEvent = asked.openEvent; // before requestThen: it may open the stage at once
+        requestThen(s, Studio::Then::Open, asked.openMod, asked.openStage);
+    }
+}
+
+// The part of the menus proof (W31b) that needs the Studio: the menu actions reach the right functions, Duplicate and Delete of the Edit menu act on the selected item, and the
+// Inspector's "Turn the mod on / off" writes the [mods] line and the mod reads as off, then on.
+bool runMenusStudio(Studio &s, const StudioOptions &opt, std::string &err) {
+    auto fail = [&err](const std::string &why) { err = why; return false; };
+    const MenuState none = menuStateOf(s);
+    // 10. File > New mod... opens the dialog of a new mod; Help > Keyboard shortcuts / About ask for their windows; Export and Open folder need a mod picked
+    s.browser.selectedMod = -1;
+    if (menuStateOf(s).hasMod) return fail("hasMod is true with no mod picked");
+    doMenuAction(s, MenuAction::ExportMod);
+    if (s.manage.openRequested) return fail("Export mod ran with no mod picked");
+    doMenuAction(s, MenuAction::NewMod);
+    if (!s.manage.openRequested || s.manage.pending.kind != ManageKind::NewMod) return fail("File > New mod... did not open the new mod dialog");
+    s.manage.openRequested = false;
+    doMenuAction(s, MenuAction::ShowShortcuts);
+    doMenuAction(s, MenuAction::ShowAbout);
+    if (!s.help.shortcutsRequested || !s.help.aboutRequested) return fail("the Help menu did not ask for its windows");
+    std::printf("studio: menus: File > New mod opens its dialog; Export mod needs a mod picked; Help asks for shortcuts and About\n");
+    // 10. Edit > Duplicate / Delete on the selected item (the same functions as the Map's buttons)
+    StageView &v = *s.stage;
+    if (v.readOnly || v.stage.actors.n < 1) return fail("--studio-test-menus needs an editable stage with an actor (training-field:lower)");
+    v.selected = ItemRef{ItemKind::None, 0};
+    doMenuAction(s, MenuAction::Duplicate);
+    if (menuStateOf(s).canDuplicate || menuStateOf(s).canDelete) return fail("Duplicate or Delete is enabled with nothing selected");
+    const int actors = v.stage.actors.n;
+    v.selected = ItemRef{ItemKind::Actor, 0};
+    if (!menuStateOf(s).canDuplicate || !menuStateOf(s).canDelete) return fail("Duplicate or Delete is off with an actor selected");
+    doMenuAction(s, MenuAction::Duplicate);
+    if (v.stage.actors.n != actors + 1) return fail("Edit > Duplicate did not add an actor");
+    v.selected = ItemRef{ItemKind::Actor, actors};
+    doMenuAction(s, MenuAction::Delete);
+    if (v.stage.actors.n != actors) return fail("Edit > Delete did not remove the copy");
+    v.history.undo(v);
+    v.history.undo(v);
+    if (v.stage.actors.n != actors) return fail("undoing Delete and Duplicate did not restore the actors");
+    std::printf("studio: menus: Edit > Duplicate +1 actor, Delete -1, both off with no selection (%d actors)\n", actors);
+    (void)none;
+    // 12. Turn the mod off and on from the Inspector's request
+    int idx = -1;
+    for (int i = 0; i < modsReportCount(); i++)
+        if (std::strcmp(modsReportAt(i)->name, v.mod.c_str()) == 0) idx = i;
+    if (idx < 0) return fail("the stage's mod is not listed");
+    const std::string mod = v.mod;
+    s.browser.selectedMod = idx;
+    if (!menuStateOf(s).hasMod) return fail("hasMod is false with a mod picked");
+    for (int pass = 0; pass < 2; pass++) {
+        const bool enable = pass == 1;
+        inspectorRequestSetEnabled(mod, enable);
+        handleInspectorRequest(s, inspectorTakeRequest());
+        for (int i = 0; i < modsReportCount(); i++) {
+            const ModsReport *r = modsReportAt(i);
+            if (mod != r->name) continue;
+            if (enable ? r->status != MODS_REP_ACTIVE : (r->status != MODS_REP_DISABLED || !r->byUser)) return fail(std::string("the mod does not read as ") + (enable ? "on" : "off") + " after the Inspector's button");
+        }
+        char settings[1100] = "";
+        portPath(PP_SETTINGS, settings, sizeof settings);
+        std::ifstream f(settings);
+        std::stringstream ss;
+        ss << f.rdbuf();
+        const bool line = ss.str().find("disabled = " + mod) != std::string::npos || ss.str().find("disabled=" + mod) != std::string::npos;
+        if (line == enable) return fail(std::string("settings.ini ") + (line ? "still has" : "lacks") + " the disabled line after turning the mod " + (enable ? "on" : "off"));
+    }
+    (void)opt;
+    std::printf("studio: menus: Inspector Turn the mod off -> settings.ini 'disabled' line, reads as off; Turn on -> active, line gone\n");
+    return true;
 }
 
 void handleBrowserAction(Studio &s, const StudioOptions &opt, const BrowserAction &a) {
@@ -868,8 +1007,8 @@ bool runBlankTest(Studio &s, const StudioOptions &opt, std::string &why) {
     }
     CoreProblems problems = {};
     int errors = coreStageValidate(&fresh, &problems);
-    CoreBackgroundPart parts[4];
-    int nParts = coreStageBackgroundParts(&fresh, parts, 4);
+    const std::vector<CoreBackgroundPart> parts = backgroundParts(fresh);
+    const int nParts = static_cast<int>(parts.size());
     bool moved = fresh.spawns.n == 1 && fresh.spawns.v[0].x == 300 && fresh.spawns.v[0].y == 200;
     const bool area = fresh.battles.n == 1 && fresh.areas.px != nullptr && fresh.areas.px[static_cast<size_t>(310) * fresh.areas.w + 410] == 1;
     std::printf("studio: blank %s:%s: %d x %d px, %d spawn at %d,%d after the move, %d background part (stage %d, repeat %d x %d), background.png %s, new area %s; %d errors\n", mod.c_str(),
@@ -1028,10 +1167,13 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
     opt->testItemGroups = 0;
     opt->testPieces = 0;
     opt->testPieceCapture = 0;
+    opt->testFloorParts = 0;
     opt->testPieceStretch = 0;
     opt->testPlayPieces = 0;
     opt->testUndo = 0;
     opt->testSceneTree = 0;
+    opt->testMenus = 0;
+    opt->testConnections = 0;
     opt->testAssets = 0;
     opt->testAssetLibrary = 0;
     opt->testModes = 0;
@@ -1066,9 +1208,13 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
     opt->shotMedia = nullptr;
     opt->testDigimon = 0;
     opt->testPartners = 0;
+    opt->testDna = 0;
+    opt->testNewDigimon = 0;
+    opt->testPreviews = 0;
     opt->shotWizard = nullptr;
     opt->shotNew = nullptr;
     opt->shotRecord = nullptr;
+    opt->shotPartnerTab = -1;
     opt->shotBrowser = nullptr;
     opt->shotPicker = nullptr;
     opt->testEmotes = 0;
@@ -1101,6 +1247,7 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
     opt->testMechanics = 0;
     opt->testMainCharacter = 0;
     opt->shotModal = nullptr;
+    opt->shotDna = nullptr;
     opt->shotMenu = nullptr;
     opt->deleteUi = nullptr;
     opt->placeLookup = nullptr;
@@ -1139,6 +1286,9 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
         } else if (std::strcmp(argv[i], "--studio-test-pieces") == 0) {
             found = 1;
             opt->testPieces = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-floor-parts") == 0) {
+            found = 1;
+            opt->testFloorParts = 1;
         } else if (std::strcmp(argv[i], "--studio-test-piece-capture") == 0) {
             found = 1;
             opt->testPieceCapture = 1;
@@ -1154,6 +1304,12 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
         } else if (std::strcmp(argv[i], "--studio-test-modes") == 0) {
             found = 1;
             opt->testModes = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-connections") == 0) {
+            found = 1;
+            opt->testConnections = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-menus") == 0) {
+            found = 1;
+            opt->testMenus = 1;
         } else if (std::strcmp(argv[i], "--studio-test-scene-tree") == 0) {
             found = 1;
             opt->testSceneTree = 1;
@@ -1238,9 +1394,18 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
         } else if (std::strcmp(argv[i], "--studio-test-digimon") == 0) {
             found = 1;
             opt->testDigimon = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-dna") == 0) {
+            found = 1;
+            opt->testDna = 1;
         } else if (std::strcmp(argv[i], "--studio-test-partners") == 0) {
             found = 1;
             opt->testPartners = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-previews") == 0) {
+            found = 1;
+            opt->testPreviews = 1;
+        } else if (std::strcmp(argv[i], "--studio-test-new-digimon") == 0) {
+            found = 1;
+            opt->testNewDigimon = 1;
         } else if (std::strcmp(argv[i], "--studio-shot-wizard") == 0 && i + 1 < *argc) {
             found = 1;
             opt->shotWizard = argv[++i];
@@ -1271,6 +1436,9 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
         } else if (std::strcmp(argv[i], "--studio-shot-new") == 0 && i + 1 < *argc) {
             found = 1;
             opt->shotNew = argv[++i];
+        } else if (std::strcmp(argv[i], "--studio-shot-partner-tab") == 0 && i + 1 < *argc) {
+            found = 1;
+            opt->shotPartnerTab = std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--studio-shot-record") == 0 && i + 1 < *argc) {
             found = 1;
             opt->shotRecord = argv[++i];
@@ -1283,6 +1451,9 @@ extern "C" int studioTakeArgs(int *argc, char **argv, StudioOptions *opt) {
         } else if (std::strcmp(argv[i], "--studio-shot-browser") == 0 && i + 1 < *argc) {
             found = 1;
             opt->shotBrowser = argv[++i];
+        } else if (std::strcmp(argv[i], "--studio-shot-dna") == 0 && i + 1 < *argc) {
+            found = 1;
+            opt->shotDna = argv[++i];
         } else if (std::strcmp(argv[i], "--studio-shot-mod") == 0 && i + 1 < *argc) {
             found = 1;
             opt->shotMod = argv[++i];
@@ -1416,6 +1587,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
         firstOpenCheck(s.firstOpen, *opt);
         if (opt->smoke) std::printf("studio: game data %s\n", s.firstOpen.needed ? "missing or old" : "current");
         if (opt->smoke && !opt->shotFirstOpen) s.firstOpen.openNow = false; // a headless run never waits on the panel
+        if (opt->shotFirstOpen) s.firstOpen.openNow = true;                 // the shot flag forces the panel even with current data, so the run ends by state
     }
     bool openFailed = false;
     if (opt->openStage != nullptr && !openFromArgument(s, opt->openStage)) {
@@ -1429,6 +1601,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
         if (itemCount(*s.stage, kind) > 0) {
             s.stage->selected = ItemRef{kind, 0};
             pickersRequestShot(opt->shotPicker);
+            if (encounter && opt->shotModal == nullptr) inspectorRequestModal("fights"); // a zone's encounter field lives in its Fights dialog
         }
     }
 
@@ -1502,8 +1675,10 @@ extern "C" int studioRun(const StudioOptions *opt) {
             s.browser.sel.key = key;
             for (int i = 0; i < modsReportCount(); i++)
                 if (source == modsReportAt(i)->name || (source.empty() && opt->shotMod != nullptr && std::strcmp(opt->shotMod, modsReportAt(i)->name) == 0)) s.browser.selectedMod = i; // an original's form saves into the mod picked with --studio-shot-mod
-            if (type == ContentType::Partner) partnerEditorRequest(source, source.empty() ? key : key, isTeam);
-            else recordEditorRequest(source, type, key);
+            if (type == ContentType::Partner) {
+                partnerEditorRequest(source, source.empty() ? key : key, isTeam);
+                if (opt->shotPartnerTab >= 0) partnerEditorShowTab(opt->shotPartnerTab);
+            } else recordEditorRequest(source, type, key);
             if (c3 != std::string::npos) recordEditorLoadFace(spec.substr(c3 + 1));
         }
     }
@@ -1603,6 +1778,11 @@ extern "C" int studioRun(const StudioOptions *opt) {
     if (opt->shotStory) storyGuideRequestShot();
     if (opt->shotMechanics) mechanicsRequestShot(opt->shotMechanics - 1);
     if (opt->shotModal != nullptr) inspectorRequestModal(opt->shotModal);
+    if (opt->shotDna != nullptr) { // "<mod>:<record key>"
+        const std::string spec = opt->shotDna;
+        const size_t c = spec.find(':');
+        if (c != std::string::npos) dnaShotRequest(spec.substr(0, c), spec.substr(c + 1));
+    }
     if (opt->shotPlace) toolsShotPlace();
     if (opt->shotPieces != nullptr) piecesShotRequest(opt->shotPieces);
     if (opt->shotTexture != nullptr) { // <stage>[:x,y][:map|:erase|:dock]
@@ -1716,6 +1896,29 @@ extern "C" int studioRun(const StudioOptions *opt) {
             running = false;
         }
     }
+    if (running && opt->testConnections) { // the headless proof of the connections between stages, on the opened mod stage
+        std::string why;
+        if (s.stage == nullptr) why = "--studio-test-connections needs --studio-open";
+        else if (!runConnectionsTest(s.stage, s.browser, why) && why.empty()) why = "failed";
+        if (!why.empty()) {
+            std::fprintf(stderr, "studio: %s\n", why.c_str());
+            exitCode = 1;
+            running = false;
+        }
+    }
+    if (running && opt->testMenus) { // the headless proof of the menu and Problems fixes (W31b) (smoke_menus.h), plus what needs the Studio's own state
+        std::string why;
+        if (s.stage == nullptr) why = "--studio-test-menus needs --studio-open <mod>:<stage>";
+        else if (!runMenusTest(why) && why.empty()) why = "failed";
+        if (why.empty() && !runMenusStudio(s, *opt, why) && why.empty()) why = "failed";
+        if (!why.empty()) {
+            std::fprintf(stderr, "studio: %s\n", why.c_str());
+            exitCode = 1;
+        } else {
+            std::printf("studio: menus ok\n");
+        }
+        running = false;
+    }
     if (running && opt->testSceneTree) { // the headless proof of the Scene tree, on the opened mod stage
         std::string why;
         if (s.stage == nullptr) why = "--studio-test-scene-tree needs --studio-open";
@@ -1730,6 +1933,16 @@ extern "C" int studioRun(const StudioOptions *opt) {
         std::string why;
         if (s.stage == nullptr) why = "--studio-test-pieces needs --studio-open";
         else if (!runPiecesTest(s.stage, why) && why.empty()) why = "failed";
+        if (!why.empty()) {
+            std::fprintf(stderr, "studio: %s\n", why.c_str());
+            exitCode = 1;
+            running = false;
+        }
+    }
+    if (running && opt->testFloorParts) { // the headless proof of floor by reference, on the opened mod stage
+        std::string why;
+        if (s.stage == nullptr) why = "--studio-test-floor-parts needs --studio-open";
+        else if (!runFloorPartsTest(s.stage, why) && why.empty()) why = "failed";
         if (!why.empty()) {
             std::fprintf(stderr, "studio: %s\n", why.c_str());
             exitCode = 1;
@@ -1912,9 +2125,33 @@ extern "C" int studioRun(const StudioOptions *opt) {
         }
         running = false;
     }
+    if (running && opt->testDna) { // the headless proof of the Pair / DNA panel's model (run it on a scratch user folder with a copy of the mods)
+        std::string why;
+        if (!runDnaTest(s.browser, [&s, opt]() { rescanAfterCopy(s, *opt); }, why)) {
+            std::fprintf(stderr, "studio: %s\n", why.empty() ? "failed" : why.c_str());
+            exitCode = 1;
+        }
+        running = false;
+    }
     if (running && opt->testPartners) { // the headless proof of the partner form and the wizards (run it on a scratch user folder with a copy of the mods)
         std::string why;
         if (!runPartnersTest(s.browser, [&s, opt]() { rescanAfterCopy(s, *opt); }, why)) {
+            std::fprintf(stderr, "studio: %s\n", why.empty() ? "failed" : why.c_str());
+            exitCode = 1;
+        }
+        running = false;
+    }
+    if (running && opt->testPreviews) { // the headless proof of the previews (run it on a scratch user folder with a copy of the mods)
+        std::string why;
+        if (!runPreviewsTest(s.browser, [&s, opt]() { rescanAfterCopy(s, *opt); }, why)) {
+            std::fprintf(stderr, "studio: %s\n", why.empty() ? "failed" : why.c_str());
+            exitCode = 1;
+        }
+        running = false;
+    }
+    if (running && opt->testNewDigimon) { // the headless proof of the New Digimon template (run it on a scratch user folder with a copy of the mods)
+        std::string why;
+        if (!runNewDigimonTest(s.browser, [&s, opt]() { rescanAfterCopy(s, *opt); }, why)) {
             std::fprintf(stderr, "studio: %s\n", why.empty() ? "failed" : why.c_str());
             exitCode = 1;
         }
@@ -2054,6 +2291,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
         fileDialogPump(); // a picker that answered hands its path over here, on the main thread
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplSDL2_NewFrame();
+        if (opt->smoke) ImGui::GetIO().DeltaTime = 1.0f / 30.0f; // a headless run draws frames as fast as it can: time-based fades (a dialog's dimmed backdrop) would never show in its shots
         ImGui::NewFrame();
         uiScaleHandleKeys();
         toolsSetStage(s.stage != nullptr && s.stage->readOnly, s.stage != nullptr && s.stage->patch);
@@ -2061,6 +2299,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
         MenuState menu = menuStateOf(s);
         doMenuAction(s, pollShortcuts(menu));
         doMenuAction(s, drawMenuBar(menu));
+        drawHelpWindows(s.help);
         doMenuAction(s, drawModeBar(menu));
         const int modeFocus = modeTakeFocus();
         if (modeFocus == 2) panelOpen(PANEL_STORY) = true; // the Story mode: the guide opens beside the Inspector
@@ -2084,6 +2323,8 @@ extern "C" int studioRun(const StudioOptions *opt) {
         ImGui::DockSpaceOverViewport(dock, ImGui::GetMainViewport());
         std::string askMod, askStage;
         if (opt->shotMenu != nullptr && s.menuFrames == 3) s.browser.openMenuOf = opt->shotMenu; // the screenshot shows this mod's (or stage's) context menu
+        modelInlineBeginFrame();
+        previewBeginFrame(); // frees the live 3D preview of a form that closed, and the static ones nobody draws
         if (drawStageBrowser(s.browser, opt->modsDir, s.stage.get(), askMod, askStage))
             requestThen(s, Studio::Then::Open, askMod, askStage);
         if (s.browser.action.act != BrowserAct::None) {
@@ -2092,6 +2333,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
             handleBrowserAction(s, *opt, act);
         }
         drawScenePanel(s.stage.get());
+        connectionsSetBrowser(&s.browser);
         drawMapView(s.stage.get());
         drawAssetsPanel(s.stage.get());
         drawInspector(s.browser.selectedMod, s.stage.get(), &s.browser);
@@ -2153,18 +2395,11 @@ extern "C" int studioRun(const StudioOptions *opt) {
             }
         }
         drawProblems(s.stage.get(), s.openError.c_str());
-        {
-            const InspectorRequest asked = inspectorTakeRequest(); // the Inspector's buttons: Create patch (an original stage) and Test (the Test mode)
-            if (asked.createPatch) doMenuAction(s, MenuAction::CreatePatch);
-            if (asked.test) doMenuAction(s, MenuAction::Test);
-            if (!asked.openStage.empty()) {
-                s.thenEvent = asked.openEvent; // before requestThen: it may open the stage at once
-                requestThen(s, Studio::Then::Open, asked.openMod, asked.openStage);
-            }
-        }
+        handleInspectorRequest(s, inspectorTakeRequest()); // the Inspector's buttons: Create patch, Test, Turn the mod on/off, a link to a stage
         drawUnsavedQuestion(s);
         drawTestDialogs(s);
         pieceEditorDraw(s.stage.get());
+        connectionsDrawModals(s.stage.get());
         if (drawFirstOpen(s.firstOpen, *opt)) rescanData(s, *opt);
         {
             ManageRequest confirmed;
@@ -2210,7 +2445,7 @@ extern "C" int studioRun(const StudioOptions *opt) {
                 }
                 running = false;
             }
-        } else if (opt->smoke && s.layoutReady && s.browser.drawn && ((opt->shotMenu == nullptr && opt->shotMod == nullptr && opt->shotBrowser == nullptr && opt->shotTable == nullptr && opt->shotNew == nullptr && opt->shotRecord == nullptr && opt->shotWizard == nullptr && opt->shotArt == nullptr && opt->shotModel == nullptr && opt->shotMedia == nullptr && !opt->shotFirstOpen) || (++s.menuFrames >= 9 && (!opt->shotFirstOpen || s.firstOpen.shown))) && (opt->deleteUi == nullptr || s.deleteFrames >= 8)) {
+        } else if (opt->smoke && s.layoutReady && s.browser.drawn && ((opt->shotMenu == nullptr && opt->shotMod == nullptr && opt->shotBrowser == nullptr && opt->shotTable == nullptr && opt->shotNew == nullptr && opt->shotRecord == nullptr && opt->shotWizard == nullptr && opt->shotArt == nullptr && opt->shotModel == nullptr && opt->shotMedia == nullptr && !opt->shotFirstOpen && opt->shotDna == nullptr) || (++s.menuFrames >= 9 && (opt->shotDna == nullptr || dnaShotReady()) && (!opt->shotFirstOpen || s.firstOpen.shown))) && (opt->deleteUi == nullptr || s.deleteFrames >= 8)) {
             if (opt->shotPath != nullptr && !saveFramebufferPng(opt->shotPath, w, h)) {
                 std::fprintf(stderr, "studio: could not save %s\n", opt->shotPath);
                 exitCode = 1;
@@ -2218,9 +2453,15 @@ extern "C" int studioRun(const StudioOptions *opt) {
             std::printf("studio: ready (%d mods)\n", modsReportCount());
             running = false;
         }
+        if (opt->smoke && running && pickersShotStuck()) {
+            std::fprintf(stderr, "studio: --studio-shot-picker %s: the picker never opened (is its field on screen?)\n", opt->shotPicker);
+            exitCode = 1;
+            running = false;
+        }
         SDL_GL_SwapWindow(s.window);
     }
 
+    previewFreeAll();
     thumbsFree();
     kickTreeFree();
     piecesFree();

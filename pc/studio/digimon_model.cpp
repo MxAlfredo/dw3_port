@@ -26,6 +26,7 @@ extern "C" {
 #include "../shim/text_reflow.h"
 #include "../shim/item_ext.h"
 #include "../shim/mods.h"
+#include "../shim/port_fs.h"
 #include "../shim/tech_ext.h"
 }
 
@@ -286,10 +287,11 @@ void recordSetDiscHook(int (*hook)(const char *disc), const char *disc) {
 bool recordDiscReady() { return gDiscHook != nullptr && gDiscHook(gDisc) != 0; }
 bool RecordDoc::hasDisc() const { return gDiscHook != nullptr && gDiscHook(gDisc) != 0; }
 
-std::string RecordDoc::discNote() const {
-    if (hasDisc()) return "";
-    return tr("The Studio has no disc, so it cannot run the game's check of enemies, new Digimon and models (they read the disc's battle table and fighters). Start the Studio as: boot \"<your disc>.bin\" --studio. Partner forms are checked.");
+std::string recordDiscMissingNote() {
+    return tr("The Studio has no disc, so it cannot run the game's check of enemies, new Digimon and models (they read the disc's battle table and fighters). Open the Studio with your game disc selected. Partner forms are checked anyway.");
 }
+
+std::string RecordDoc::discNote() const { return hasDisc() ? std::string() : recordDiscMissingNote(); }
 
 int RecordDoc::nameWidthPx(int lang) const { return recordTextWidthPx(text_[0][lang]); }
 
@@ -375,23 +377,32 @@ void RecordDoc::buildFieldsDigimon() {
 
 namespace {
 
-// The animation script of each original technique (content/techs.json "script"), read once like the Digimon reference.
-const std::map<int, int> &techScripts() {
-    static std::map<int, int> scripts;
+// The animation script and the English name of each original technique (content/techs.json), read once like the Digimon reference.
+struct TechTable {
+    std::map<int, int> scripts;
+    std::map<int, std::string> names;
+};
+
+const TechTable &techTable() {
+    static TechTable table;
     static bool loaded = false;
-    if (loaded) return scripts;
+    if (loaded) return table;
     loaded = true;
     const std::string text = recordReadFile((fs::path(recordDataDir()) / "content" / "techs.json").string());
     ExtJson j;
-    if (text.empty() || extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) return scripts;
+    if (text.empty() || extJsonParse(reinterpret_cast<const uint8_t *>(text.data()), text.size(), &j) != 0) return table;
     const ExtJson *e = extJsonGet(&j, "entries");
     for (int i = 0; e != nullptr && e->t == 2 && i < e->n; i++) {
-        const ExtJson *id = extJsonGet(&e->v[i], "id"), *sc = extJsonGet(&e->v[i], "script");
-        if (id != nullptr && id->t == 0 && sc != nullptr && sc->t == 0) scripts[static_cast<int>(id->num)] = static_cast<int>(sc->num);
+        const ExtJson *id = extJsonGet(&e->v[i], "id"), *sc = extJsonGet(&e->v[i], "script"), *nm = extJsonGet(&e->v[i], "eng");
+        if (id == nullptr || id->t != 0) continue;
+        if (sc != nullptr && sc->t == 0) table.scripts[static_cast<int>(id->num)] = static_cast<int>(sc->num);
+        if (nm != nullptr && nm->t == 1 && nm->str != nullptr) table.names[static_cast<int>(id->num)] = nm->str;
     }
     extJsonFree(&j);
-    return scripts;
+    return table;
 }
+
+const std::map<int, int> &techScripts() { return techTable().scripts; }
 
 // The original technique a reference names ("dw3:tech/N" or a number), 0 for anything else (a mod's technique, none).
 int originalTech(const std::string &ref) {
@@ -404,6 +415,19 @@ int originalTech(const std::string &ref) {
 int recordTechScript(int tech) {
     const auto it = techScripts().find(tech);
     return it == techScripts().end() ? -1 : it->second;
+}
+
+std::vector<std::string> recordTechNamesOfScripts(const std::vector<int> &scripts, int max) {
+    std::vector<std::string> out;
+    const TechTable &t = techTable();
+    for (const auto &kv : t.scripts) { // by technique id: the same examples every time
+        if (static_cast<int>(out.size()) >= max) break;
+        if (std::find(scripts.begin(), scripts.end(), kv.second) == scripts.end()) continue;
+        const auto n = t.names.find(kv.first);
+        if (n == t.names.end() || n->second.size() < 3) continue; // a placeholder ("a") is no example
+        if (std::find(out.begin(), out.end(), n->second) == out.end()) out.push_back(n->second);
+    }
+    return out;
 }
 
 int recordFighterHasScript(int fighter, int script) {
@@ -485,6 +509,34 @@ bool RecordDoc::setDonor(int i, const std::string &text, std::string &why) {
     }
     donor_[i] = "dw3:digimon/" + std::to_string(id);
     hasModel_ = true;
+    return true;
+}
+
+int RecordDoc::fill() const {
+    for (const Raw &r : modelExtra_)
+        if (r.key == "fill") return std::atoi(r.text.c_str());
+    return -1;
+}
+
+bool RecordDoc::setFill(int slot, std::string &why) {
+    if (!editable() || changesOriginal_) {
+        why = tr("an original's model cannot be replaced");
+        return false;
+    }
+    if (slot >= 0 && !hasModel_) {
+        why = tr("the fill belongs to a model by reference: this Digimon has none");
+        return false;
+    }
+    if (slot > 61) {
+        why = tr("a motion slot is 0 to 61");
+        return false;
+    }
+    for (size_t i = 0; i < modelExtra_.size(); i++)
+        if (modelExtra_[i].key == "fill") {
+            modelExtra_.erase(modelExtra_.begin() + static_cast<long>(i));
+            break;
+        }
+    if (slot >= 0) modelExtra_.push_back({"fill", std::to_string(slot)});
     return true;
 }
 
@@ -759,6 +811,12 @@ void loadDigimon() {
 
 } // namespace
 
+bool recordLoaderNoise(const std::string &line) {
+    // The Studio runs the loaders without the disc's file table, so the loader has no virtual file number to put a motions copy (partner forms, "fill") in: it logs that and uses
+    // the donor's file as is. The game itself has the numbers (the copy is made at start), so the line says nothing about the mod.
+    return pfsVirtualBase() <= 0 && line.find("the motions copy has no file number left") != std::string::npos;
+}
+
 void RecordDoc::verifyDigimon() {
     checked_ = true;
     loaded_ = false;
@@ -769,6 +827,7 @@ void RecordDoc::verifyDigimon() {
     std::vector<std::string> lines;
     std::istringstream in(log);
     for (std::string line; std::getline(in, line);) {
+        if (recordLoaderNoise(line)) continue;
         const bool mine = line.find(file_) != std::string::npos || line.find("\"" + key_ + "\"") != std::string::npos || (!changesOriginal_ && line.find(key_) != std::string::npos);
         if (mine) lines.push_back(line);
         mentioned = mentioned || mine;

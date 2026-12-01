@@ -115,6 +115,29 @@ std::string motionSlotEvidence(int slot);
 // W21f: the motion slots a technique's animation script (TechData.script 0..17) plays, as measured in the game's battle scripts (the slots motionSlotName names
 // "script N, step k"; scripts 9 and 13 share theirs). Empty for a script nobody measured (0 to 4, 14 to 17 are not asked for by a motion slot we know).
 std::vector<int> motionSlotsOfScript(int script);
+// W35e: the slots of one whole technique sequence, the way a battle script plays them in order. The name has real examples read from the technique data for the
+// scripts whose purpose the game's code does not say (up to two original techniques; the old wording when no data is loaded).
+struct MotionGroup {
+    int script = 0; // 5..12 (9 also plays for 13)
+    std::vector<int> slots;
+    std::string name;
+};
+std::vector<MotionGroup> motionGroups();
+std::string motionGroupName(int script);
+int motionGroupOfSlot(int slot); // the script whose sequence the slot is a step of, 0 for a single slot
+// The slot after `current` in a sequence; the first one after the last (or when `current` is not in it); -1 for an empty sequence.
+int motionSequenceNext(const std::vector<int> &seq, int current);
+
+// ---- W35c: the person's own texture and glTF into a model's folder ----
+// The file name inside the glTF `gltfFile` of `folder` that the model's texture has (its first image's relative uri), "model.png" when it names none.
+std::string modelTextureName(const std::string &folder, const std::string &gltfFile);
+// Writes the PNG `srcPng` as the texture of the model folder (the name the glTF reads, model.png by default). It must be a PNG the baker reads (8-bit indexed or
+// truecolor); when `originalFolder` (an exported original, the model starts "from") has a model.png the size must be the same: the original's glTF maps its UV
+// layout onto that size. False with the reason in `why` (nothing written). `written` receives the file name.
+bool modelReplaceTexture(const std::string &folder, const std::string &gltfFile, const std::string &srcPng, const std::string &originalFolder, std::string &written, std::string &why);
+// Copies the glTF `srcGltf` into the folder as `gltfFile` with the .bin and the PNG it names (relative uris next to it); nothing is written when one is missing, absolute
+// or outside the folder. A glTF with no mesh is refused.
+bool modelBringGltf(const std::string &folder, const std::string &gltfFile, const std::string &srcGltf, std::string &why);
 
 // ---- W21d/W21e: what a Digimon's model really is (the effective model), slot by slot ----
 

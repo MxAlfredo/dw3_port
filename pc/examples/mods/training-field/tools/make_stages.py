@@ -60,6 +60,49 @@ def write_png(path, w, h, rows, palette, trns=None):
         f.write(png)
 
 
+# ---------------------------------------------------------------------------------------------- the player's own export (read at generation time only)
+# The seabed and the tunnel take their FLOOR from an original stage by reference ("floorParts", resolved by the game at load time from the player's export). The generator
+# reads that export here ONLY to choose the places of the exits and to run its reach checks: numbers (coordinates) end up in the repo, never cells (ADR-001).
+EXPORT = os.environ.get("DW3_DATA") or os.path.join(os.path.expanduser("~"), ".local", "share", "dw3port", "dw3", "data")
+
+
+def read_indexed_png(path):
+    """(w, h, rows) of an 8-bit indexed PNG, one bytearray per row (colour type 3, not interlaced: what the port's export writes)."""
+    with open(path, "rb") as f:
+        b = f.read()
+    i, idat = 8, b""
+    while i < len(b):
+        n = struct.unpack(">I", b[i:i + 4])[0]
+        kind, data = b[i + 4:i + 8], b[i + 8:i + 8 + n]
+        i += 12 + n
+        if kind == b"IHDR":
+            w, h, depth, ctype = struct.unpack(">IIBB", data[:10])
+        elif kind == b"IDAT":
+            idat += data
+    if ctype != 3 or depth != 8:
+        raise SystemExit("%s is not an 8-bit indexed PNG" % path)
+    raw, rows, prev, o = zlib.decompress(idat), [], bytearray(w), 0
+    for _ in range(h):
+        ft, line = raw[o], bytearray(raw[o + 1:o + 1 + w])
+        o += 1 + w
+        for x in range(w):
+            a = line[x - 1] if x else 0
+            up = prev[x]
+            c = prev[x - 1] if x else 0
+            if ft == 1:
+                line[x] = (line[x] + a) & 255
+            elif ft == 2:
+                line[x] = (line[x] + up) & 255
+            elif ft == 3:
+                line[x] = (line[x] + (a + up) // 2) & 255
+            elif ft == 4:
+                pa, pb, pc = abs(up - c), abs(a - c), abs(a + up - 2 * c)
+                line[x] = (line[x] + (a if pa <= pb and pa <= pc else (up if pb <= pc else c))) & 255
+        rows.append(line)
+        prev = line
+    return w, h, rows
+
+
 # ---------------------------------------------------------------------------------------------- noise
 def noise(x, y, s=0):
     """A small integer hash: the same (x, y, s) always gives the same value 0..65535."""
@@ -115,6 +158,32 @@ def _theme():
 LOWER = UPPER = _theme()
 COLOR_MATERIAL = {(0, i, 0): MATERIALS.index(m) for i, m in enumerate(KEY_MATERIAL.values())}
 
+
+
+# ---------------------------------------------------------------------------------------------- the marks of a dig hole and a Submarimon port
+# What the originals draw at a warp (L181, measured on the exported data): NOTHING in the stage's object table (no sheet object lies at the
+# trigger cells) but the picture itself. A dig hole (warp-1: slots 9-11 of stage 330, cells 624..687 x 496..528) is a ring of reddish earth
+# with a dark hole in the middle, about 76 x 40 px, painted in the background around (655, 512). A Submarimon port (warp-0: slots 8 and 22
+# of stage 330, cells 768..853 x 1054..1085) is a stone slab on four posts standing in the water, about 100 x 50 px, around (808, 1062).
+# Both are copied from stage 330's picture by reference (ADR-021), each cut by a mask that is our own numbers (an ellipse; a diamond plus
+# four small boxes for the posts).
+def _hole_inside(x, y):
+    return ((x - 655) / 30.0) ** 2 + ((y - 512) / 15.0) ** 2 <= 1.0
+
+
+def _port_inside(x, y):
+    if abs(x - 808) / 51.0 + abs(y - 1062) / 24.0 <= 1.0:
+        return True
+    for px, py in ((748, 1064), (808, 1032), (868, 1064), (808, 1090)):   # the four posts
+        if abs(x - px) <= 8 and abs(y - py) <= 8:
+            return True
+    return False
+
+
+DECALS = {
+    "hole": {"box": (624, 496, 688, 530), "centre": (655, 512), "inside": _hole_inside},
+    "port": {"box": (738, 1022, 880, 1100), "centre": (808, 1062), "inside": _port_inside},
+}
 
 
 # ---------------------------------------------------------------------------------------------- sprite pieces
@@ -180,6 +249,17 @@ class Stage:
     def palm(self, spot):
         """A date palm whose foot is the kick-tree spot (21, 49 inside the piece)."""
         self.place("date-palm", spot[0] - 21, spot[1] - 49)
+
+    def decal(self, shape, centre):
+        """Draw the original's mark `shape` (DECALS) with its centre at `centre`: parts of stage 330's own picture by reference, cut by a
+        mask of our own numbers (a shape the original's mark fits in). One part each."""
+        d = DECALS[shape]
+        bx0, by0, bx1, by1 = d["box"]
+        dx, dy = centre[0] - d["centre"][0], centre[1] - d["centre"][1]
+        rows = [bytearray(1 if d["inside"](x, y) else 0 for x in range(bx0, bx1)) for y in range(by0, by1)]
+        if not (self.inside(bx0 + dx, by0 + dy) and self.inside(bx1 - 1 + dx, by1 - 1 + dy)):
+            self.fail("the %s mark centred at %s leaves the map" % (shape, centre))
+        self.extra_parts.append({"from": [bx0, by0, bx1 - bx0, by1 - by0], "to": [bx0 + dx, by0 + dy], "mask": rows, "name": shape})
 
     # --- water lilies
     def slope_run(self, foot, value, rises, width, mirror=False, gap=36, pocket=14, rail=18):
@@ -523,15 +603,13 @@ class Stage:
             parts.extend(self.own_material_parts(material, pts, masks))
         for ex in getattr(self, "extra_parts", []):
             mh, mw = len(ex["mask"]), len(ex["mask"][0])
-            key = "m-ladder-%s.png" % hashlib.sha1(b"".join(bytes(r) for r in ex["mask"])).hexdigest()[:8]
+            key = "m-%s-%s.png" % (ex.get("name", "ladder"), hashlib.sha1(b"".join(bytes(r) for r in ex["mask"])).hexdigest()[:8])
             masks[key] = (mw, mh, ex["mask"])
             parts.append({"stage": SOURCE_STAGE, "from": ex["from"], "to": ex["to"], "mask": key})
         # list order is the drawing order: the grass base first (it is the first material), then the others
         for key, (cw, ch, rows_) in masks.items():
             write_png(os.path.join(outdir, key), cw, ch, rows_, [(0, 0, 0), (255, 255, 255)])
         self.part_stats = None
-        if len(parts) > 256 and not os.environ.get("DW3_NO_PART_LIMIT"):
-            raise SystemExit("%d background parts: the engine takes 256" % len(parts))
         return parts
 
     def own_area(self, material, pts):
@@ -1160,9 +1238,137 @@ def uv(s, u, v):
 LOWER_ARRIVAL = (712, 22)     # centre of lower's exit zone (lattice point u 50, v -150): the player comes in here from the upper floor, facing south-west
 UPPER_ARRIVAL = (34, 299)     # centre of upper's exit zone (lattice point u 60, v 410): the player comes in here from the lower floor, facing north-east
 
+# The Submarimon ports (slot type warp-0) and the Digmon dig holes (warp-1) of the two floors (L178, L180, L181): (u, v, size) of each sand
+# pad on the lattice, as pad() lays it. A port is the size of the original's slab (about 100 x 50 px = 50 lattice units) and a hole the
+# size of its ring (about 72 x 36 px), and each wears the original's own mark (DECALS). A warp plays the diving or digging scene and leaves
+# the field for the slot's stage at its x, y (field.c, the warp's leaveField). The trips go through the mod's OWN stages, because the
+# originals' seabed and tunnel stages rewrite their exits from tables keyed by (place, placeArg) (L174): lower's port dives into the
+# "seabed" at its west end and upper's at its east end, so the way between the floors is a swim; the hole digs into the "tunnel" the same
+# way. Each asks for what the game's own ports and holes ask: story step 15 for Submarimon (special 0x93) and 30 for Digmon (special 0x94),
+# the milestones of the DigiEggs of Sincerity and Knowledge (pc/studio/places.cpp). The exits of the seabed and the tunnel arrive on the
+# centre of the matching pad, and the player stands in it and presses cross again to go back.
+LOWER_ORIGIN, UPPER_ORIGIN = (512, 72), (384, 64)
+LOWER_PORT, LOWER_HOLE = (30, 418, 52), (236, 136, 36)   # on the island's south-west shore, past the pond; on the grass behind the plaza
+UPPER_PORT, UPPER_HOLE = (117, 53, 50), (12, 66, 36)   # on the lawn east of the ring; on the street before the ring
+PORT_NEEDS = [["special", "0x93", 1]]
+HOLE_NEEDS = [["special", "0x94", 1]]
+
+# The mod's own swim and dig stages (768 x 512 px): the picture is an original stage's (825: a seabed; 865: a Circuit Board tunnel) by
+# reference, tile by tile; the walkable route and the exits are our own numbers, drawn over the art's own ground. The route is a polyline
+# (centre points, half width) and its two ends are the centres of the two exit zones (x, y, w, h): west = the floor of the lower port / hole,
+# east = the upper one's. The player is dropped on the end he comes from, inside the exit zone, as in the originals.
+# The exits sit where the original's own exits are: the strips of triggers.png of stage 825 / 865 (slot 1, the west end: x 88-175, y 376-423 / y 360-407; slot 0, the east end:
+# x 544-607, y 196-231 / x 528-623, y 184-223), and every cell under them is walkable in the original's floor. The rectangles below are those strips (numbers only).
+# Encounters: the originals' fights are far above this safari (levels 20 to 47), so the two areas have rows of their own at levels 11 to 14 (encounter_rows):
+# the seabed's are aquatic Digimon (the originals' Dolphmon, Gesomon and Divermon among them), the tunnel's earth and machine ones (the original's Drimogemon).
+SEABED = {"name": "seabed", "source": 825, "bank": 29, "track": 0, "tint": [84, 103, 150, 1], "look": 327, "pad": 0,
+          "west": (88, 376, 88, 48), "east": (544, 196, 64, 36), "title": "Seabed", "fights": "seabed"}
+TUNNEL = {"name": "tunnel", "source": 865, "bank": 30, "track": 0, "tint": [0, 0, 0, 0], "look": 326, "pad": 1,
+          "west": (88, 360, 88, 48), "east": (528, 184, 96, 40), "title": "Tunnel", "fights": "tunnel"}
+
+
+def centre_of(r):
+    return (r[0] + r[2] // 2, r[1] + r[3] // 2)
+
+
+def pad_centre(origin, pad):
+    """The centre of the exit rectangle pad() returns for this pad: where a warp from the other floor puts the player."""
+    u, v, size = pad
+    cu, cv = u + size / 2.0, v + size / 2.0
+    return (int(origin[0] + cu - cv), int(origin[1] + (cu + cv) / 2.0))
+
+
+def warps(s, here, kind_name):
+    """The port and the hole of one floor: the port dives into the seabed and the hole digs into the tunnel, at the end that is on this
+    floor's side (lower = west, upper = east). Each wears the original's mark. Returns their rectangles."""
+    side = "west" if kind_name == "lower" else "east"
+    port = s.pad(*here[0])
+    hole = s.pad(*here[1])
+    sx, sy = centre_of(SEABED[side])
+    tx, ty = centre_of(TUNNEL[side])
+    facing = 5 if side == "west" else 1
+    s.exit_slot("submarimon-port", "A Submarimon port: a stone slab on posts, like the game's own. Press cross to dive (needs story step 15, the DigiEgg of Sincerity): you swim through the seabed to the port of the %s floor." % ("upper" if side == "west" else "lower"),
+                port, type="warp-0", stage="%s:seabed" % NAME, x=sx, y=sy, dir=facing, conditions=PORT_NEEDS)
+    s.exit_slot("dig-hole", "A Digmon dig hole: a ring of reddish earth, like the game's own. Press cross to dig (needs story step 30, the DigiEgg of Knowledge): you crawl through the tunnel to the hole of the %s floor." % ("upper" if side == "west" else "lower"),
+                hole, type="warp-1", stage="%s:tunnel" % NAME, x=tx, y=ty, dir=facing, conditions=HOLE_NEEDS)
+    s.decal("port", (port[0] + 40, port[1] + 20))
+    s.decal("hole", (hole[0] + 40, hole[1] + 20))
+    return port, hole
+
+
+class ArtStage(IsoStage):
+    """A stage whose picture AND floor are an original stage's, by reference ("backgroundParts" and "floorParts"); only the exits and the encounters are ours."""
+
+    def __init__(self, cfg):
+        IsoStage.__init__(self, cfg["name"], 768, 512, (0, 0))
+        self.cfg = cfg
+
+    def load_floor(self):
+        """The original's floor, read from the player's export, into self.floor: only what the exit and reach checks look at. The mod's own floor.png stays closed."""
+        path = os.path.join(EXPORT, "stages", "s%03d" % self.cfg["source"], "floor.png")
+        if not os.path.exists(path):
+            raise SystemExit("%s: the export of stage %d is needed to place the exits and run the reach checks (%s is missing): run the game once, or set DW3_DATA" % (self.name, self.cfg["source"], path))
+        w, h, rows = read_indexed_png(path)
+        if (w, h) != (self.w, self.h):
+            raise SystemExit("%s: the floor of stage %d is %d x %d, not %d x %d" % (self.name, self.cfg["source"], w, h, self.w, self.h))
+        self.floor = rows
+
+    def floor_parts(self):
+        """The whole floor of the source: one part (no cell of it is stored here)."""
+        return [{"stage": self.cfg["source"], "from": [0, 0, self.w, self.h], "to": [0, 0]}]
+
+    def save(self, outdir):
+        """The mod's own floor.png is closed everywhere: the cells come from the player's export when the game loads the stage."""
+        composed, self.floor = self.floor, [bytearray(self.w) for _ in range(self.h)]
+        try:
+            IsoStage.save(self, outdir)
+        finally:
+            self.floor = composed
+
+    def compose(self, outdir):
+        for name in os.listdir(outdir):
+            if name.startswith("m-") and name.endswith(".png"):
+                os.remove(os.path.join(outdir, name))
+        return [{"stage": self.cfg["source"], "from": [x, y, 128, 128], "to": [x, y]} for y in range(0, self.h, 128) for x in range(0, self.w, 128)]
+
+
+def build_art(cfg):
+    s = ArtStage(cfg)
+    s.load_floor()
+    what = "port" if cfg["pad"] == 0 else "hole"
+    lx, ly = pad_centre(LOWER_ORIGIN, (LOWER_PORT, LOWER_HOLE)[cfg["pad"]])
+    ux, uy = pad_centre(UPPER_ORIGIN, (UPPER_PORT, UPPER_HOLE)[cfg["pad"]])
+    s.exit_slot("to-lower", "The west end of the route: press cross to come up through the %s of the lower floor." % what, cfg["west"],
+                stage="%s:lower" % NAME, x=lx, y=ly, dir=0)
+    s.exit_slot("to-upper", "The east end of the route: press cross to come up through the %s of the upper floor." % what, cfg["east"],
+                stage="%s:upper" % NAME, x=ux, y=uy, dir=0)
+    for key, r in s.exits:
+        n = sum(1 for y in range(r[1], r[1] + r[3]) for x in range(r[0], r[0] + r[2]) if s.floor[y][x])
+        if n < EXIT_MIN_PX:
+            s.fail("exit %s has only %d walkable px (minimum %d)" % (key, n, EXIT_MIN_PX))
+        cx, cy = centre_of(r)
+        if not s.open_at(cx, cy, 10):
+            s.fail("the arrival %s of exit %s is not on open floor" % ((cx, cy), key))
+    start = centre_of(cfg["west"])
+    seen = s.flood(start)
+    for label, r in (("west exit", cfg["west"]), ("east exit", cfg["east"])):
+        if not s.touches(seen, r):
+            s.fail("the %s cannot be reached on foot from the west end" % label)
+    seen2 = s.flood(centre_of(cfg["east"]))
+    if not s.touches(seen2, cfg["west"]):
+        s.fail("the west exit cannot be reached from the east end")
+    s.report.append("reach: both ends reach each other on foot on the composed floor (%d 8 px blocks)" % len(seen))
+    # battle area 1 everywhere but around the exits: the cells that are closed in the composed floor cannot be stood on, so no mask of the original's floor is written
+    for y in range(s.h):
+        for x in range(s.w):
+            s.areas[y][x] = 0 if s.nobattle[y][x] else 1
+    if not any(s.areas[cy * s.B + 4][cx * s.B + 4] == 1 for cx, cy in seen):
+        s.fail("battle area 1 cannot be reached on foot")
+    return s, start, len(seen)
+
 
 def build_lower():
-    s = IsoStage("lower", 1024, 640, (512, 72))
+    s = IsoStage("lower", 1024, 640, LOWER_ORIGIN)
     s.level("island", 0, 470, 0, 470, 1)
     s.level("t1", 0, 280, 0, 250, 47)      # the west-front terrace, +48: a ramp and two drops on its south-west face
     s.level("t2", 0, 124, 0, 100, 65)      # the high terrace on top of it, +65: a climb and a drop
@@ -1196,6 +1402,7 @@ def build_lower():
     s.check_walls()
     s.check_runs()
     s.check_drops(drops)
+    port, hole = warps(s, (LOWER_PORT, LOWER_HOLE), "lower")
     s.make_areas((0, 0, s.w, s.h), [])
     start = uv(s, 356, 400)
     npcs = {"ranger": snap(s, uv(s, 356, 330)), "navi-lake": snap(s, uv(s, 90, 316)), "navi-hill": snap(s, uv(s, 130, 200))}
@@ -1214,7 +1421,8 @@ def build_lower():
     ground = (start[0] - 4, start[1] - 4, 8, 8)
     targets = {"exit to Central Park": park, "ranger": (npcs["ranger"][0] - 8, npcs["ranger"][1] + 8, 16, 8), "fishing north": fish["north"], "fishing south": fish["south"],
                "pond east": fish["east"], "drop strip": drops[0]["rect"], "ramp top (terrace)": uv(s, 130, 200) + (8, 8),
-               "high drop strip": drops[2]["rect"], "causeway exit (high terrace)": up, "climb-down strip": cl["top"], "climb-up strip": cl["bottom"]}
+               "high drop strip": drops[2]["rect"], "causeway exit (high terrace)": up, "climb-down strip": cl["top"], "climb-up strip": cl["bottom"],
+               "Submarimon port": port, "dig hole": hole}
     n = s.reach(start, targets, [(cl["bottom"], cl["top"])], cut={"causeway exit (high terrace)": "the high terrace is reached without the ladder",
                                                                    "climb-down strip": "the high terrace is reached without the ladder"})
     s.own_area("clay", s.rhomb(322, 392, 372, 424))     # the plaza of packed clay around the start point: an isometric diamond on the lattice's axes
@@ -1226,7 +1434,7 @@ def build_lower():
 
 
 def build_upper():
-    s = IsoStage("upper", 768, 512, (384, 64))
+    s = IsoStage("upper", 768, 512, UPPER_ORIGIN)
     s.level("island", 0, 340, 0, 340, 1)
     s.level("t1", 0, 170, 0, 150, 31)      # the terrace, +32: a flight of stairs (value 5) and a drop on its south-west face
     s.sandpath(20, 340, 190, 246)          # the street along the front of the terrace
@@ -1247,6 +1455,7 @@ def build_upper():
     s.check_walls()
     s.check_runs()
     s.check_drops(drops)
+    port, hole = warps(s, (UPPER_PORT, UPPER_HOLE), "upper")
     s.make_areas((0, 0, s.w, s.h), [])
     start = UPPER_ARRIVAL       # where the causeway of the lower floor puts you
     npcs = {"card": snap(s, uv(s, 180, 265)), "duel": snap(s, uv(s, 225, 265)), "navi-ring": snap(s, uv(s, 272, 265))}
@@ -1261,7 +1470,7 @@ def build_upper():
         s.place("water-sparkle-wide" if (u + v) % 2 else "water-sparkle", x - 12, y - 8)
     s.check_open(list(npcs.items()) + [("tree%d" % k, (t[0], t[1] + 14)) for k, t in enumerate(trees)] + [("start", start)])
     targets = {"causeway exit": down, "card tamer": (npcs["card"][0] - 8, npcs["card"][1] + 6, 16, 8), "duel tamer": (npcs["duel"][0] - 8, npcs["duel"][1] + 6, 16, 8),
-               "terrace top": uv(s, 100, 100) + (8, 8), "drop strip": drops[0]["rect"]}
+               "terrace top": uv(s, 100, 100) + (8, 8), "drop strip": drops[0]["rect"], "Submarimon port": port, "dig hole": hole}
     n = s.reach(start, targets)
     s.check_slots(None)       # the start of the upper floor is its arrival, inside the exit zone by the originals' convention
     s.rects = {"down": down}
@@ -1305,6 +1514,24 @@ def encounter_rows():
     r["upper-redvegiemon"] = row([fighter(77, 15)])
     r["upper-shogungekomon"] = row([fighter(119, 16, mp=200)])
     r["upper-trio"] = row([fighter(172, 13), fighter(8, 14), fighter(207, 15)], ambush=4)
+    # the seabed (W32): between the two floors, levels 11 to 14, aquatic Digimon (family 10); the original seabed's own Dolphmon, Gesomon and Divermon are among them
+    r["seabed-shellmon"] = row([fighter(35, 11)])
+    r["seabed-coelamon"] = row([fighter(49, 11)])
+    r["seabed-gizamon"] = row([fighter(132, 12)])
+    r["seabed-dolphmon"] = row([fighter(210, 12)])
+    r["seabed-octomon"] = row([fighter(221, 13)])
+    r["seabed-gesomon"] = row([fighter(220, 13)])
+    r["seabed-divermon"] = row([fighter(241, 14)])
+    r["seabed-pair"] = row([fighter(197, 12), fighter(132, 12)], ambush=4)
+    # the tunnel (W32): the same band, earth and machine Digimon (families 5 and 6); the original tunnel's Drimogemon is one of them
+    r["tunnel-giromon"] = row([fighter(41, 11)])
+    r["tunnel-hagurumon"] = row([fighter(122, 11)])
+    r["tunnel-drimogemon"] = row([fighter(38, 12)])
+    r["tunnel-mamemon"] = row([fighter(13, 12)])
+    r["tunnel-guardromon"] = row([fighter(412, 13)])
+    r["tunnel-tankmon"] = row([fighter(76, 13)])
+    r["tunnel-andromon"] = row([fighter(40, 14)])
+    r["tunnel-pair"] = row([fighter(122, 12), fighter(41, 12)], ambush=4)
     # kick trees (T11): Cardmon plus other Digimon of each floor's band
     r["tree-cardmon"] = row([fighter(457, 9)], kind=5, flags=CARDMON)
     r["tree-mojyamon"] = row([fighter(52, 9)])
@@ -1450,6 +1677,18 @@ UPPER_BATTLES = [
 ]
 
 
+SEABED_BATTLES = [
+    {"id": "water", "area": 1, "rate": 3, "slots": [  # levels 11 to 14, the same rate as the floors' grass
+        "seabed-shellmon", "seabed-dolphmon", "seabed-gizamon", "seabed-octomon",
+        "seabed-coelamon", "seabed-gesomon", "seabed-divermon", "seabed-pair"]},
+]
+TUNNEL_BATTLES = [
+    {"id": "earth", "area": 1, "rate": 3, "slots": [
+        "tunnel-giromon", "tunnel-drimogemon", "tunnel-hagurumon", "tunnel-guardromon",
+        "tunnel-mamemon", "tunnel-tankmon", "tunnel-andromon", "tunnel-pair"]},
+]
+
+
 def battles_json(table):
     out = []
     for area in table:
@@ -1498,6 +1737,33 @@ def keep_notes(doc, path):
 
 def drop_slot(d):
     return {"id": d["id"], "about": d["about"], "type": "drop", "arg": d["arg"], "area": dict(rect_json(d["top"]), facing=d["facing"])}
+
+
+def art_stage_json(cfg, start, s):
+    """The seabed and the tunnel: picture and floor by reference, a swimmer (327) or a digger (326) as the first character, two exits, battles of our own."""
+    return {
+        "$schema": "../../../../../../docs/modding/schema/stage-v2.schema.json",
+        "format": "stage-v2",
+        "about": ("The %s of the training field (768 x 512 px), the way between the two floors for the Submarimon port / Digmon dig hole. Generated by tools/make_stages.py. "
+                  "The picture (backgroundParts, tile by tile) and the FLOOR (floorParts: the whole floor of stage %d, so its fences and rocks block you) are stage %d's own by reference, "
+                  "resolved by the game from your exported data; the exits (the places of the original's own strips) and the battles are this mod's own numbers. "
+                  "Slot 0 'to-lower' (west end) and slot 1 'to-upper' (east end) come up on the matching pad of each floor. The player's look is character %d (the first character: "
+                  "createParty takes the first of 1, 0x6A, 0x146, 0x147 whose conditions hold). Battle area 1 covers the map except around the exits; the encounters are the rows of "
+                  "tables/field_encounters.json (levels 11 to 14)." % (cfg["name"], cfg["source"], cfg["source"], cfg["look"])),
+        "fallback": {"stage": 330, "x": 952, "y": 412, "dir": 0},
+        "spawns": [{"id": "start", "x": start[0], "y": start[1], "dir": 5},
+                   {"id": "from-east", "about": "The east end, inside the exit zone to the upper floor.", "x": centre_of(cfg["east"])[0], "y": centre_of(cfg["east"])[1], "dir": 1}],
+        "backgroundParts": s.parts,
+        "floorParts": s.floor_parts(),
+        "objects": [],
+        "textFile": 211,
+        "soundBank": cfg["bank"],
+        "music": {"bank": cfg["bank"], "track": cfg["track"]},
+        "spriteColor": cfg["tint"],
+        "slots": s.slotdefs,
+        "battles": battles_json(SEABED_BATTLES if cfg["fights"] == "seabed" else TUNNEL_BATTLES),
+        "actors": [actor("player", cfg["look"], (0, 0), 0, [])],
+    }
 
 
 def stage_json(kind, start, s):
@@ -1727,7 +1993,7 @@ def write_tables(base):
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(MOD, "stages")
-    for kind, builder in (("lower", build_lower), ("upper", build_upper)):
+    for kind, builder in (("lower", build_lower), ("upper", build_upper), ("seabed", lambda: build_art(SEABED)), ("tunnel", lambda: build_art(TUNNEL))):
         s, start, n = builder()
         again, _, _ = builder()
         if (s.floor, s.areas, s.canvas) != (again.floor, again.areas, again.canvas):
@@ -1735,7 +2001,8 @@ def main():
         s.report.append("same layers and picture when built twice")
         folder = os.path.join(out, kind)
         s.save(folder)
-        doc = keep_notes(stage_json(kind, start, s), os.path.join(folder, "stage.json"))
+        doc = stage_json(kind, start, s) if kind in ("lower", "upper") else art_stage_json(SEABED if kind == "seabed" else TUNNEL, start, s)
+        doc = keep_notes(doc, os.path.join(folder, "stage.json"))
         with open(os.path.join(folder, "stage.json"), "w", encoding="utf-8") as f:
             json.dump(doc, f, indent=2, ensure_ascii=False)
             f.write("\n")

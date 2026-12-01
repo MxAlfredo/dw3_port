@@ -56,7 +56,7 @@ std::vector<BgPartSpec> textureParts(const TextureStroke &s, int mapW, int mapH)
 // Only for a square of an original stage; a material keeps its one value.
 const int kTextureFloorCopy = -2;
 // The stroke as ONE edit: the background parts and, when floorValue >= 0, the floor of the cells (kTextureFloorCopy: the exact cells of the original, floor and floor1). Null with a reason in why when it cannot be painted: a read-only stage or a patch, a
-// map with no floor, nothing under the cursor, or more parts than a stage takes (256).
+// map with no floor, nothing under the cursor.
 std::unique_ptr<EditCommand> makeTextureStrokeCommand(const StageView &v, const TextureStroke &s, int floorValue, std::string &why);
 
 // ---- the eraser ----
@@ -67,7 +67,7 @@ std::unique_ptr<EditCommand> makeTextureStrokeCommand(const StageView &v, const 
 struct PixelRect {
     int x = 0, y = 0, w = 0, h = 0;
 };
-// The parts `rects` erase, as ONE edit. Null with a reason in why when nothing is under them, the stage cannot be edited, or the result would have more parts than a stage takes (256).
+// The parts `rects` erase, as ONE edit. Null with a reason in why when nothing is under them, or the stage cannot be edited.
 std::unique_ptr<EditCommand> makeTextureEraseRectsCommand(const StageView &v, const std::vector<PixelRect> &rects, std::string &why);
 // The same for the cells (column, row) of a grid of `cell` px (a stroke of the eraser).
 std::unique_ptr<EditCommand> makeTextureEraseCommand(const StageView &v, const std::vector<std::pair<int, int>> &cells, int cell, std::string &why);

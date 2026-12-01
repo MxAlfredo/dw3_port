@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cctype>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -104,6 +105,18 @@ bool runBehaviourTest(std::unique_ptr<StageView> &pv, std::string &err) {
         i18nSetLanguage(before);
         if (!ok) return fail(err, "balloon and follow are not globo and seguir in Spanish");
         std::printf("studio: behaviour: %d row kinds read in Spanish (balloon = globo, follow = seguir)\n", words);
+        // W31a: the talks table says its conditions and actions in words, never as a bare count
+        i18nSetLanguage(StudioLang::Spanish);
+        const std::string noConds = talkRulesText({}, true), noActs = talkRulesText({}, false);
+        std::vector<Row> one(1);
+        one[0].a.push_back(Arg());
+        one[0].a[0].num = false;
+        one[0].a[0].s = "balloon";
+        const std::string withRow = talkRulesText(one, false);
+        i18nSetLanguage(before);
+        if (noConds != "siempre" || noActs != "ninguna") return fail(err, "the empty talk columns read \"" + noConds + "\" / \"" + noActs + "\" instead of siempre / ninguna");
+        if (withRow.empty() || std::isdigit(static_cast<unsigned char>(withRow[0])) || withRow.find("balloon") != std::string::npos) return fail(err, "a talk action row reads \"" + withRow + "\" (a number or the raw kind)");
+
         // the one-line help of every kind (the row tooltips and the kind picker) is translated too
         int helps = 0;
         for (int use : {SCV_CONDITION, SCV_ACTION, SCV_SCRIPT})

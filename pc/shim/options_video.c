@@ -178,7 +178,7 @@ static void applyStageBanner(int mode) {
 
 void optionsVideoInit(void) {
     static const char *const autoTextNames[] = {"Off", "Slow", "Normal", "Fast"};
-    static const char *const battleSpeedNames[] = {"Normal", "x1.5", "x2"};
+    static const char *const battleSpeedNames[] = {"Normal", "x1.5", "x2", "x3"};
     static const char *const stageBannerNames[] = {"Fast", "Classic"};
     static const char *const scalingNames[] = {"Fit", "Integer", "Aspect"};
     static const char *const scalingTokens[] = {"fit", "integer", "aspect"};
@@ -244,8 +244,8 @@ void optionsVideoInit(void) {
     csWidgetAdd(CS_TAB_DISPLAY, &w);
     w = (CsWidget){.kind = CS_ROW_CYCLE, .label = "Battle speed", .key = "battle_speed", .names = battleSpeedNames,
                    .count = BATTLE_SPEED_MODES, .apply = applyBattleSpeed,
-                   .desc = "Faster attacks and techniques in battle.",
-                   .comment = "Battle animation speed while attacks and techniques play: normal, x1.5 or x2. The command menu and the music keep their pace.",
+                   .desc = "Faster attacks and techniques. R2 held: x4.",
+                   .comment = "Battle animation speed while attacks and techniques play: normal, x1.5, x2 or x3. The command menu and the music keep their pace. Holding the Fast forward button (R2 by default, rebindable in Controls) runs it x4 whatever this says.",
                    .section = "display"}; /* the Enhancements tab, the file section it always had */
     csWidgetAdd(CS_TAB_ENHANCEMENTS, &w);
     w = (CsWidget){.kind = CS_ROW_CYCLE, .label = "Stage banner", .key = "stage_banner", .names = stageBannerNames,

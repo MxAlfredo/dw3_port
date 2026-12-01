@@ -7,7 +7,10 @@
 #include <fstream>
 
 #include "i18n.h"
+#include "mechanics.h"
+#include "partner_editor.h"
 #include "partner_model.h"
+#include "record_editor.h"
 #include "table_model.h"
 
 namespace fs = std::filesystem;
@@ -37,7 +40,7 @@ const char *const kStepLabels[] = {
     "Texts: the English name and the other languages' names",
     "Starter team: three partners, taken by the loader",
     "Unlock quest: two rows of tables/special_conditions.json with the partner's name",
-    "Art: portrait.png in the partner's folder",
+    "Art: portrait.png, icon.png and field/ in the partner's folder",
     "Balance: compare every form with the eight originals",
     "Test: the validator over the whole mod, then play a form",
     "Created: digimon/<key>/digimon.json in the mod",
@@ -79,6 +82,15 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     RecordDoc probe;
     const bool disc = probe.hasDisc();
     std::printf("partners: the loader %s the disc's battle table and fighters file\n", disc ? "has" : "does NOT have");
+
+    // 0. W35e: a technique row's label is its name: no "dw3:" reference in it (the reference is for the tooltip)
+    {
+        const std::string hot = recordRefTitle(b.content, true, "dw3:tech/53");
+        if (hot.empty() || contains(hot, "dw3:") || contains(hot, "(") || recordRefTitle(b.content, true, "53") != hot) return fail(err, "a technique's row label must be its name only, got \"" + hot + "\"");
+        const std::string own = recordRefTitle(b.content, true, mod + ":spark-bubble");
+        if (own.rfind("dw3:", 0) == 0 || contains(own, "(")) return fail(err, "a mod technique's row label must be its name only, got \"" + own + "\"");
+        std::printf("partners: technique row labels read as names (%s, %s)\n", hot.c_str(), own.c_str());
+    }
 
     // 1. the eight originals, by disc number, named; one opens read-only
     const std::vector<PartnerChoice> originals = partnerOriginalChoices();
@@ -144,19 +156,82 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     std::error_code rmEc;
     fs::remove(patchFile, rmEc);
     std::printf("partners: Veemon's 44 entries edited through the table model: swap, empty, round trip, patch equal to the table editor's\n");
+    // 1c. W34b: a row in the guide's words, and the named controls write the same fields as the table editor's cells (language independent: every word is built from the
+    // same source texts with tr/trf, so the check holds in English and in Spanish)
+    {
+        const std::string who = "Veemon";
+        if (evoSentence(who, 7, 5, {}) != trf("Raise %s to Lv. %d", who.c_str(), 5)) return fail(err, "a base level row (stat 7) is not 'Raise <partner> to Lv. N': " + evoSentence(who, 7, 5, {}));
+        if (evoTierWord(7, 5, false) != tr("Champion") || evoTierWord(7, 20, false) != tr("Ultimate") || evoTierWord(7, 40, false) != tr("Mega") || !evoTierWord(7, 10, false).empty() || !evoTierWord(7, 5, true).empty() || !evoTierWord(4, 5, false).empty())
+            return fail(err, "the tiers are Lv. 5 / 20 / 40 of a row with no source forms, and nothing else");
+        if (evoSentence(who, 0, 1, {{"ExVeemon", 5}, {"Stingmon", 5}}) != trf("Raise both %s and %s to DV Lv. %d", "ExVeemon", "Stingmon", 5)) return fail(err, "two source forms at one DV level are not 'Raise both X and Y to DV Lv. N'");
+        if (evoSentence(who, 0, 1, {{"Stingmon", 50}}) != trf("Raise %s to DV Lv. %d", "Stingmon", 50)) return fail(err, "one source form is not 'Raise X to DV Lv. N'");
+        if (evoSentence(who, 0, 1, {{"ExVeemon", 5}, {"Stingmon", 9}}) != trf("Raise %s to DV Lv. %d", "ExVeemon", 5) + "; " + trf("Raise %s to DV Lv. %d", "Stingmon", 9)) return fail(err, "two source forms at different DV levels are two sentences");
+        if (evoSentence(who, 4, 300, {}) != trf("Raise the %s attribute of %s to %d", tr("Wisdom"), who.c_str(), 300)) return fail(err, "an attribute row is not 'Raise the <attribute> attribute of <partner> to N': " + evoSentence(who, 4, 300, {}));
+        if (evoAttributeName(9) != trf("%s resistance", mechElementName(1)) || evoAttributeName(7) != "" || evoAttributeName(8) != trf("%s resistance", mechElementName(0)) || evoAttributeName(14) != trf("%s resistance", mechElementName(6)))
+            return fail(err, "attributes 8-14 are the seven resistances, Fire to Dark");
+        if (evoSentence(who, 7, 20, {{"Seadramon", 5}}) != trf("Raise %s to Lv. %d", who.c_str(), 20) + "; " + trf("Raise %s to DV Lv. %d", "Seadramon", 5)) return fail(err, "a base level plus a source form is two sentences joined");
+        // the controls: kind -> stat number, then the cell values; the patch must be the one the table editor's own cells give
+        PartnerDoc::Slot s = d.evoSlot(10);
+        s.form = v0.form;
+        s.need1 = v1.form;
+        s.need1Level = 5;
+        s.need2 = 0;
+        s.stat = evoStatForKind(kEvoBaseLevel, s.stat);
+        s.value = 20;
+        if (s.stat != 7 || evoKindOfStat(s.stat) != kEvoBaseLevel || !d.setEvoSlot(10, s, why)) return fail(err, "the 'base level' control did not write stat 7: " + why);
+        PartnerDoc::Slot s2 = d.evoSlot(11);
+        s2.form = v1.form;
+        s2.need1 = v0.form;
+        s2.need1Level = 50;
+        s2.need2 = v1.form;
+        s2.need2Level = 50;
+        if (evoStatForKind(kEvoAttribute, 7) != 1) return fail(err, "switching from the base level to an attribute starts at Strength");
+        s2.stat = evoStatForKind(kEvoAttribute, 4); // the attribute picked in the second combo
+        s2.value = 300;
+        if (evoKindOfStat(evoStatForKind(kEvoAttribute, 4)) != kEvoAttribute || evoStatForKind(kEvoAttribute, 4) != 4 || evoStatForKind(kEvoNothing, 4) != 0 || !d.setEvoSlot(11, s2, why)) return fail(err, "the 'attribute' control did not write the attribute: " + why);
+        TableDoc t;
+        if (!t.open(mod, "evolutions", &b.content, why)) return fail(err, "open the table for the controls: " + why);
+        const auto setRow = [&](int entry, const PartnerDoc::Slot &x) {
+            const int r = t.rowOfKey(std::to_string(400 + entry));
+            const char *names[] = {"digimon", "need1", "need1Level", "need2", "need2Level", "stat", "value"};
+            const int vals[] = {x.form, x.need1, x.need1Level, x.need2, x.need2Level, x.stat, x.value};
+            for (int k = 0; k < 7; k++)
+                for (int f = 0; f < t.fields(); f++)
+                    if (t.field(f).name == names[k]) t.setCell(r, f, "=" + std::to_string(vals[k]), why);
+        };
+        setRow(10, s);
+        setRow(11, s2);
+        if (t.patchText() != d.evoTablePatch()) return fail(err, "the controls' patch differs from the table editor's cells:\n" + d.evoTablePatch() + "\nvs\n" + t.patchText());
+        if (!contains(d.evoTablePatch(), "\"stat\": 7") && !contains(d.evoTablePatch(), "\"stat\":7")) return fail(err, "the patch has no stat 7 for the base level row: " + d.evoTablePatch());
+        std::printf("partners: evolution rows in the guide's words: '%s' [%s]; '%s'; '%s'; controls write the table's own fields\n", evoSentence(who, s.stat, s.value, {}).c_str(), evoTierWord(7, 20, false).c_str(),
+                    evoSentence(who, s2.stat, s2.value, {{"ExVeemon", 50}, {"Stingmon", 50}}).c_str(), evoSentence(who, 0, 1, {{"Stingmon", 50}}).c_str());
+        d.revertEvoSlot(10);
+        d.revertEvoSlot(11);
+    }
     d.close();
 
     // 2. betamon-pack's Betamon: forms, links with requirements, the tree
     if (!d.open(mod, mod + ":betamon", false, &b.content, why)) return fail(err, "open betamon: " + why);
-    if (!d.editable() || d.base() != "dw3:partner/3" || d.firstForm() != mod + ":betamon" || d.evolutions().size() != 2 || d.text(0, 2) != "Betamon") return fail(err, "Betamon did not read back (base 3, two links)");
+    if (!d.editable() || d.base() != "dw3:partner/3" || d.firstForm() != mod + ":betamon" || d.evolutions().size() != 46 || d.text(0, 2) != "Betamon") return fail(err, "Betamon did not read back (base 3, 46 links: the own line then the 44 forms in the shape of the original partners' lists)");
     const PartnerDoc::Evo &e2 = d.evolutions()[1];
-    if (e2.digimon != mod + ":megaseadramon" || e2.needs.size() != 1 || e2.needs[0].digimon != mod + ":seadramon" || e2.needs[0].level != 20 || e2.stat != "level" || e2.value != 30) return fail(err, "the second link (MegaSeadramon: Seadramon level 20, then level 30) did not read back");
+    if (e2.digimon != mod + ":megaseadramon" || !e2.needs.empty() || e2.stat != "level" || e2.value != 20) return fail(err, "the second link (MegaSeadramon at the base level 20, no source form) did not read back");
     const std::vector<PartnerDoc::TreeNode> nodes = d.treeNodes();
     const std::vector<PartnerDoc::TreeEdge> edges = d.treeEdges();
-    if (nodes.size() != 3 || edges.size() != 2 || nodes[0].depth != 0 || nodes[1].depth != 1 || nodes[2].depth != 2 || nodes[0].title != "Betamon") return fail(err, "the tree is not Betamon -> Seadramon -> MegaSeadramon in three columns");
-    if (!contains(edges[0].requirement, ">= 10") || !edges[0].needs.empty() || !contains(edges[1].requirement, ">= 30") || !contains(edges[1].needs, "Seadramon") || !contains(edges[1].needs, "20"))
+    if (nodes.size() < 3 || edges.size() < 2 || nodes[0].depth != 0 || nodes[1].depth != 1 || nodes[2].depth != 1 || nodes[0].title != "Betamon") return fail(err, "the tree does not start Betamon -> Seadramon and MegaSeadramon (both at the base level): " + std::to_string(nodes.size()) + " nodes " + std::to_string(edges.size()) + " edges");
+    if (edges[0].requirement != evoRequirementShort(7, 5) || !edges[0].needs.empty() || edges[1].requirement != evoRequirementShort(7, 20) || !edges[1].needs.empty())
         return fail(err, "the tree's requirements are not the data's: " + edges[0].requirement + " | " + edges[1].requirement + " | " + edges[1].needs); // the words of the stat and of "level" are the UI language's
     std::printf("partners: Betamon tree: %s -> %s [%s] -> %s [%s; %s]\n", nodes[0].title.c_str(), nodes[1].title.c_str(), edges[0].requirement.c_str(), nodes[2].title.c_str(), edges[1].requirement.c_str(), edges[1].needs.c_str());
+    {   // W34i: the chart the Digimon Lab will show for Betamon (the same derivation as the game's): its own line first, then Agumon's chart (its base) with every form
+        int dropped = -1;
+        const std::vector<PartnerDoc::LabRecipe> chart = d.labChart(dropped);
+        int total = 0, filled = 0;
+        for (const PartnerDoc::LabRecipe &r : chart)
+            for (const std::string &f : r.forms) total += f.empty() ? 0 : 1;
+        for (const PartnerDoc::LabRecipe &r : chart) filled += r.forms[0].empty() && r.forms[1].empty() && r.forms[2].empty() && r.forms[3].empty() && r.forms[4].empty() ? 0 : 1;
+        if (chart.size() != 16 || dropped != 0 || chart[0].forms[0] != mod + ":seadramon" || chart[0].forms[1] != mod + ":megaseadramon" || chart[0].needed != 2 || total != 46)
+            return fail(err, "Betamon's lab chart is not Seadramon + MegaSeadramon first and the 44 forms of Agumon's chart after them: " + std::to_string(total) + " forms, " + std::to_string(dropped) + " dropped, first recipe " + chart[0].forms[0] + "/" + chart[0].forms[1]);
+        std::printf("partners: Betamon's lab chart: %d recipes, %d forms (%s, %s first), %d dropped\n", filled, total, chart[0].forms[0].c_str(), chart[0].forms[1].c_str(), dropped);
+    }
     if (disc) {   // betamon-pack's forms borrow the models of disc enemies: the loaders only take them with the disc's battle table and fighters file
         if (!d.checked() || !d.loaded() || !d.problems().empty()) return fail(err, "the game's loaders do not take Betamon as it is: " + (d.problems().empty() ? std::string("not loaded") : d.problems()[0]));
         std::printf("partners: Betamon taken by the game's loaders on open, 0 lines about it\n");
@@ -168,6 +243,7 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     // 3. the numbers and references are the shim's: refused with the range or the reason, nothing changes
     if (d.setEvoValue(0, "40000", why) || !contains(why, "0..32767")) return fail(err, "an evolution value of 40000 was accepted or lacks the range: " + why);
     std::printf("partners: out of range refused: %s\n", why.c_str());
+    if (!d.addNeed(1, mod + ":seadramon", 20, why)) return fail(err, "a source form was refused: " + why);
     if (d.setNeedLevel(1, 0, "0", why) || !contains(why, "1..99")) return fail(err, "a need level of 0 was accepted: " + why);
     if (d.setNeedLevel(1, 0, "abc", why)) return fail(err, "a word was accepted as a level");
     d.setHasSet(true);
@@ -203,7 +279,7 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     if (!d.changed()) return fail(err, "an edited form says it has no changes");
     if (!d.save(why)) return fail(err, "Save: " + why);
     const std::string saved = recordReadFile(path);
-    for (const char *part : {"\"format\": \"partners-partner-v1\"", "\"value\": 12", "\"allow\": [\"dw3:item/120\"]", "\"deny\": [\"dw3:item/100\"]", "\"like\": \"dw3:partner/4\"", "\"equipSet\"", "-5, 0, 0, 0, 0, 20", "\"es-419\": \"Un digimon de rio.\"", "\"ger\": \"Betamon-ger\"", "\"keep\": \"me\"", "\"level\": 20"})
+    for (const char *part : {"\"format\": \"partners-partner-v1\"", "\"value\": 12", "\"allow\": [\"dw3:item/120\"]", "\"deny\": [\"dw3:item/100\"]", "\"like\": \"dw3:partner/4\"", "\"equipSet\"", "-5, 0, 0, 0, 0, 20", "\"es-419\": \"Un digimon de rio.\"", "\"ger\": \"Betamon-ger\"", "\"keep\": \"me\"", "\"value\": 20"})
         if (!contains(saved, part)) return fail(err, "the saved file lacks " + std::string(part) + ":\n" + saved);
     if (d.changed() || !d.checked() || (disc && (!d.loaded() || !d.problems().empty()))) return fail(err, "after Save the game's loaders did not take the partner with 0 lines: " + (d.problems().empty() ? std::string("not loaded") : d.problems()[0]));
     std::printf("partners: Betamon edited and saved (link value 12, equipment, set, texts); %s; the hand-made notes stayed\n", disc ? "the loaders took it with 0 lines" : "the loaders' verdict needs the disc");
@@ -240,12 +316,30 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     d.close();
     std::printf("partners: team river (4, Betamon, 1) read, a partner twice refused, a change saved and taken by the loader\n");
 
+    // 6b. W35d: the Techniques tab edits a form's technique slots in place; the window's Save writes them into the form's digimon.json
+    {
+        const std::string form = mod + ":betamon";
+        RecordDoc before;
+        if (!before.open(mod, ContentType::Digimon, form, &b.content, why) || before.refs() < 1) return fail(err, "the form betamon has no technique slots to edit: " + why);
+        const std::string was = before.refResult(0);
+        const std::string other = was == "dw3:tech/12" ? "dw3:tech/13" : "dw3:tech/12";
+        if (partnerEditorFormSetTech(mod, form, 99, other, b.content, why)) return fail(err, "a technique slot that does not exist was accepted");
+        if (!partnerEditorFormSetTech(mod, form, 0, other, b.content, why)) return fail(err, "setting a technique slot in the tab failed: " + why);
+        if (!partnerEditorFormsChanged()) return fail(err, "an edited slot is not reported as unsaved");
+        if (!partnerEditorSaveForms(why)) return fail(err, "saving the forms' techniques failed: " + why);
+        if (partnerEditorFormsChanged()) return fail(err, "a saved form is still reported as unsaved");
+        RecordDoc after;
+        if (!after.open(mod, ContentType::Digimon, form, &b.content, why) || after.refResult(0) != other) return fail(err, "the saved technique is not what the form reads back: " + after.refResult(0) + " instead of " + other);
+        std::printf("partners: Techniques tab: slot 0 of %s set from %s to %s in place and saved with the window's Save\n", form.c_str(), was.c_str(), other.c_str());
+    }
+
     // 7. the New partner pack wizard: forms, partner, team, quest rows, and a checklist that follows the game's loaders
     PackRequest req;
     req.mod = mod;
     req.name = "Wasp";
     req.key = partnerSuggestKey(mod, req.name);
     req.base = "dw3:partner/2";
+    req.copyArt = false; // the checklist's Art line stays a manual one here; the New Digimon proof covers the copy
     req.model = disc; // the forms borrow their base's model by reference: the loaders only take that with the disc
     if (req.key != "wasp") return fail(err, "the suggested key is " + req.key);
     PackRequest bad = req;
@@ -272,6 +366,19 @@ bool runPartnersTest(StageBrowser &b, const std::function<void()> &rescan, std::
     for (const char *word : {"Art:", "Balance", "Test:"}) {
         const PackStep *s = stepWith(res.steps, word);
         if (s == nullptr || s->state != PackStep::Manual) return fail(err, std::string("the checklist item \"") + word + "\" should be a manual step");
+    }
+    // W31a: the checklist reads in words, not as shell commands; the no-disc paragraph is once (the wizard's banner), never in a step
+    {
+        int validates = 0, noDisc = 0;
+        for (const PackStep &st : res.steps) {
+            for (const std::string *text : {&st.label, &st.detail})
+                for (const char *jargon : {"python3", "--validate-mod", "balance_compare", "boot \"", "DW3_STARTER_SET"})
+                    if (contains(*text, jargon)) return fail(err, std::string("a checklist step shows \"") + jargon + "\" to the modder: " + *text);
+            if (st.detail.size() > 90 && !disc && st.needsLoader) return fail(err, "a no-disc step repeats the long paragraph: " + st.detail);
+            validates += st.fix == FixValidate ? 1 : 0;
+            noDisc += st.noDisc ? 1 : 0;
+        }
+        if (disc ? validates != 1 : (noDisc == 0)) return fail(err, "the checklist has no \"Validate the mod\" button, or (no disc) no step marked as needing the disc");
     }
     if (contentAt(b.content, ContentType::Partner, mod, mod + ":wasp") == nullptr || contentAt(b.content, ContentType::Digimon, mod, mod + ":wasp-3") == nullptr || contentAt(b.content, ContentType::Partner, mod, mod + ":wasp-team") == nullptr)
         return fail(err, "the partner, its third form or its team is not listed in the content index after the wizard");

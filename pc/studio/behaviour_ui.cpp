@@ -852,12 +852,36 @@ std::string talkTitle(const StageView &v, const Talk &t, int number) {
 }
 
 // A row as one short line: "mod-flag mymod:met 1".
+// The name of an item, card or game flag an argument refers to ("dw3:item/5", a bare number or "1A:1F"), or the argument as written when nothing names it.
+std::string namedArg(ScvArgKind kind, const Arg &a) {
+    const std::string text = argText(a);
+    const std::vector<RefEntry> *list = nullptr;
+    std::string key = text;
+    if (kind == SCV_ITEM) {
+        list = &itemEntries();
+        if (a.num) key = "dw3:item/" + text;
+    } else if (kind == SCV_CARD) {
+        list = &cardEntries();
+        if (a.num) key = "dw3:card/" + text;
+    } else if (kind == SCV_FLAG) {
+        list = &usageCatalogue(nullptr).flags;
+    }
+    if (list == nullptr) return text;
+    for (const RefEntry &e : *list)
+        if (e.key == key && !e.title.empty()) return e.title;
+    return text;
+}
+
 std::string rowText(const Row &r) {
     if (r.opaque) return r.json;
     std::string out;
-    for (const Arg &a : r.a) {
+    const ScvKind *def = r.a.empty() ? nullptr : scvKindFind(r.kind().c_str());
+    for (size_t i = 0; i < r.a.size(); i++) {
+        const Arg &a = r.a[i];
         if (!out.empty()) out += ' ';
-        out += argText(a);
+        if (out.empty() && !a.num) out += scriptKindWord(a.s.c_str()); // the kind in the modder's words
+        else if (def != nullptr && i >= 1 && i - 1 < static_cast<size_t>(def->nargs)) out += namedArg(def->args[i - 1].kind, a); // an item, card or flag by its name
+        else out += argText(a);
     }
     if (r.kind() == "special" && r.a.size() >= 3) { // a mod's row in words; value 0 asks that it does NOT hold
         std::string meaning = modSpecialMeaning(argText(r.a[1]));
@@ -1131,6 +1155,11 @@ const std::vector<RefEntry> &uiStageEntries(const StageBrowser *browser) { retur
 bool uiRefPicker(const char *id, const std::vector<RefEntry> &entries, const std::string &current, std::string &chosen, const char *emptyLabel, float width, bool allowRaw) { return refPicker(id, entries, current, chosen, emptyLabel, width, allowRaw); }
 bool uiFlagCombo(StageView &v, const char *id, const std::string &current, bool counter, std::string &chosen, const char *emptyLabel, float width) { return flagCombo(v, id, current, counter, chosen, emptyLabel, width); }
 
+std::string talkRulesText(const std::vector<Row> &rows, bool conditions) {
+    if (rows.empty()) return conditions ? tr("always") : tr("no actions");
+    return rowsText(rows, "; ");
+}
+
 std::string appearsWhenText(const CoreItem &actor) {
     Behaviour b = behaviourOf(actor);
     if (b.conditions.empty()) return tr("always");
@@ -1238,8 +1267,8 @@ void drawBehaviourSummary(StageView &v, const CoreItem &actor, bool locked) {
         const float em = ImGui::GetFontSize();
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, em * 1.6f);
         ImGui::TableSetupColumn(tr("Text"), ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn(tr("Cond"), ImGuiTableColumnFlags_WidthFixed, em * 3.8f);
-        ImGui::TableSetupColumn(tr("Act"), ImGuiTableColumnFlags_WidthFixed, em * 3.2f);
+        ImGui::TableSetupColumn(tr("Condition"), ImGuiTableColumnFlags_WidthFixed, em * 7.5f);
+        ImGui::TableSetupColumn(tr("Action"), ImGuiTableColumnFlags_WidthFixed, em * 7.5f);
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < b.talks.size(); i++) {
             const Talk &t = b.talks[i];
@@ -1252,9 +1281,9 @@ void drawBehaviourSummary(StageView &v, const CoreItem &actor, bool locked) {
             ImGui::TableSetColumnIndex(1);
             uiTextEllipsis(previewOf(v, t).c_str());
             ImGui::TableSetColumnIndex(2);
-            ImGui::Text("%d", static_cast<int>(t.conditions.size()));
+            { const std::string words = ::talkRulesText(t.conditions, true); uiTextEllipsis(words.c_str(), nullptr, rowsText(t.conditions, "\n").c_str()); }
             ImGui::TableSetColumnIndex(3);
-            ImGui::Text("%d", static_cast<int>(t.actions.size()));
+            { const std::string words = ::talkRulesText(t.actions, false); uiTextEllipsis(words.c_str(), nullptr, rowsText(t.actions, "\n").c_str()); }
         }
         ImGui::EndTable();
     }

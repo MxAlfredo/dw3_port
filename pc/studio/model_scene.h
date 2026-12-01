@@ -24,7 +24,7 @@ struct SceneBattleView {
 constexpr float kBattleScreenW = 320.f, kBattleScreenH = 240.f;
 
 struct SceneCamera {
-    float yaw = 3.14159265f; // the model faces +Z in the game: a half turn shows its front
+    float yaw = 0.0f; // seen this way the game's models show their face (a half turn shows their back, as the player sees the partner in battle)
     float pitch = 0.18f;
     float zoom = 1.0f;
     const SceneBattleView *battle = nullptr; // not null: the game's camera and perspective instead of the orbit (then `ppu` is the screen pixels of the view per game pixel)
